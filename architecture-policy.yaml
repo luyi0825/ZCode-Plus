@@ -1901,6 +1901,8 @@ modules:
       - ui
       # 任务行复用侧栏同源项目树（useProjectTree），Web/桌面同一读模型。
       - project-sidebar
+      # current 筛选的同 host 别名复用 shared 统一 identity 解析工具。
+      - shared
     publicEntrypoints:
       - packages/ui/src/task-lifecycle/index.ts
       - packages/ui/src/task-lifecycle/contract.ts

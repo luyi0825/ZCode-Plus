@@ -42,6 +42,7 @@ import {
   type TaskStatusPageProps,
 } from "../contract.js";
 import { getAllowedActions, resolveLifecycleStatus } from "../domain/lifecycleStateMachine.js";
+import { matchesCurrentWorkspaceScope } from "../domain/workspaceScope.js";
 import { TaskLifecycleBadge } from "./TaskLifecycleBadge.js";
 
 const NOTE_ACTIONS: readonly TaskLifecycleAction[] = ["block", "reject", "cancel"];
@@ -57,7 +58,6 @@ export function TaskStatusPage({
   onOpenTask,
 }: TaskStatusPageProps) {
   const { intl, locale } = useZCodeIntl();
-  const workspaceKey = buildTaskWorkspaceKey(workspacePath, workspaceIdentity);
   const { tree, loading } = useProjectTree();
   const [filter, setFilter] = useState<"all" | TaskLifecycleStatus>("all");
   // 项目维度筛选：current=当前工作区（默认，保持原行为）；all=全部项目；其余为项目复合 key。
@@ -82,12 +82,13 @@ export function TaskStatusPage({
       tree.tasks.filter((task) => {
         if (task.archived) return false;
         if (projectFilter === "current") {
-          return buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity) === workspaceKey;
+          // 精确 key 相等 + 存量 path-keyed 历史行的同 host 别名（spec §5 current 匹配规则）。
+          return matchesCurrentWorkspaceScope(task, workspacePath, workspaceIdentity);
         }
         if (projectFilter === "all") return true;
         return projectKeyOf(task.projectId, task.hostId) === projectFilter;
       }),
-    [tree.tasks, projectFilter, workspaceKey],
+    [tree.tasks, projectFilter, workspacePath, workspaceIdentity],
   );
 
   // 跨项目展示时按任务自身 workspace 批量水合生命周期记录。

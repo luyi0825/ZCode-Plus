@@ -5,7 +5,7 @@
  */
 export const taskLifecycleModule = {
   id: "task-lifecycle",
-  requires: ["ui", "project-sidebar"],
+  requires: ["ui", "project-sidebar", "shared"],
   provides: ["task-lifecycle"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

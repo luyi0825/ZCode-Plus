@@ -49,6 +49,17 @@
    `all`（全部项目）/ 指定项目（复合 key `hostId:projectId`，id 仅 Host 内唯一）。
    生命周期记录按任务自身 workspaceKey 隔离读取与迁移；页面按可见任务的 key 集合
    批量水合 store。跨项目展示时行内附项目名。
+   **current 匹配规则**（2026-11-20 晚增补，修复 identity 发布后的默认视图回归）：
+   先按 workspaceKey（`identity?.trim() || path`）精确相等；不等时仅当**恰好一侧
+   携带 identity**（另一侧为存量 path-keyed 历史行）且两侧 host 相同（identity 经
+   `remoteHostIdFromWorkspaceIdentity` 推导 hostId，缺省 `local`；任务侧取 `hostId`）、
+   原生 `workspacePath` 相等时视为同一工作区。两侧都有 identity 而不等＝不同身份，
+   不匹配；两侧都无 identity 时 path 键不编码 host，仅同 host 且同路径才匹配
+   （跨 Host 同路径历史行不混入，身份隔离不变）。
+   根因：独立 Web 握手发布 server-kind identity 后，当前工作区 key 变为 identity，
+   存量任务行 `workspace_identity=null` 仍按 path 键，精确相等把历史任务全部漏掉
+   （默认视图空列表）。别名只用于**展示筛选**，生命周期记录仍按任务自身 key 读写，
+   不写存储、不改路由。裁决纯函数位于 `domain/workspaceScope.ts`。
    **读模型选型根因**：`windowControllerService` 仅桌面 Host 装配
    （`desktop/src/host` 的 `createWindowHostControllerRuntime`），Web 服务端共享装配
    （`services/node.ts`）没有它，`useGlobalTaskList` 在 Web 恒为空列表

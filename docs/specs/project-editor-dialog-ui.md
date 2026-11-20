@@ -55,6 +55,7 @@
   - `saved()` 的成员登记豁免仅限 `hostId === selfHostId` 且该 host 不在 `admittedHosts`：手机远控下同名 host 是真实远程成员，照常 `addEntry` + `prepend`。
   - 单 root 策略：`selfHostId` 存在时向 `ProjectEditor` 传 `localSingleRoot`，与 `remote` 解耦地执行单 root（addRoots 截断、保存校验、保存按钮禁用）；目录浏览与信任文案仍按本机语义，不整体翻成 remote。
 - 已知限制（如实记录，不在本轮兜底）：存量 path-keyed 且当前工作区没有任何项目的空历史工作区，owner 事实缺失，`selfHostId` 仍为 undefined，登记层会报 `remote-project.host-removed`；standalone 当前 workspace 位于已准入远程 Host 时同理。两者待 server-info 的 serverId 透出到组件层后统一收口。
+- 已知限制（2026-11-20 晚 CR 复核，潜在边界、真实数据未触发）：owner 仓库若含 legacy 多根数据（`legacySingleRoot`），standalone Web「此电脑」创建会被 `legacyUpgradeRequired` 阻断且按钮禁用（与桌面远程同语义）；「添加已有项目」升级入口目前仅远程设备可见，local 设备无升级入口。不在本轮兜底，待与 local 设备的升级入口设计对齐后收口。
 - 不变量：别名不创建第二份项目事实——权威仍唯一落在 owner Host 的项目仓库；别名不改变远程单 root、目录信任确认、登记重试等既有合同；`readTree` 存量 path-keyed 行的寻址不受别名影响。
 - 前置依赖：UI 的 `selfHostId` 识别要求独立 Web bootstrap 已拿到 server-kind `workspaceIdentity`，即 Server 握手 `workspaces[].workspaceIdentity` 发布链路（见[Server 远程工作区连接](../remote/server-remote-workspace-connection.md)）。该发布缺失时 Web 把 Server 当 local，别名虽放行服务层保存，UI 登记层仍会报 `remote-project.host-removed`；两层须同时在场才是完整修复。
 - 验收：独立 Web 选「此电脑」→ 选源文件夹 → 创建成功，落库 `hostId` 为 owner 身份且侧栏可见；桌面本地/远程创建回归不变；`allowLocalHostAlias` 缺省时 `hostId=local` 对远端 owner 仍报 `project.host-offline`。工程回归：`packages/services/test/projectLocalHostAlias.test.ts`；服务边界 RPC 实测（readDirectory/saveProject/readTree/deleteProject，hostId=local）2026-11-20 通过。对话框 UI 点击路径受登录态限制未实测，如实记录。

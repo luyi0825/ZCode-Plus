@@ -29,9 +29,10 @@
 packages/ui/src/task-lifecycle/
 ├── contract.ts                  # 公开类型：7 态、10 动作、记录/审计/迁移结果、页面 props
 ├── index.ts                     # 公开入口：TaskStatusPage + 契约类型（Shell 只消费这里）
-├── module.ts                    # 受管模块清单（requires: ui, project-sidebar）
+├── module.ts                    # 受管模块清单（requires: ui, project-sidebar, shared）
 ├── domain/
-│   └── lifecycleStateMachine.ts # 纯函数状态机：迁移表 + 守卫，唯一裁决处，无 IO
+│   ├── lifecycleStateMachine.ts # 纯函数状态机：迁移表 + 守卫，唯一裁决处，无 IO
+│   └── workspaceScope.ts        # current 筛选匹配：key 精确相等 + 存量 path-keyed 行同 host 别名（spec §5）
 ├── app/
 │   └── taskLifecycleStore.ts    # Zustand store 工厂：记录的唯一写入者；IO 经注入端口
 ├── adapters/
