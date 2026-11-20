@@ -17,6 +17,7 @@ import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
 import {
   isConversationRealUserTurnStarter,
   parseRemoteWorkspaceIdentity,
+  restoreWorkspacePathFromIdentity,
   type ZCodeSessionContextUsage,
   type ZCodeWorkspaceRef,
 } from "@zcode/shared";
@@ -1279,6 +1280,7 @@ export function createConversationV4Gateway(
       dynamicWorkflowEnabled,
       dynamicWorkflowMode,
       permissionScope,
+      agentBackend,
     }) => {
       if (permissionScope && !context.deps.sessionStore)
         throw new Error("Group task permission scope requires persistence");
@@ -1313,6 +1315,9 @@ export function createConversationV4Gateway(
         ...(dynamicWorkflowEnabled === true && dynamicWorkflowMode !== undefined
           ? { dynamicWorkflowMode }
           : {}),
+        // ACP 会话后端（docs/acp-agent-backend.md §12.1）：Host 门禁确认后下发，
+        // 与 legacy session/create 等价透传进入 record 物化。
+        ...(agentBackend ? { agentBackend } : {}),
       });
       if (permissionScope) {
         const record = context.sessions.get(created.sessionId);
@@ -1645,7 +1650,11 @@ export function createConversationV4Gateway(
       // authority 的会话会被误标成当前 workspace。legacy 空 identity 不能只凭路径
       // claim，只允许使用 host task-index 给出的精确 taskId 归属证明。
       const parsedRemote = parseRemoteWorkspaceIdentity(workspaceId);
-      const persistedWorkspacePath = parsedRemote?.workspacePath ?? workspaceId;
+      // directory 过滤必须与创建期持久化形态一致：identity posix 路径在 Windows 上
+      // 经统一还原后才能匹配 session store 里的真实目录。
+      const persistedWorkspacePath = parsedRemote
+        ? restoreWorkspacePathFromIdentity(parsedRemote.workspacePath, process.platform)
+        : workspaceId;
       if (
         parsedRemote &&
         legacyTaskIds &&
@@ -1704,7 +1713,9 @@ export function createConversationV4Gateway(
       const store = context.deps.sessionStore;
       if (!store) throw new Error("Session store is unavailable");
       const remote = parseRemoteWorkspaceIdentity(workspaceId);
-      const directory = remote?.workspacePath ?? workspaceId;
+      const directory = remote
+        ? restoreWorkspacePathFromIdentity(remote.workspacePath, process.platform)
+        : workspaceId;
       const sessions = await Promise.all(
         [...new Set(sessionIds)].map(async (sessionId) => {
           const session = await store.getSession(sessionId as SessionId);
@@ -1864,6 +1875,11 @@ export function createConversationV4Gateway(
         planEnabled: record.app.runtime.getPlanEnabled(),
         ...(record.app.runtime.lastPermissionGrantId
           ? { permissionGrant: { interactionId: record.app.runtime.lastPermissionGrantId } }
+          : {}),
+        // ACP 会话态后端标识/生效模型（docs/acp-agent-backend.md §16）：runtime 真值种子，
+        // 会话 composer 据此渲染只读后端与 ACP 模型选择器，不回落原生模型簇。
+        ...(record.app.agentBackendKind === "acp" && record.app.getAgentBackendState
+          ? { agentBackend: record.app.getAgentBackendState() }
           : {}),
       };
     },

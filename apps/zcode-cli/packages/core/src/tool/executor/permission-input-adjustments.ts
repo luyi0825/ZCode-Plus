@@ -40,6 +40,7 @@ export function buildToolInputResolutionContext(
       ? {}
       : { dynamicWorkflowRunPort: deps.dynamicWorkflowRunPort }),
     ...(deps.modelCatalogPort === undefined ? {} : { modelCatalogPort: deps.modelCatalogPort }),
+    ...(deps.skillPort === undefined ? {} : { skillPort: deps.skillPort }),
     sessionId: deps.sessionId,
     ...(deps.hasLoadedSkill === undefined ? {} : { hasLoadedSkill: deps.hasLoadedSkill }),
   };

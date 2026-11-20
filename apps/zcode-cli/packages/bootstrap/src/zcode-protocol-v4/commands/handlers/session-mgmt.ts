@@ -63,6 +63,9 @@ async function createSession(
     offPeakToolEnabled: payload.offPeakToolEnabled,
     dynamicWorkflowEnabled: payload.dynamicWorkflowEnabled,
     dynamicWorkflowMode: payload.dynamicWorkflowMode,
+    // ACP 会话后端（docs/acp-agent-backend.md §12.1）：随 record 创建穿透到 CLI facade；
+    // 模型/模式等草稿配置对 ACP 会话不适用，applyRequestedSessionConfig 自然跳过。
+    ...(payload.config?.agentBackend ? { agentBackend: payload.config.agentBackend } : {}),
   });
   if (payload.worktreeCreation) {
     // 首轮持久化会话后、TurnStarted 之前落盘并投影（docs/git/worktree.md §6.6.4）。

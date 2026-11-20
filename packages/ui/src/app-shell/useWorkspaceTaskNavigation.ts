@@ -8,6 +8,7 @@ import {
   goForward,
   isAutomationsNavEntry,
   isPluginStoreNavEntry,
+  isTaskStatusNavEntry,
   type AutomationsNavigationTab,
 } from "@/lib/taskNavigationHistory.js";
 import { shouldBlockTaskSelectionDuringModelRestart } from "@/lib/taskSwitchGuard.js";
@@ -49,6 +50,7 @@ export function useWorkspaceTaskNavigation({
   onNavigateToTask,
   onNavigateToAutomations,
   onNavigateToPluginStore,
+  onNavigateToTaskStatus,
 }: {
   intl: { formatMessage: (descriptor: { id: string }) => string };
   workspaceAbsPath: string;
@@ -58,6 +60,7 @@ export function useWorkspaceTaskNavigation({
   onNavigateToTask?: () => void;
   onNavigateToAutomations?: (target: AutomationsNavigationTarget) => void;
   onNavigateToPluginStore?: (target: Omit<AutomationsNavigationTarget, "automationId">) => void;
+  onNavigateToTaskStatus?: (target: Omit<AutomationsNavigationTarget, "automationId">) => void;
 }) {
   // 跨 workspace 选择会先同步切换 tab，但本次 React render 捕获的 ambient
   // services 仍可能属于旧 remote attachment。local 目标必须固定从 window base attachment
@@ -68,6 +71,7 @@ export function useWorkspaceTaskNavigation({
   const taskNavHistory = useZCodeSessionStore((s) => s.taskNavHistory);
   const taskNavPushAutomations = useZCodeSessionStore((s) => s.taskNavPushAutomations);
   const taskNavPushPluginStore = useZCodeSessionStore((s) => s.taskNavPushPluginStore);
+  const taskNavPushTaskStatus = useZCodeSessionStore((s) => s.taskNavPushTaskStatus);
   const navigationVersion = useRef(0);
   useEffect(() => {
     const subscription = onTaskNavigationCommitted(() => {
@@ -247,6 +251,12 @@ export function useWorkspaceTaskNavigation({
     onNavigateToPluginStore?.({ workspacePath: workspaceAbsPath, workspaceIdentity });
   }, [onNavigateToPluginStore, taskNavPushPluginStore, workspaceAbsPath, workspaceIdentity]);
 
+  // 任务状态扩展与 plugin-store 同款导航语义：入栈 + 切主视图（spec §1.8）。
+  const handleOpenTaskStatus = useCallback(() => {
+    taskNavPushTaskStatus(workspaceAbsPath, workspaceIdentity);
+    onNavigateToTaskStatus?.({ workspacePath: workspaceAbsPath, workspaceIdentity });
+  }, [onNavigateToTaskStatus, taskNavPushTaskStatus, workspaceAbsPath, workspaceIdentity]);
+
   const navigateHistory = useCallback(
     async (direction: "back" | "forward") => {
       const sessionStore = useZCodeSessionStore.getState();
@@ -279,11 +289,16 @@ export function useWorkspaceTaskNavigation({
       try {
         for (let next = step(history); next; next = step(history)) {
           const { entry } = next;
-          if (isAutomationsNavEntry(entry) || isPluginStoreNavEntry(entry)) {
+          if (
+            isAutomationsNavEntry(entry) ||
+            isPluginStoreNavEntry(entry) ||
+            isTaskStatusNavEntry(entry)
+          ) {
             if (!isCurrent()) return;
             useZCodeSessionStore.setState({ taskNavHistory: next.history });
             activateTabByPath(entry.workspacePath, { workspaceIdentity: entry.workspaceIdentity });
             if (isAutomationsNavEntry(entry)) onNavigateToAutomations?.(entry);
+            else if (isTaskStatusNavEntry(entry)) onNavigateToTaskStatus?.(entry);
             else onNavigateToPluginStore?.(entry);
             return;
           }
@@ -398,6 +413,7 @@ export function useWorkspaceTaskNavigation({
       isWebRemoteControl,
       onNavigateToAutomations,
       onNavigateToPluginStore,
+      onNavigateToTaskStatus,
       tabStoreApi,
       workspaceAbsPath,
       workspaceIdentity,
@@ -437,6 +453,7 @@ export function useWorkspaceTaskNavigation({
     handleSelectTask,
     handleOpenAutomations,
     handleOpenPluginStore,
+    handleOpenTaskStatus,
     handleTaskNavBack,
     handleTaskNavForward,
     canGoBack,

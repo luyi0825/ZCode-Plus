@@ -79,7 +79,7 @@ export interface CreateTaskOptions {
   createSource?: SessionCreateSource;
   /** 新草稿输入框预填文本；只写草稿，不自动发送。 */
   initialPrompt?: string;
-  /** 创建项目后的当前草稿交接，仅在 renderer 内存中传递。 */
+  /** 为当前草稿显式选择/新建项目时的草稿交接，仅在 renderer 内存中传递。 */
   initialComposerDraft?: ComposerDraftHandoff;
   /**
    * 在新的受管 worktree 中准备草稿（docs/git/worktree.md §3.2）：Host 立即创建 worktree，
@@ -213,7 +213,7 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "task-status";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -233,6 +233,8 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   onOpenAutomationConsumed: () => void;
   handleOpenAutomations: OpenAutomationsMain;
   handleOpenPluginStore: () => void;
+  /** 任务状态扩展主视图入口（docs/task-lifecycle/spec.md）。 */
+  handleOpenTaskStatus: () => void;
   workspaceShellZCodeState: WorkspaceShellZCodeState;
   theme: Theme;
   isMacFullscreen: boolean;

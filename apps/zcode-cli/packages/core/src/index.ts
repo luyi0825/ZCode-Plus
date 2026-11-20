@@ -36,17 +36,24 @@ export {
 // 列不出来」，所以从这里导出而不是让 bootstrap 再抄一份。
 export {
   SAVED_WORKFLOW_SENTINEL,
+  compileDeclarativeWorkflow,
+  declarativeWorkflowFileName,
+  declarativeWorkflowPath,
   findSavedWorkflowShadowing,
   listSavedWorkflows,
   moveSavedWorkflow,
+  parseDeclarativeWorkflow,
   parseSavedWorkflow,
   resolveSavedWorkflow,
+  resolveSavedWorkflowScript,
+  saveDeclarativeWorkflow,
   saveSavedWorkflow,
   savedWorkflowExists,
   savedWorkflowFileName,
   savedWorkflowPath,
   savedWorkflowRoot,
   savedWorkflowRoots,
+  serializeDeclarativeWorkflow,
   serializeSavedWorkflow,
   validateWorkflowArgs,
 } from "./tool/handlers/saved-workflows/index.js";
@@ -61,6 +68,8 @@ export {
   type WriteWorkflowDraftInput,
 } from "./tool/handlers/workflow-drafts.js";
 export type {
+  DeclarativeWorkflowParseResult,
+  ResolvedDeclarativeWorkflow,
   ResolvedSavedWorkflow,
   SavedWorkflowListResult,
   SavedWorkflowMoveResult,
@@ -70,6 +79,7 @@ export type {
   SavedWorkflowResolveResult,
   SavedWorkflowRoot,
   SavedWorkflowRootsOptions,
+  SavedWorkflowScriptResolveResult,
   WorkflowArgsValidation,
 } from "./tool/handlers/saved-workflows/index.js";
 export {
@@ -195,6 +205,7 @@ export type {
   ResumeSessionResult,
   StartSavedWorkflowRunResult,
   StableConversationForkTargetCwd,
+  StopActiveForegroundExecutionResult,
   AmendWorkflowRunSettingsInput,
   AmendWorkflowRunSettingsResult,
   TurnResult,

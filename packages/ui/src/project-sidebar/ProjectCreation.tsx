@@ -9,8 +9,10 @@ import { logger } from "@/logger.js";
 import { buildAggregatedSourceStatusMap } from "@/lib/remoteConnectionPresentation.js";
 import {
   buildServerRemoteWorkspaceIdentity,
+  parseRemoteWorkspaceIdentity,
   remoteHostIdFromWorkspaceIdentity,
 } from "@/project-sidebar/contract.js";
+import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import type {
   IProjectService,
   IRemoteProjectService,
@@ -64,6 +66,25 @@ export function ProjectCreation({
       });
   }, [snapshot]);
   const sidebar = useOptionalProjectDirectory();
+  const platform = useOptionalPlatform();
+  // 独立 Web 的「此电脑」即 Server 自身：saveProject 返回的 hostId 是 owner 远端身份，
+  // 须按本机处理，不能走远程成员登记（admittedHosts 无该 host 会报 host-removed）。
+  // 桌面有原生目录选择能力，不启用该别名语义。
+  // 推导只认 owner 事实：当前 workspace identity，或当前工作区已有项目的 hostId
+  // （后者覆盖存量 path-keyed、identity 为空的历史工作区）；并排除已准入远程成员——
+  // 手机远控附着桌面时当前 workspace 也可能是 server-kind，仅靠能力嗅探会把远端
+  // Server 误判为「自身」，吞掉本该执行的成员登记（侧栏丢入口）。
+  const selfHostCandidate = !platform?.selectDirectories
+    ? parseRemoteWorkspaceIdentity(workspaceIdentity ?? "")?.kind === "server"
+      ? remoteHostIdFromWorkspaceIdentity(workspaceIdentity ?? "")
+      : projects
+          .map((project) => project.hostId)
+          .find((hostId) => parseRemoteWorkspaceIdentity(hostId ?? "")?.kind === "server")
+    : undefined;
+  const selfHostId =
+    selfHostCandidate && !directory.hosts.some((host) => host.id === selfHostCandidate)
+      ? selfHostCandidate
+      : undefined;
   const composerClientNamespace = useComposerClientNamespace();
   const activeTabId = useOptionalTabStore((state) => state.activeTabId);
   const originTabId = useRef(activeTabId);
@@ -113,7 +134,9 @@ export function ProjectCreation({
         status: host.connectionStatus ?? "offline",
       }));
   const prepareHost = async (hostId: string, isCurrent = () => active.current) => {
-    if (hostId === "local") return;
+    // selfHostId 是 Server 自身而非远程成员：standalone 的 remoteService 目录恒不含它，
+    // 走远程解析会报 connection-unavailable；与 local 同样早退（CR F1）。
+    if (hostId === "local" || hostId === selfHostId) return;
     const current = (await remoteService.readDirectory()).hosts.find((host) => host.id === hostId);
     if (!active.current || !isCurrent()) throw new Error("project.creation-cancelled");
     const previous = admittedHosts.current.get(hostId);
@@ -142,7 +165,12 @@ export function ProjectCreation({
   };
   const saved = async (project: VirtualProject) => {
     if (!active.current) return;
-    if (project.hostId !== "local") {
+    // 豁免仅限「Server 自身且非已准入成员」：手机远控下同名 host 是真实远程成员，
+    // 必须照常 addEntry + prepend，否则项目落库远端而侧栏无入口（CR F2）。
+    if (
+      project.hostId !== "local" &&
+      !(project.hostId === selfHostId && !admittedHosts.current.has(project.hostId))
+    ) {
       const host = admittedHosts.current.get(project.hostId);
       if (!host) throw new Error("remote-project.host-removed");
       await remoteService.addEntry({
@@ -225,7 +253,11 @@ export function ProjectCreation({
         projects={projects}
         service={service}
         devices={devices}
-        defaultDeviceId={defaultDeviceId}
+        // 有活跃任务时入口把默认设备推导为 owner 远端身份；它不在设备列表里，
+        // 归一为 local 才能让下拉选中「此电脑」并按本机语义保存（CR F1）。
+        defaultDeviceId={defaultDeviceId === selfHostId ? "local" : defaultDeviceId}
+        // owner 是远端身份时仓库执行远程单 root 策略；UI 须同口径禁用多 root（CR F5）。
+        localSingleRoot={selfHostId !== undefined}
         onClose={onClose}
         onSaved={saved}
         onBeforeSave={async (hostId) => {

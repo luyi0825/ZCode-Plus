@@ -29,6 +29,7 @@ import {
 } from "@zcode/services";
 import {
   botProviders,
+  buildServerRemoteWorkspaceIdentity,
   formatLogPrefix,
   serverRemoteInfoOutputSchema,
   SERVER_REMOTE_PROTOCOL_VERSION,
@@ -166,17 +167,21 @@ export function resolveHttpServerId(options: HttpServerOptions = {}): string {
   );
 }
 
-function resolveServerWorkspaces(options: HttpServerOptions): ServerRemoteWorkspaceInfo[] {
-  if (options.workspaces) {
-    return options.workspaces;
-  }
-  const workspacePath = readTrimmedEnv("ZCODE_SERVER_WORKSPACE") || process.cwd();
-  return [
-    {
-      path: workspacePath,
-      label: basename(workspacePath) || workspacePath,
-    },
+// Bug 原因：声明 workspace 缺少 stable identity 时，独立 Web bootstrap 把持库 Server 当 local：
+// 项目 RPC 报 project.host-offline，无项目草稿被 remote-policy 拒绝（project.remote-project-required），
+// 发消息在 reserveCreatedTask 即中断。修复：按 serverId + 路径发布 identity，Web 与 Desktop 共用同一归属推导。
+export function resolveServerWorkspaces(options: HttpServerOptions): ServerRemoteWorkspaceInfo[] {
+  const fallbackPath = readTrimmedEnv("ZCODE_SERVER_WORKSPACE") || process.cwd();
+  const workspaces = options.workspaces ?? [
+    { path: fallbackPath, label: basename(fallbackPath) || fallbackPath },
   ];
+  const serverId = resolveHttpServerId(options);
+  return workspaces.map((workspace) => ({
+    ...workspace,
+    workspaceIdentity:
+      workspace.workspaceIdentity ??
+      buildServerRemoteWorkspaceIdentity({ serverId, workspacePath: workspace.path }),
+  }));
 }
 
 function createServerInfo(options: HttpServerOptions): ServerRemoteInfo {

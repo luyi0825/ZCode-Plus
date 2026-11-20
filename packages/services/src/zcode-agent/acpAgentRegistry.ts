@@ -1,0 +1,201 @@
+// ACP agent 受控注册表（docs/acp-agent-backend.md §13.1/§14）：id → 启动命令的唯一 Host 侧映射。
+// command 只存在于 Host；renderer 只选 id（shared ACP_AGENT_CATALOG + 用户注册条目），防命令注入。
+// 未命中 id 一律拒绝，不接受任意可执行路径。用户注册条目持久化在 ~/.zcode/v2/acp-agents.json，
+// 读写归本模块（BotsRepo 同模式：原子写 + 文件锁）；CLI 与 renderer 不直接读写该文件。
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  ACP_AGENT_CATALOG,
+  acpAgentsFileSchema,
+  acpCustomAgentSchema,
+  acpCustomAgentSaveInputSchema,
+  type AcpCustomAgent,
+  type AcpCustomAgentSaveInput,
+} from "@zcode/shared";
+import { atomicWritePrivateTextFile, withFileLock } from "@zcode/shared/node";
+import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import { getAppConfigDir } from "../paths.js";
+import {
+  getAcpRegistry,
+  localCommandExists,
+  registryAgentForPreset,
+  registryNpxLaunch,
+} from "./acpRegistry.js";
+
+const logger = createServiceLogger("acp-agent-registry");
+
+export interface AcpAgentBackendConfig {
+  kind: "acp";
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  displayName: string;
+  /** 注册表 id（docs/acp-agent-backend.md §16.2）：CLI 持久化并投影供会话态模型探测。 */
+  id?: string;
+}
+
+const ACP_AGENT_LAUNCH: Record<string, { command: string; args?: string[] }> = {
+  "claude-code": { command: "claude-code-acp" },
+  gemini: { command: "gemini", args: ["--experimental-acp"] },
+  opencode: { command: "opencode", args: ["acp"] },
+  // Windows npm 全局 shim 为 .cmd，adapter 对其经 shell 启动；其余平台裸命令。
+  kimi: { command: process.platform === "win32" ? "kimi.cmd" : "kimi", args: ["acp"] },
+};
+
+const ACP_AGENTS_FILE = "acp-agents.json";
+
+function agentsFilePath(): string {
+  return join(getAppConfigDir(), ACP_AGENTS_FILE);
+}
+
+function isBuiltinAcpAgentId(id: string): boolean {
+  return id in ACP_AGENT_LAUNCH || ACP_AGENT_CATALOG.some((entry) => entry.id === id);
+}
+
+async function readAgentsUnlocked(path: string): Promise<AcpCustomAgent[]> {
+  const parsed = await readFileUnlocked(path);
+  return parsed.agents;
+}
+
+async function readFileUnlocked(path: string): Promise<{ agents: AcpCustomAgent[]; disabledAgentIds: string[] }> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { agents: [], disabledAgentIds: [] };
+    throw error;
+  }
+  const parsed = acpAgentsFileSchema.safeParse(raw);
+  if (!parsed.success) {
+    // 损坏按空列表处理（§14.2）：不阻断内置项；后续保存会以合法内容整体替换。
+    logger.warn(undefined, "ACP agent 注册文件损坏，按空列表处理", {
+      errorMessage: parsed.error.message,
+    });
+    return { agents: [], disabledAgentIds: [] };
+  }
+  return {
+    agents: parsed.data.agents,
+    disabledAgentIds: parsed.data.disabledAgentIds ?? [],
+  };
+}
+
+async function writeAgentsUnlocked(
+  path: string,
+  agents: AcpCustomAgent[],
+  disabledAgentIds: string[],
+): Promise<void> {
+  const file = acpAgentsFileSchema.parse({
+    version: 1,
+    agents,
+    ...(disabledAgentIds.length > 0 ? { disabledAgentIds } : {}),
+  });
+  await atomicWritePrivateTextFile(path, `${JSON.stringify(file, null, 2)}\n`);
+}
+
+export async function listCustomAcpAgents(): Promise<AcpCustomAgent[]> {
+  const path = agentsFilePath();
+  return withFileLock(path, () => readAgentsUnlocked(path));
+}
+
+/** 停用名单（§21）：内置与自定义共用；缺席 = 全启用。 */
+export async function listDisabledAcpAgentIds(): Promise<string[]> {
+  const path = agentsFilePath();
+  return withFileLock(path, async () => (await readFileUnlocked(path)).disabledAgentIds);
+}
+
+/** 启停开关（§21）：只改停用名单，不动注册条目；已创建会话不受影响。 */
+export async function setAcpAgentEnabled(id: string, enabled: boolean): Promise<void> {
+  const path = agentsFilePath();
+  await withFileLock(path, async () => {
+    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const next = enabled
+      ? disabledAgentIds.filter((candidate) => candidate !== id)
+      : [...new Set([...disabledAgentIds, id])];
+    await writeAgentsUnlocked(path, agents, next);
+  });
+}
+
+export async function saveCustomAcpAgent(input: AcpCustomAgentSaveInput): Promise<AcpCustomAgent> {
+  const parsedInput = acpCustomAgentSaveInputSchema.parse(input);
+  const path = agentsFilePath();
+  // 锁覆盖完整读改写，避免并发保存互相覆盖条目。
+  return withFileLock(path, async () => {
+    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const id = parsedInput.id ?? `custom:${randomUUID()}`;
+    if (isBuiltinAcpAgentId(id)) {
+      throw new Error(`「${id}」是内置 ACP agent id，不可占用。`);
+    }
+    const entry = acpCustomAgentSchema.parse({ ...parsedInput, id });
+    const index = agents.findIndex((agent) => agent.id === id);
+    if (parsedInput.id !== undefined && index === -1) {
+      throw new Error(`未知的 ACP agent「${id}」。`);
+    }
+    if (index === -1) agents.push(entry);
+    else agents[index] = entry;
+    await writeAgentsUnlocked(path, agents, disabledAgentIds);
+    return entry;
+  });
+}
+
+export async function deleteCustomAcpAgent(id: string): Promise<void> {
+  if (isBuiltinAcpAgentId(id)) {
+    throw new Error(`「${id}」是内置 ACP agent，不可删除。`);
+  }
+  const path = agentsFilePath();
+  await withFileLock(path, async () => {
+    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const next = agents.filter((agent) => agent.id !== id);
+    const nextDisabled = disabledAgentIds.filter((candidate) => candidate !== id);
+    // 未知 id 幂等成功，不产生写盘。
+    if (next.length !== agents.length || nextDisabled.length !== disabledAgentIds.length) {
+      await writeAgentsUnlocked(path, next, nextDisabled);
+    }
+  });
+}
+
+export async function resolveAcpAgentBackend(
+  id: string,
+): Promise<AcpAgentBackendConfig | undefined> {
+  const launch = ACP_AGENT_LAUNCH[id];
+  if (launch) {
+    const entry = ACP_AGENT_CATALOG.find((candidate) => candidate.id === id);
+    if (!entry) return undefined;
+    // 本地命令缺失时按官方 registry 的 npx 分发启动（§20，OpenIdea/Zed 同源）；
+    // Claude 适配器本机未安装即走此路径，不再静默 ENOENT。
+    if (!localCommandExists(launch.command)) {
+      const registry = await getAcpRegistry();
+      const registryAgent = registryAgentForPreset(registry, id);
+      const npx = registryAgent ? registryNpxLaunch(registryAgent) : undefined;
+      if (npx) {
+        return {
+          kind: "acp",
+          command: npx.command,
+          args: npx.args,
+          displayName: entry.displayName,
+          id,
+        };
+      }
+      return undefined;
+    }
+    return {
+      kind: "acp",
+      command: launch.command,
+      ...(launch.args ? { args: launch.args } : {}),
+      displayName: entry.displayName,
+      // 注册表 id 随配置下发（docs/acp-agent-backend.md §16.2）：CLI 持久化并投影，
+      // 会话态模型探测据此定位后端。
+      id,
+    };
+  }
+  const custom = (await listCustomAcpAgents()).find((agent) => agent.id === id);
+  if (!custom) return undefined;
+  return {
+    kind: "acp",
+    command: custom.command,
+    ...(custom.args ? { args: custom.args } : {}),
+    ...(custom.env ? { env: custom.env } : {}),
+    displayName: custom.displayName,
+    id: custom.id,
+  };
+}

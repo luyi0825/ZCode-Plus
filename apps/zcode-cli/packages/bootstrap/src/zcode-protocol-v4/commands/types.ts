@@ -291,6 +291,11 @@ export interface V4CommandCoreHost {
     dynamicWorkflowEnabled?: boolean;
     /** 与布尔同行的灰度 mode（launch.md「On demand: activation」）；缺省按 alwaysOn。 */
     dynamicWorkflowMode?: DynamicWorkflowMode;
+    /**
+     * ACP 会话后端（docs/acp-agent-backend.md §12.1）：Host 确认 agentBackendAcp 能力后
+     * 从 createSession.config 透传；command 来自 Host 受控注册表，缺省 = 原生 Core loop。
+     */
+    agentBackend?: NonNullable<CommandPayloadMap["createSession"]["config"]>["agentBackend"];
   }): Promise<{ sessionId: string }>;
   /** 从父会话稳定落盘边界创建隐藏 selection_side_chat child。 */
   createSelectionSideSession?(

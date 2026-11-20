@@ -194,13 +194,17 @@ export function useRootWorkspaceActions({
           : (savedDraft?.taskGroupId ?? null);
       rememberComposerWorkspaceScope(workspacePath, workspaceIdentity, scope);
       if (options?.draftId) bindPendingTaskDraft(scope, options.draftId, workspacePath);
+      // 目标已有非空草稿优先于交接：选项目不覆盖目标已保存草稿
+      // （docs/ui/project-task-draft-lifecycle.md）；目标无草稿才接纳源草稿交接，
+      // 否则先选 ACP 后选项目会丢选择（docs/acp-agent-backend.md §15.8）。
+      const handoffDraft = savedDraft ? undefined : options?.initialComposerDraft?.draft;
       persistV4ComposerDraft(
         workspacePath,
         workspaceIdentity,
         V4_DRAFT_SCOPE_ROOT,
         {
           text: "",
-          ...(options?.initialComposerDraft?.draft ?? savedDraft),
+          ...(handoffDraft ?? savedDraft),
           projectId,
           taskGroupId,
         },
@@ -216,7 +220,8 @@ export function useRootWorkspaceActions({
           projectId,
           taskGroupId,
         });
-      if (options?.initialComposerDraft) {
+      // 附件只在交接实际被消费时 staged，避免把源附件挂到目标已有草稿（§15.8）。
+      if (options?.initialComposerDraft && handoffDraft) {
         stageV4ComposerDraftAttachments(
           workspacePath,
           workspaceIdentity,

@@ -67,6 +67,7 @@ import {
 /* oxlint-disable eslint(max-lines) -- ZCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
 import { isRemoteInputPredictionEnabled } from "./inputPredictionSwitch.js";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createTopicResourceBridge } from "./topicResourceBridge.js";
 import { uploadTopicResourceToClient } from "./topicResourceUpload.js";
@@ -131,6 +132,7 @@ import {
   zcodeWorkflowsGetResultSchema,
   zcodeWorkflowsListResultSchema,
   zcodeWorkflowsMoveResultSchema,
+  zcodeWorkflowsPutResultSchema,
   zcodeWorkflowsRunsResultSchema,
   zcodeWorkflowsSaveResultSchema,
   zcodeWorkflowsUpdateMetaResultSchema,
@@ -156,6 +158,9 @@ import {
   zcodeProviderRuntimeHeadersRequestParamsSchema,
   zcodeProviderRefreshRegistryResultSchema,
   zcodeProviderTestModelConnectivityResultSchema,
+  zcodeAcpProbeModelsResultSchema,
+  zcodeAcpProbeAgentInfoResultSchema,
+  ACP_AGENT_CATALOG,
   zcodeOfficialMcpAuthHeadersRequestParamsSchema,
   type OfficialAuthConsumerKind,
   summarizeOfficialMcpIdentityHeaders,
@@ -297,6 +302,7 @@ import type {
   ZCodeAgentListSavedWorkflowRunsParams,
   ZCodeAgentListSavedWorkflowsParams,
   ZCodeAgentMoveSavedWorkflowParams,
+  ZCodeAgentPutSavedWorkflowParams,
   ZCodeAgentSaveSavedWorkflowFromRunParams,
   ZCodeAgentSavedWorkflowTarget,
   ZCodeAgentUpdateSavedWorkflowMetaParams,
@@ -345,6 +351,20 @@ import type {
   ZCodeAgentWorkspaceConfigSubscribeParams,
 } from "./zcodeAgent.js";
 import { HOST_WORKTREE_COMMAND } from "./zcodeAgent.js";
+import {
+  deleteCustomAcpAgent,
+  listCustomAcpAgents,
+  resolveAcpAgentBackend,
+  saveCustomAcpAgent,
+  listDisabledAcpAgentIds,
+  setAcpAgentEnabled,
+} from "./acpAgentRegistry.js";
+import {
+  getAcpRegistry,
+  PRESET_REGISTRY_ID,
+  registryIdForCommand,
+  upgradeCommandFor,
+} from "./acpRegistry.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -1691,6 +1711,8 @@ export function createZCodeAgentService(
   const extensionInputSourceClients = new WeakSet<ZCodeProtocolClient>();
   /** 在 runtime/capabilities 中声明 conversationQuoteComment 的 CLI 连接（选区批注）。 */
   const conversationQuoteCommentClients = new WeakSet<ZCodeProtocolClient>();
+  /** 在 runtime/capabilities 中声明 agentBackendAcp 的 CLI 连接（docs/acp-agent-backend.md §13.2）。 */
+  const agentBackendAcpClients = new WeakSet<ZCodeProtocolClient>();
   function cancelWaitingWorkspaceStartup(workspaceKey: string): void {
     const waiting = waitingWorkspaceStartups.get(workspaceKey);
     if (waiting) {
@@ -4070,6 +4092,9 @@ export function createZCodeAgentService(
         if (capabilities.conversationQuoteComment === true) {
           conversationQuoteCommentClients.add(client);
         }
+        // ACP 会话后端只对声明 agentBackendAcp 的 CLI 下发：旧 CLI 会静默丢弃 agentBackend，
+        // 用户选了 ACP 却跑原生会话（docs/acp-agent-backend.md §13.2）。
+        if (capabilities.agentBackendAcp === true) agentBackendAcpClients.add(client);
         if (capabilities.sessionWorkspaceRouting) {
           await client.request(
             zcodeProtocolMethods.runtimeCapabilities,
@@ -4499,6 +4524,50 @@ export function createZCodeAgentService(
       const { dynamicWorkflowEnabled, dynamicWorkflowMode } =
         await resolveDynamicWorkflowSessionFlags();
       const payload = commandPayloadSchemas.createSession.parse(envelope.payload);
+      // ACP 会话后端门禁（docs/acp-agent-backend.md §13.2/§15.3）：renderer 直传的 agentBackend
+      // 一律剥掉（防命令注入）；agentBackendId 仅在 CLI 声明 agentBackendAcp 且受控注册表
+      // 命中时由 Host 解析注入，否则可读拒绝——不静默回落原生，用户显式选择了 ACP。
+      // agentBackendModelId（草稿选定的 ACP 模型）折叠进 agentBackend.modelId 后剥掉。
+      let configOverride: NonNullable<typeof payload.config> | undefined;
+      if (
+        payload.config?.agentBackend ||
+        payload.config?.agentBackendId ||
+        payload.config?.agentBackendModelId ||
+        payload.config?.agentBackendThoughtLevel ||
+        payload.config?.agentBackendMode
+      ) {
+        const config = { ...payload.config };
+        delete config.agentBackend;
+        const backendId = config.agentBackendId;
+        delete config.agentBackendId;
+        const backendModelId = config.agentBackendModelId;
+        delete config.agentBackendModelId;
+        // 草稿思考/模式（§18）：折叠进 agentBackend 后剥掉，renderer 不直接写启动配置。
+        const backendThought = config.agentBackendThoughtLevel;
+        delete config.agentBackendThoughtLevel;
+        const backendMode = config.agentBackendMode;
+        delete config.agentBackendMode;
+        if (backendId !== undefined) {
+          const acpClient = await getClient(params);
+          if (!agentBackendAcpClients.has(acpClient)) {
+            throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+          }
+          const resolved = await resolveAcpAgentBackend(backendId);
+          if (!resolved) throw new Error(`未知的 ACP 会话后端「${backendId}」。`);
+          // 启停门禁（§21）：停用智能体不可新建会话；已创建会话不经此路径，回显/运行不受影响。
+          const disabledIds = await listDisabledAcpAgentIds();
+          if (disabledIds.includes(backendId)) {
+            throw new Error(`智能体「${resolved.displayName}」已停用，请在设置 → 智能体中启用后重试。`);
+          }
+          config.agentBackend = {
+            ...resolved,
+            ...(backendModelId ? { modelId: backendModelId } : {}),
+            ...(backendThought ? { thoughtLevel: backendThought } : {}),
+            ...(backendMode ? { mode: backendMode } : {}),
+          };
+        }
+        configOverride = config;
+      }
       if (params.projectId !== undefined && !options?.prepareSessionCreation)
         throw new Error("project.creation-unavailable");
       // 旧请求缺少 ID，必须由持库 Host 原子分配并记住；CLI 去重发生在预留之后。
@@ -4517,6 +4586,7 @@ export function createZCodeAgentService(
         ...envelope,
         payload: {
           ...payload,
+          ...(configOverride ? { config: configOverride } : {}),
           ...(dynamicWorkflowEnabled ? { dynamicWorkflowEnabled: true, dynamicWorkflowMode } : {}),
           ...(sessionId ? { sessionId } : {}),
           ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
@@ -5604,6 +5674,21 @@ export function createZCodeAgentService(
         zcodeProtocolMethods.workflowsUpdateMeta,
         { workspace, name: params.name, meta: params.meta, ...savedWorkflowScopeParam(params) },
         zcodeWorkflowsUpdateMetaResultSchema,
+      );
+    },
+
+    async putSavedWorkflow(params: ZCodeAgentPutSavedWorkflowParams) {
+      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
+      return client.request(
+        zcodeProtocolMethods.workflowsPut,
+        {
+          workspace,
+          name: params.name,
+          definition: params.definition,
+          ...(params.overwrite === undefined ? {} : { overwrite: params.overwrite }),
+          ...savedWorkflowScopeParam(params),
+        },
+        zcodeWorkflowsPutResultSchema,
       );
     },
 
@@ -7847,6 +7932,152 @@ export function createZCodeAgentService(
       // 与 worktreeCwd 相同：能力集合在 getClient 的启动屏障内写入。
       const client = await getClient(target);
       return conversationQuoteCommentClients.has(client);
+    },
+
+    async supportsAgentBackendAcp(target) {
+      // 与 worktreeCwd 同一启动屏障；ACP 后端选择入口只对声明 agentBackendAcp 的 CLI 开放。
+      const client = await getClient(target);
+      return agentBackendAcpClients.has(client);
+    },
+
+    async listCustomAcpAgents() {
+      return listCustomAcpAgents();
+    },
+
+    async saveCustomAcpAgent(input) {
+      return saveCustomAcpAgent(input);
+    },
+
+    async deleteCustomAcpAgent(id) {
+      return deleteCustomAcpAgent(id);
+    },
+
+    async listAcpAgentModels(params) {
+      // 与创建信封同一门禁（§15.2）：能力位 + 受控注册表命中；command 不经 renderer。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      if (!resolved) throw new Error(`未知的 ACP 会话后端「${params.agentBackendId}」。`);
+      return client.request(
+        zcodeProtocolMethods.acpProbeModels,
+        {
+          command: resolved.command,
+          ...(resolved.args ? { args: resolved.args } : {}),
+          ...(resolved.env ? { env: resolved.env } : {}),
+          cwd: params.workspacePath,
+        },
+        zcodeAcpProbeModelsResultSchema,
+        // CLI 侧探测 90s 超时（npx 首启下载）；Host 留余量覆盖 spawn/握手开销。
+        { timeoutMs: 120_000 },
+      );
+    },
+
+    async listAcpAgentVersions(params) {
+      // §20：设置页版本显示。本地版本经轻量 agentInfo 探针；registry 版本来自官方 registry。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const registry = await getAcpRegistry();
+      const disabledIds = await listDisabledAcpAgentIds();
+      const customs = await listCustomAcpAgents();
+      const entries = [
+        ...ACP_AGENT_CATALOG.map((entry) => ({ id: entry.id, displayName: entry.displayName })),
+        ...customs.map((agent) => ({ id: agent.id, displayName: agent.displayName })),
+      ];
+      const rows = [];
+      for (const entry of entries) {
+        const resolved = await resolveAcpAgentBackend(entry.id);
+        // 自定义条目按命令名匹配 registry（§20），Qoder 自定义注册也能显示最新版本与升级。
+        const registryKey =
+          PRESET_REGISTRY_ID[entry.id] ?? registryIdForCommand(resolved?.command);
+        const registryAgent = registryKey
+          ? registry.find((agent) => agent.id === registryKey)
+          : undefined;
+        const row = {
+          id: entry.id,
+          displayName: entry.displayName,
+          installed: false,
+          localVersion: null as string | null,
+          registryVersion: registryAgent?.version ?? null,
+          launchSource: (resolved
+            ? resolved.command === "npx" || resolved.command.endsWith("npx.cmd")
+              ? "registry"
+              : "local"
+            : "missing") as "local" | "registry" | "missing",
+          upgradeCommand: null as { command: string; args: string[] } | null,
+          enabled: !disabledIds.includes(entry.id),
+        };
+        if (resolved && row.launchSource === "local") {
+          try {
+            const info = await client.request(
+              zcodeProtocolMethods.acpProbeAgentInfo,
+              {
+                command: resolved.command,
+                ...(resolved.args ? { args: resolved.args } : {}),
+                ...(resolved.env ? { env: resolved.env } : {}),
+                cwd: params.workspacePath,
+              },
+              zcodeAcpProbeAgentInfoResultSchema,
+              { timeoutMs: 120_000 },
+            );
+            row.installed = true;
+            row.localVersion = info.agentVersion;
+          } catch {
+            row.installed = false;
+          }
+        }
+        const upgrade = upgradeCommandFor(
+          registryKey ?? entry.id,
+          row.registryVersion ?? undefined,
+          row.launchSource === "local" ? resolved?.command : undefined,
+        );
+        row.upgradeCommand = upgrade ?? null;
+        rows.push(row);
+      }
+      return rows;
+    },
+
+    async upgradeAcpAgent(params) {
+      // §20：升级/安装命令经设置页用户确认后执行；Host 侧 spawn，输出回传 UI。
+      const registry = await getAcpRegistry(true);
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      const registryKey =
+        PRESET_REGISTRY_ID[params.agentBackendId] ?? registryIdForCommand(resolved?.command);
+      const registryAgent = registryKey
+        ? registry.find((agent) => agent.id === registryKey)
+        : undefined;
+      const localCommand =
+        resolved && !resolved.command.endsWith("npx.cmd") && resolved.command !== "npx"
+          ? resolved.command
+          : undefined;
+      const upgrade = upgradeCommandFor(
+        registryKey ?? params.agentBackendId,
+        registryAgent?.version,
+        localCommand,
+      );
+      if (!upgrade) throw new Error("该 ACP agent 没有可用的升级通道。");
+      const result = spawnSync(upgrade.command, upgrade.args, {
+        encoding: "utf8",
+        timeout: 300_000,
+        windowsHide: true,
+        shell: /\.(cmd|bat)$/i.test(upgrade.command),
+      });
+      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+      if (result.status !== 0) {
+        throw new Error(`升级失败（exit ${result.status}）：${output.slice(-800)}`);
+      }
+      return { ok: true, output: output.slice(-2000) };
+    },
+
+    async listAcpAgentDisabledIds() {
+      return listDisabledAcpAgentIds();
+    },
+
+    async setAcpAgentEnabled(params) {
+      await setAcpAgentEnabled(params.agentBackendId, params.enabled);
     },
 
     disposeAll(): void {

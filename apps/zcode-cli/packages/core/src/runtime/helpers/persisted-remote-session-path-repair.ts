@@ -6,7 +6,7 @@ import {
   type SessionInfo,
   type SessionStorePort,
 } from "@zcode/contracts";
-import { parseRemoteWorkspaceIdentity } from "@zcode/shared";
+import { parseRemoteWorkspaceIdentity, restoreWorkspacePathFromIdentity } from "@zcode/shared";
 
 export const REMOTE_SESSION_PATH_CORRUPTION_REASON = "remote_session_workspace_path_corrupted";
 
@@ -65,15 +65,22 @@ export async function repairPersistedRemoteSessionPaths(
     );
   }
 
+  // identity 的 path 段是 posix 归一形态；持久化 directory 是本机真实路径，
+  // 比较与修复值必须用还原后的本机形态（Windows 盘符还原），否则误判污染或写回无效路径。
+  const remoteWorkspacePath = restoreWorkspacePathFromIdentity(
+    remoteWorkspace.workspacePath,
+    process.platform,
+  );
+
   const directoryResolution = resolvePathField(
     session.directory,
-    remoteWorkspace.workspacePath,
+    remoteWorkspacePath,
     workspaceIdentity,
   );
   const pathResolution =
     session.path === undefined
       ? "clean"
-      : resolvePathField(session.path, remoteWorkspace.workspacePath, workspaceIdentity);
+      : resolvePathField(session.path, remoteWorkspacePath, workspaceIdentity);
 
   if (directoryResolution === "unsafe" || pathResolution === "unsafe") {
     throw createCoreError(
@@ -95,8 +102,8 @@ export async function repairPersistedRemoteSessionPaths(
 
   const repairedSession: SessionInfo = {
     ...session,
-    ...(directoryResolution === "repair" ? { directory: remoteWorkspace.workspacePath } : {}),
-    ...(pathResolution === "repair" ? { path: remoteWorkspace.workspacePath } : {}),
+    ...(directoryResolution === "repair" ? { directory: remoteWorkspacePath } : {}),
+    ...(pathResolution === "repair" ? { path: remoteWorkspacePath } : {}),
   };
   const repairInput: RepairRemoteSessionPathsInput = {
     sessionID: session.id,
@@ -151,13 +158,13 @@ export async function repairPersistedRemoteSessionPaths(
     }
     const refreshedDirectory = resolvePathField(
       refreshed.directory,
-      remoteWorkspace.workspacePath,
+      remoteWorkspacePath,
       workspaceIdentity,
     );
     const refreshedPath =
       refreshed.path === undefined
         ? "clean"
-        : resolvePathField(refreshed.path, remoteWorkspace.workspacePath, workspaceIdentity);
+        : resolvePathField(refreshed.path, remoteWorkspacePath, workspaceIdentity);
     if (refreshedDirectory === "unsafe" || refreshedPath === "unsafe") {
       throw createCoreError(
         CoreErrorType.SessionCorrupted,
@@ -181,8 +188,8 @@ export async function repairPersistedRemoteSessionPaths(
     options?.onPersistenceFailure?.(new Error("Remote session path repair CAS did not match"));
     return {
       ...refreshed,
-      ...(refreshedDirectory === "repair" ? { directory: remoteWorkspace.workspacePath } : {}),
-      ...(refreshedPath === "repair" ? { path: remoteWorkspace.workspacePath } : {}),
+      ...(refreshedDirectory === "repair" ? { directory: remoteWorkspacePath } : {}),
+      ...(refreshedPath === "repair" ? { path: remoteWorkspacePath } : {}),
     };
   } catch (error) {
     if (isCoreError(error) && error.type === CoreErrorType.SessionCorrupted) {

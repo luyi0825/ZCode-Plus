@@ -22,9 +22,12 @@ import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AppErrorBoundary,
+  bindRemoteWorkspaceIdentity,
+  bindRemoteWorkspacePath,
   ensurePendingTaskDraft,
   readPendingTaskDraft,
   readComposerWorkspaceScope,
+  registerRemoteWorkspaceSession,
   Root,
   ZCodeIntlProvider,
   generateMobileDeviceFingerprint,
@@ -242,6 +245,7 @@ window.addEventListener("beforeunload", () => {
 
 interface WebBootstrapResult {
   wsUrl: string;
+  serverId?: string;
   initialWorkspaceAbsPath?: string;
   initialWorkspaceIdentity?: string;
   initialTaskId?: string;
@@ -473,6 +477,7 @@ async function resolveWebBootstrap(): Promise<WebBootstrapResult> {
     const workspace = Array.isArray(serverInfo.workspaces) ? serverInfo.workspaces[0] : undefined;
     return {
       wsUrl,
+      ...(serverInfo.serverId ? { serverId: serverInfo.serverId } : {}),
       ...(workspace?.path ? { initialWorkspaceAbsPath: workspace.path } : {}),
       ...(workspace?.workspaceIdentity
         ? { initialWorkspaceIdentity: workspace.workspaceIdentity }
@@ -1872,6 +1877,22 @@ async function bootstrapWebApp() {
     });
     const platform = createWebPlatform();
     document.title = "ZCode - Web + Server";
+
+    // Web 普通模式的 base WS 本身就是对本 Server Host 的 attachment（R3 spec §4.1）。
+    // 不注册的话，带 initialWorkspaceIdentity 的初始 tab 会被判为 remote target 并永久
+    // remote-waiting，首屏卡在「未连接」。注册 shape 对齐桌面 local Host 登记。
+    if (bootstrap.initialWorkspaceAbsPath && bootstrap.initialWorkspaceIdentity) {
+      const sessionId = `web-local:${bootstrap.serverId ?? "server"}`;
+      registerRemoteWorkspaceSession({
+        sessionId,
+        ...(bootstrap.serverId ? { sourceServerId: bootstrap.serverId } : {}),
+        workspacePath: bootstrap.initialWorkspaceAbsPath,
+        workspaceIdentity: bootstrap.initialWorkspaceIdentity,
+        services,
+      });
+      bindRemoteWorkspacePath(bootstrap.initialWorkspaceAbsPath, sessionId);
+      bindRemoteWorkspaceIdentity(bootstrap.initialWorkspaceIdentity, sessionId);
+    }
 
     root.render(
       <AppErrorBoundary>

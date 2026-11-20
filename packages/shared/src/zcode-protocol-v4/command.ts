@@ -346,6 +346,14 @@ export const commandPayloadSchemas = {
     provider: z.string(),
     model: z.string(),
     thought: z.string(),
+    // ACP 会话模型切换（docs/acp-agent-backend.md §16）：ACP 分支只消费本字段
+    // （provider/model/thought 传空串）；原生会话携带 → handler 可读拒绝。
+    agentBackendModelId: z.string().min(1).max(256).optional(),
+    // ACP 思考程度切换（§18/§19）：thought_level configOption 即时生效；
+    // 无该 option 的登记 agent 走 restart+loadSession。
+    agentBackendThoughtLevel: z.string().min(1).max(32).optional(),
+    // ACP 模式切换（§18）：ZCode 词表 id，runtime 映射 agent modes 后 set_mode。
+    agentBackendMode: z.enum(["build", "plan", "yolo", "guarded", "auto"]).optional(),
   }),
   // additive（冻结面按黄金测试背书演进）：agent 协作模式切换。
   // 值域 = core CollaborationMode 的可切换子集（auto 非用户可切，不进 UI 命令面）。

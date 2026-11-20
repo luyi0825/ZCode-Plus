@@ -183,6 +183,12 @@ function decodePromptAttachmentDataUrl(
 }
 
 export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp> {
+  // ACP 会话后端（docs/acp-agent-backend.md §12.1）：外部 agent 自管模型与执行，
+  // 不需要 Provider Registry/原生 Core loop；必须在 Registry 门禁之前分支。
+  if (options.agentBackend?.kind === "acp") {
+    const { createAcpApp } = await import("./acp/app.js");
+    return createAcpApp(options);
+  }
   if (!options?.providerRegistry) {
     throw new Error("createZCodeApp requires a Provider Registry");
   }

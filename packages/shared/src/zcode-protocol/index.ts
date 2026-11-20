@@ -48,6 +48,7 @@ import { modelSelectionSchema } from "../model-selection.js";
 import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../usage-stats.js";
 import { DYNAMIC_WORKFLOW_MODES } from "../dynamic-workflow-feature.js";
 import { errorAttributionSchema } from "../zcode-protocol-v4/snapshot.js";
+import { acpBackendConfigOptionSchema } from "../zcode-protocol-v4/session-config.js";
 import { workflowLaunchMetaSchema } from "../zcode-protocol-v4/workflow-row-meta.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../background-bash-output.js";
@@ -171,6 +172,12 @@ export const zcodeRuntimeCapabilitiesSchema = z.object({
    * 旧 services 拒绝新字段，所以 services 只在看到这一位时才要这个字段。
    */
   pluginExtensionSummary: z.boolean().optional(),
+  /**
+   * CLI 支持外部 ACP agent 作为完整会话后端（createSession.config.agentBackend，
+   * docs/acp-agent-backend.md §4.1）。旧 CLI 的 z.object 会静默丢弃该键，Host 必须先确认
+   * 这一位才允许下发。此处仅定义；CLI advertise 与 Host 门禁在 facade 接线阶段落地。
+   */
+  agentBackendAcp: z.boolean().optional(),
 });
 export const zcodeRuntimeCapabilitiesParamsSchema = z
   .object({
@@ -2045,6 +2052,27 @@ export const zcodeSessionCreateParamsSchema = z
     // 灰度 mode 随布尔同行下发（launch.md「On demand: activation」）：`onDemand` 让 CLI 把十个
     // 工具推迟到会话首次 `/workflow` 才注册；缺席 = 按布尔行事（alwaysOn），供旧 Host 配对。
     dynamicWorkflowMode: zcodeDynamicWorkflowModeSchema.optional(),
+    // ACP 会话后端（docs/acp-agent-backend.md §12.1）：与 v4 createSessionRequestedConfigSchema
+    // 同形。fail-closed——Host 仅在 CLI advertise agentBackendAcp 后下发；command 必须来自
+    // Host 受控注册表（renderer 只选 id，防命令注入）。缺省 = 原生 Core loop，行为不变。
+    agentBackend: z
+      .object({
+        kind: z.literal("acp"),
+        command: z.string().min(1),
+        args: z.array(z.string()).max(64).optional(),
+        env: z.record(z.string(), z.string()).optional(),
+        displayName: z.string().max(120).optional(),
+        // 创建期模型选择（docs/acp-agent-backend.md §15）：与 v4 schema 同形。
+        modelId: z.string().min(1).max(256).optional(),
+        // Host 受控注册表 id（§16.2）：与 v4 schema 同形。
+        id: z.string().min(1).max(64).optional(),
+        // 创建期思考/模式（§18/§19）：与 v4 schema 同形；zod 内层默认 strip，
+        // 缺字段会被静默剥掉导致创建期配置丢失，必须显式声明。
+        thoughtLevel: z.string().min(1).max(32).optional(),
+        reasoningEffort: z.string().min(1).max(32).optional(),
+        mode: z.string().min(1).max(32).optional(),
+      })
+      .optional(),
   })
   .strict();
 export type ZCodeSessionCreateParams = z.infer<typeof zcodeSessionCreateParamsSchema>;
@@ -2652,6 +2680,52 @@ export type ZCodeProviderTestModelConnectivityParams = z.infer<
 export type ZCodeProviderTestModelConnectivityResult = z.infer<
   typeof zcodeProviderTestModelConnectivityResultSchema
 >;
+
+// ACP agent 模型探测（docs/acp-agent-backend.md §15.2）：workspace 级、不建 ZCode 会话。
+// command/args/env 由 Host 从受控注册表解析后注入，renderer 不传可执行路径。
+// CLI 流程 spawn → initialize → newSession → 读 models → close；agent 未暴露模型 → 空数组。
+export const zcodeAcpProbeModelsParamsSchema = z
+  .object({
+    command: nonEmptyString,
+    args: z.array(z.string()).max(64).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    cwd: nonEmptyString,
+  })
+  .strict();
+export const zcodeAcpProbeModelsResultSchema = z
+  .object({
+    models: z
+      .array(
+        z.object({
+          modelId: nonEmptyString,
+          name: z.string(),
+          description: z.string().optional(),
+        }),
+      )
+      .max(256),
+    currentModelId: z.string().nullable(),
+    // ACP configOptions 链路（docs/acp-agent-backend.md §18）：Kimi 模式/思考清单与
+    // 登记 agent 的启动 effort 取值随探测一并回传，草稿选择器据此禁用不可用项。
+    modes: z
+      .array(z.object({ id: z.string(), name: z.string() }))
+      .max(32)
+      .optional(),
+    configOptions: z.array(acpBackendConfigOptionSchema).max(32).optional(),
+    effortLevels: z.array(z.string()).max(16).optional(),
+    // agentInfo（§20）：设置页版本显示与升级判定。
+    agentName: z.string().nullable().optional(),
+    agentVersion: z.string().nullable().optional(),
+  })
+  .strict();
+export type ZCodeAcpProbeModelsParams = z.infer<typeof zcodeAcpProbeModelsParamsSchema>;
+export type ZCodeAcpProbeModelsResult = z.infer<typeof zcodeAcpProbeModelsResultSchema>;
+
+/** 轻量 agentInfo 探针（§20）：设置页版本显示，不建会话。 */
+export const zcodeAcpProbeAgentInfoResultSchema = z.object({
+  agentName: z.string().nullable(),
+  agentVersion: z.string().nullable(),
+});
+export type ZCodeAcpProbeAgentInfoResult = z.infer<typeof zcodeAcpProbeAgentInfoResultSchema>;
 
 export const zcodeProviderUpdateAccountConfigParamsSchema = z
   .object({
@@ -3322,6 +3396,28 @@ export const zcodeSavedWorkflowMetaSchema = z
   })
   .strict();
 export type ZCodeSavedWorkflowMeta = z.infer<typeof zcodeSavedWorkflowMetaSchema>;
+// 声明式工作流（`.workflow.yaml`）：顺序步骤列表，每步可选技能多选与模型，缺省继承主 agent。
+// 规格见 docs/declarative-workflows.md。
+export const zcodeDeclarativeWorkflowStepSchema = z
+  .object({
+    name: nonEmptyString.optional(),
+    prompt: nonEmptyString,
+    skills: z.array(nonEmptyString).optional(),
+    model: nonEmptyString.optional(),
+  })
+  .strict();
+export type ZCodeDeclarativeWorkflowStep = z.infer<typeof zcodeDeclarativeWorkflowStepSchema>;
+export const zcodeDeclarativeWorkflowSchema = z
+  .object({
+    description: nonEmptyString,
+    whenToUse: nonEmptyString.optional(),
+    steps: z.array(zcodeDeclarativeWorkflowStepSchema).min(1),
+  })
+  .strict();
+export type ZCodeDeclarativeWorkflow = z.infer<typeof zcodeDeclarativeWorkflowSchema>;
+// 保存定义的格式；缺省（旧数据）即脚本档。
+export const zcodeSavedWorkflowKindSchema = z.enum(["script", "declarative"]);
+export type ZCodeSavedWorkflowKind = z.infer<typeof zcodeSavedWorkflowKindSchema>;
 // 作用域两档：项目档落 `<cwd>/.zcode/workflows/`、全局档落 agent 机器的 `~/.zcode/workflows/`。作用域由文件所在目录推得，frontmatter 不存 scope。
 export const zcodeSavedWorkflowScopeSchema = z.enum(["project", "global"]);
 export type ZCodeSavedWorkflowScope = z.infer<typeof zcodeSavedWorkflowScopeSchema>;
@@ -3333,6 +3429,7 @@ export const zcodeSavedWorkflowEntrySchema = z
     args: zcodeSavedWorkflowArgsDeclarationSchema.optional(),
     scope: zcodeSavedWorkflowScopeSchema,
     path: nonEmptyString,
+    kind: zcodeSavedWorkflowKindSchema.optional(),
   })
   .strict();
 export type ZCodeSavedWorkflowEntry = z.infer<typeof zcodeSavedWorkflowEntrySchema>;
@@ -3340,12 +3437,15 @@ export const zcodeSavedWorkflowInvalidEntrySchema = z
   .object({ path: nonEmptyString, reason: nonEmptyString })
   .strict();
 export type ZCodeSavedWorkflowInvalidEntry = z.infer<typeof zcodeSavedWorkflowInvalidEntrySchema>;
-/** 名字非法 / 未找到 / frontmatter 坏 / 读错——与 core store 的 resolve 失败四态逐字对应。 */
+/** 名字非法 / 未找到 / frontmatter 坏 / 读错——与 core store 的 resolve 失败四态逐字对应；
+ * target_exists / write_error 仅 workflows/put 使用（同名未允许覆盖 / 写盘失败）。 */
 export const zcodeSavedWorkflowFailureReasonSchema = z.enum([
   "invalid_name",
   "not_found",
   "parse_error",
   "read_error",
+  "target_exists",
+  "write_error",
 ]);
 export type ZCodeSavedWorkflowFailureReason = z.infer<typeof zcodeSavedWorkflowFailureReasonSchema>;
 const zcodeSavedWorkflowFailureSchema = z
@@ -3353,6 +3453,8 @@ const zcodeSavedWorkflowFailureSchema = z
     ok: z.literal(false),
     reason: zcodeSavedWorkflowFailureReasonSchema,
     detail: z.string().optional(),
+    /** 相关文件的落点（workflows/put 的 target_exists / write_error 用）。 */
+    path: nonEmptyString.optional(),
   })
   .strict();
 
@@ -3396,9 +3498,44 @@ export const zcodeWorkflowsGetResultSchema = z.union([
       script: z.string(),
     })
     .strict(),
+  z
+    .object({
+      ok: z.literal(true),
+      kind: z.literal("declarative"),
+      name: nonEmptyString,
+      path: nonEmptyString,
+      scope: zcodeSavedWorkflowScopeSchema,
+      definition: zcodeDeclarativeWorkflowSchema,
+    })
+    .strict(),
   zcodeSavedWorkflowFailureSchema,
 ]);
 export type ZCodeWorkflowsGetResult = z.infer<typeof zcodeWorkflowsGetResultSchema>;
+
+// 声明式工作流的创建 / 全量更新（GUI 编辑器保存）。只写 `.workflow.yaml`；
+// 同名已存在（任一格式）且未传 overwrite 时拒绝。
+export const zcodeWorkflowsPutParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    name: nonEmptyString,
+    scope: zcodeSavedWorkflowScopeSchema.optional(),
+    definition: zcodeDeclarativeWorkflowSchema,
+    overwrite: z.boolean().optional(),
+  })
+  .strict();
+export type ZCodeWorkflowsPutParams = z.infer<typeof zcodeWorkflowsPutParamsSchema>;
+export const zcodeWorkflowsPutResultSchema = z.union([
+  z
+    .object({
+      ok: z.literal(true),
+      path: nonEmptyString,
+      scope: zcodeSavedWorkflowScopeSchema,
+      overwritten: z.boolean(),
+    })
+    .strict(),
+  zcodeSavedWorkflowFailureSchema,
+]);
+export type ZCodeWorkflowsPutResult = z.infer<typeof zcodeWorkflowsPutResultSchema>;
 
 export const zcodeWorkflowsUpdateMetaParamsSchema = z
   .object({
@@ -4356,6 +4493,9 @@ export const zcodeProtocolMethods = {
   sessionLifecycleStop: "session/lifecycle/stop",
   sessionLifecycleRestart: "session/lifecycle/restart",
   runtimeCapabilities: "runtime/capabilities",
+  // ACP agent 模型探测（docs/acp-agent-backend.md §15.2）：Host 受控注入启动配置。
+  acpProbeModels: "acp/probeModels",
+  acpProbeAgentInfo: "acp/probeAgentInfo",
   computerUseOperationEvent: "computer-use/operation-event",
   sessionCreate: "session/create",
   sessionResume: "session/resume",
@@ -4438,6 +4578,7 @@ export const zcodeProtocolMethods = {
   // 已保存工作流的 GUI 中枢：workspace 级、无会话。
   workflowsList: "workflows/list",
   workflowsGet: "workflows/get",
+  workflowsPut: "workflows/put",
   workflowsUpdateMeta: "workflows/updateMeta",
   workflowsDelete: "workflows/delete",
   workflowsRuns: "workflows/runs",

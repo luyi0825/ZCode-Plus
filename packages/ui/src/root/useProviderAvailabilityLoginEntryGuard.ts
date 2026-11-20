@@ -17,6 +17,7 @@ export function useProviderAvailabilityLoginEntryGuard({
   providerFamilyDomain,
   modelSelectionView,
   modelSelectionError,
+  acpBackendAvailable,
   refreshProviderState,
   readModelSelectionView,
   setLoginEntryOpen,
@@ -27,6 +28,7 @@ export function useProviderAvailabilityLoginEntryGuard({
   providerFamilyDomain: string | null | undefined;
   modelSelectionView: ModelSelectionView | null;
   modelSelectionError?: Error;
+  acpBackendAvailable: boolean | null;
   refreshProviderState: () => Promise<void>;
   readModelSelectionView: () => Promise<ModelSelectionView>;
   setLoginEntryOpen: (open: boolean) => void;
@@ -54,7 +56,10 @@ export function useProviderAvailabilityLoginEntryGuard({
         : modelSelectionView;
       const availability = resolveProviderAvailabilityState({ modelSelectionView: refreshedView });
       const { hasUsableProvider, providerCount } = availability;
-      const shouldOpenLoginEntry = !providerFamilyDomain || (!user && !hasUsableProvider);
+      // ACP 注册后端不依赖账号/原生 provider，注册表非空即豁免启动登录引导（spec §15.7）。
+      const shouldOpenLoginEntry =
+        acpBackendAvailable !== true &&
+        (!providerFamilyDomain || (!user && !hasUsableProvider));
 
       // 未登录且没有可用模型配置时必须引导用户连接账号或填写 API Key。
       // 启动检查、API Key 设置回流等入口统一走这里，避免各处复制判断后语义分叉。
@@ -65,6 +70,7 @@ export function useProviderAvailabilityLoginEntryGuard({
         hasUsableProvider,
         hasUser: Boolean(user),
         hasProviderFamilyDomain: Boolean(providerFamilyDomain),
+        acpBackendAvailable,
         shouldOpenLoginEntry,
       });
       setLoginEntryOpen(shouldOpenLoginEntry);
@@ -78,6 +84,7 @@ export function useProviderAvailabilityLoginEntryGuard({
       enabled,
       modelSelectionView,
       providerFamilyDomain,
+      acpBackendAvailable,
       refreshProviderState,
       readModelSelectionView,
       setLoginEntryOpen,
@@ -103,7 +110,9 @@ export function useProviderAvailabilityLoginEntryGuard({
     if (
       startupCheckCompletedRef.current ||
       isRestoringOAuthSession ||
-      !providerAvailabilityHydrated
+      !providerAvailabilityHydrated ||
+      // 启动判定必须等 ACP 注册表事实落定，避免登录页先闪后关（spec §15.7）。
+      acpBackendAvailable === null
     ) {
       return;
     }
@@ -119,8 +128,17 @@ export function useProviderAvailabilityLoginEntryGuard({
     isRestoringOAuthSession,
     modelSelectionError,
     providerAvailabilityHydrated,
+    acpBackendAvailable,
     syncLoginEntryWithProviderAvailability,
   ]);
+
+  useEffect(() => {
+    // ACP 注册迟到：启动检查已完成但注册随后落定为 true 时，关闭本守卫拥有的启动登录态。
+    if (!enabled || acpBackendAvailable !== true || !startupCheckCompletedRef.current) {
+      return;
+    }
+    setLoginEntryOpen(false);
+  }, [enabled, acpBackendAvailable, setLoginEntryOpen]);
 
   return {
     startupCheckCompleted,

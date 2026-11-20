@@ -144,6 +144,7 @@ import {
   type SavedWorkflowsOpenRunParams,
   type SavedWorkflowsOpenTarget,
 } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
+import { WorkflowPlusSection } from "@/settings/saved-workflows/WorkflowPlusSection.js";
 import { AutomationTemplateSkeletonGrid } from "@/settings/AutomationTemplateSkeletonGrid.js";
 
 interface AutomationsSectionProps {
@@ -1470,9 +1471,11 @@ export function AutomationsSection({
           id:
             pageTab === "workflow"
               ? "workflows.hub.description"
-              : hasAnyTasks
-                ? "automations.description.populated"
-                : "automations.description",
+              : pageTab === "workflowPlus"
+                ? "workflows.plus.description"
+                : hasAnyTasks
+                  ? "automations.description.populated"
+                  : "automations.description",
         })}
       </p>
     </div>
@@ -1490,6 +1493,19 @@ export function AutomationsSection({
         onOpenWorkflowArtifact={onOpenWorkflowArtifact}
         openWorkflow={openWorkflow}
         onOpenWorkflowConsumed={onOpenWorkflowConsumed}
+      />
+    );
+  }
+
+  // 「工作流plus」独立菜单：只管理声明式工作流，与原「工作流」中枢隔离
+  // （docs/declarative-workflows.md「独立菜单」）。
+  if (pageTab === "workflowPlus") {
+    return (
+      <WorkflowPlusSection
+        header={pageHeader}
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+        onNavigateToLaunchedRun={onNavigateToLaunchedRun}
       />
     );
   }

@@ -15,6 +15,12 @@ import { z } from "zod";
  */
 export const SAVED_WORKFLOW_FILE_EXTENSION = ".dwf.ts";
 
+/**
+ * 声明式工作流的扩展名。与 `.dwf.ts` 并列存放在同一目录，启动时编译为线性 dwf 脚本。
+ * 规格见 docs/design/v2/workflow-declarative.md。
+ */
+export const SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION = ".workflow.yaml";
+
 /** 项目作用域的存放目录（相对会话工作目录）。 */
 export const SAVED_WORKFLOW_PROJECT_DIR = ".zcode/workflows";
 
@@ -110,6 +116,48 @@ export const SavedWorkflowMetaSchema = z
 
 export type SavedWorkflowMeta = z.infer<typeof SavedWorkflowMetaSchema>;
 
+/**
+ * 声明式工作流的一个步骤。skills 多选、model 可选；两者缺省时该步继承主 agent 配置。
+ * strict：用户会手改 YAML，错字必须被指出来而不是静默丢弃。
+ */
+export const DeclarativeWorkflowStepSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    prompt: z.string().min(1),
+    skills: z.array(z.string().min(1)).optional(),
+    model: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type DeclarativeWorkflowStep = z.infer<typeof DeclarativeWorkflowStepSchema>;
+
+/**
+ * 声明式工作流定义（`.workflow.yaml` 的 YAML 体）。步骤名是 dwf actor 身份，
+ * 重名会让整个 run 失败，所以在这里挡住而不是留给运行时。缺省名「第N步」也参与
+ * 唯一性：显式名撞上另一步的缺省名同样是重名。
+ */
+export const DeclarativeWorkflowSchema = z
+  .object({
+    description: z.string().min(1),
+    whenToUse: z.string().min(1).optional(),
+    steps: z.array(DeclarativeWorkflowStepSchema).min(1),
+  })
+  .strict()
+  .refine(
+    (definition) => {
+      const names = definition.steps.map((step, index) => step.name ?? `第${index + 1}步`);
+      return new Set(names).size === names.length;
+    },
+    { message: "step names must be unique", path: ["steps"] },
+  );
+
+export type DeclarativeWorkflow = z.infer<typeof DeclarativeWorkflowSchema>;
+
+/** 保存定义的格式。缺省（旧数据、旧投影）即脚本档。 */
+export const SavedWorkflowKindSchema = z.enum(["script", "declarative"]);
+
+export type SavedWorkflowKind = z.infer<typeof SavedWorkflowKindSchema>;
+
 /** 列表里的一行：元数据 + 落点，**不含脚本正文**（枚举不是读取）。 */
 export const SavedWorkflowEntrySchema = z
   .object({
@@ -119,6 +167,7 @@ export const SavedWorkflowEntrySchema = z
     args: SavedWorkflowArgsDeclarationSchema.optional(),
     scope: SavedWorkflowScopeSchema,
     path: z.string().min(1),
+    kind: SavedWorkflowKindSchema.optional(),
   })
   .strict();
 

@@ -222,6 +222,32 @@ Core 映射 seam 固定如下：
   不消费 canonical key，也不再包装 `IServiceAccessor`；
 - 该 seam 保证 R4 清洗只替换远端映射实现，不要求 Desktop/Renderer/手机配合发版。
 
+独立 Server 自身的 project 服务同样受 stable identity 契约约束（2026-11-19 补全）：
+
+- 独立 Server 的 project 存储 owner 是 `remote:server:<sourceServerId>` 远端身份，不是
+  `local`。因此它对外发布的 `prepareSession` / `resolveSessionDirectories` 结果必须携带
+  stable `workspaceIdentity`，复用 Desktop Host 包装远端 project 服务的
+  `bindRemoteProjectIdentities` seam；装配点在 `createLocalServices`（仅
+  `projectStorageHostId` 非 local 时生效），resolver 经本机
+  `sourceServerWorkspaceService.resolveWorkspace` 登记 stable↔canonical 映射，再用
+  `buildRemoteHostWorkspaceIdentity(projectStorageHostId, workspacePath)` 发布目录身份。
+- `readTree` 例外：存量 path-keyed 任务行（本机 TUI 与修复前的 Web 历史，
+  `workspace_key=纯路径`）必须继续按路径寻址——`readTask` 以
+  `workspace_key + task_id` 精确查行，若 readTree 给这些行合成 identity，订阅请求的
+  workspaceKey 变成 identity 导致查行 miss，远端 owner 策略抛
+  `project.remote-project-required`。path key 与远端历史的统一按 §3.2 推迟到 R4，
+  因此 readTree 原样透传存量行，只有新建（prepareSession）与目录解析发布身份；
+  修复后新建的任务行 `workspace_key=workspace_identity=stable identity`，自洽闭环。
+- Bug 根因：装配曾漏掉该包装，`prepareSession` 只回 `{ workspacePath, projectId }`。
+  Web 普通模式经项目菜单新建任务时，草稿 tab 拿不到 identity 回落纯路径，任务登记
+  `workspace_identity=null` 与 `host_id=remote:server:…` 冲突：task-groups 准入报
+  `task-group.host-identity-mismatch`，活跃会话追问发送的 Recent 归属解析按
+  `hostId="local"` 路由被 `route()` 以 `project.host-offline` 拒绝。
+- 验收：Web 普通模式选项目→首发→会话内追问发送成功；任务行
+  `workspace_identity` 与 `host_id` 推导一致；task-groups 准入不再报身份冲突。
+  历史已落库的 `workspace_identity=null` 任务行不改写、readTree 不补 identity，
+  仍按路径打开与订阅；其追问发送的 Recent 归属修复属 R4 数据统一范围，不在本次兜底。
+
 ### 3.3 任务地址演进
 
 ```ts
@@ -276,6 +302,23 @@ Window Host（R3）
 ```
 
 窗口关闭/App 退出只断开 attachment 与传输通道，绝不停止远端 daemon（REMOTE-03）。同一 Server 被多窗口/多台 Desktop 连接时，Core 天然支持多 attachment，互不影响。
+
+### 4.1 Web 普通模式 base host attachment（注册补全）
+
+- Web 普通模式（`bootstrapWebApp`，非远控路由）的 base WS 连接本身就是对本 Server Host 的
+  attachment，语义等同桌面 renderer 的 local Host MessagePort 注册（desktop main.tsx
+  `registerRemoteWorkspaceServicePort`）。
+- `connectViaWebSocket` 成功后必须把该连接注册为 `initialWorkspaceIdentity` 的 remote
+  workspace session：`sessionId` 稳定派生为 `web-local:<serverId>`（serverId 取自
+  `/api/server-info`），`services` 即 base accessor 本身；不另起 runtime，不走
+  `platform.connectRemote`（Web 恒拒绝）。
+- 同时 `bindRemoteWorkspacePath` + `bindRemoteWorkspaceIdentity`，identity/path 两种解析
+  命中同一 session；唯一所有者仍为 remoteWorkspaceSessionStore。
+- 生命周期与 baseServices 一致：WS onClose 不主动 dispose（重连语义归 RPC 客户端）；
+  tab lifecycle 只释放携带 `remoteSessionId` 的 tab，web-local 注册不被其误释放。
+- 边界：远控路由仍走 bridge 注册；`allowRemoteWorkspace=false` 不变（Web 不发起新远程连接）。
+- 验收：全新隔离 profile Web 启动草稿 tab 直接可用（无「未连接」横幅）；关闭全部 tab
+  重开同 workspace 仍直接可用；ACP 与原生发送链路可达。
 
 ## 5. Transport Adapter 合同（D6）
 

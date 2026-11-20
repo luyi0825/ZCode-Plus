@@ -42,6 +42,23 @@
 - 名称过长时截断，状态和选中对勾保持可见。
 - 「添加远程设备…」放在末尾，前面有 `Plus` 图标，和设备列表之间用分隔线隔开。
 
+### 3.1 独立 Web 的「此电脑」语义（local 别名，2026-11-20 补）
+
+状态：已实现。触发缺陷：独立 Web（Web 客户端直连 standalone Server，无桌面 Host）在创建项目对话框选「此电脑」保存时报 `project-host-offline`。
+
+- 语义所有者：standalone Server 装配（`createLocalServices` 的 `serviceAuthorityMode === "standalone-server"`）。该模式下项目存储 owner 是远端身份 `remote:server:<sourceServerId>`，而对话框「此电脑」固定发 `hostId: "local"`；此时 `local` 指 **Server 自身**，不是浏览器所在机器。
+- 服务规则：`createProjectService` 的 `allowLocalHostAlias` 仅由 standalone-server 装配置 true。置 true 时 `route("local")` 别名到 owner 本地处理（不查远程连接、不抛 `project.host-offline`）；`saveProject` 在别名命中本地时把 `input.hostId` 归一为 `ownerHostId`，满足仓库层 host-immutable 校验。其余 hostId 的路由规则不变。
+- 桌面不启用该选项：`local` 仍按本机语义，`route` 与仓库校验行为与修复前完全一致。
+- UI 规则（`ProjectCreation` / `ProjectEditor`，2026-11-20 CR 后修订）：
+  - `selfHostId` 推导只认 owner 事实且排除已准入远程成员：无 `platform.selectDirectories` 时，取当前 `workspaceIdentity`（server-kind）或当前工作区已有项目的 server-kind `hostId`（覆盖存量 path-keyed、identity 为空的历史工作区），再排除 `directory.hosts` 中已准入者。手机远控附着桌面时当前 workspace 也可能是 server-kind，排除准入成员防止把远端 Server 误判为「自身」而吞掉成员登记。
+  - `prepareHost` 对 `hostId === selfHostId` 与 `local` 同样早退（standalone 的远程目录恒不含 Server 自身，走远程解析报 `connection-unavailable`）；入口推导的 `defaultDeviceId === selfHostId` 归一为 `local`，保证有活跃任务时下拉仍选中「此电脑」。
+  - `saved()` 的成员登记豁免仅限 `hostId === selfHostId` 且该 host 不在 `admittedHosts`：手机远控下同名 host 是真实远程成员，照常 `addEntry` + `prepend`。
+  - 单 root 策略：`selfHostId` 存在时向 `ProjectEditor` 传 `localSingleRoot`，与 `remote` 解耦地执行单 root（addRoots 截断、保存校验、保存按钮禁用）；目录浏览与信任文案仍按本机语义，不整体翻成 remote。
+- 已知限制（如实记录，不在本轮兜底）：存量 path-keyed 且当前工作区没有任何项目的空历史工作区，owner 事实缺失，`selfHostId` 仍为 undefined，登记层会报 `remote-project.host-removed`；standalone 当前 workspace 位于已准入远程 Host 时同理。两者待 server-info 的 serverId 透出到组件层后统一收口。
+- 不变量：别名不创建第二份项目事实——权威仍唯一落在 owner Host 的项目仓库；别名不改变远程单 root、目录信任确认、登记重试等既有合同；`readTree` 存量 path-keyed 行的寻址不受别名影响。
+- 前置依赖：UI 的 `selfHostId` 识别要求独立 Web bootstrap 已拿到 server-kind `workspaceIdentity`，即 Server 握手 `workspaces[].workspaceIdentity` 发布链路（见[Server 远程工作区连接](../remote/server-remote-workspace-connection.md)）。该发布缺失时 Web 把 Server 当 local，别名虽放行服务层保存，UI 登记层仍会报 `remote-project.host-removed`；两层须同时在场才是完整修复。
+- 验收：独立 Web 选「此电脑」→ 选源文件夹 → 创建成功，落库 `hostId` 为 owner 身份且侧栏可见；桌面本地/远程创建回归不变；`allowLocalHostAlias` 缺省时 `hostId=local` 对远端 owner 仍报 `project.host-offline`。工程回归：`packages/services/test/projectLocalHostAlias.test.ts`；服务边界 RPC 实测（readDirectory/saveProject/readTree/deleteProject，hostId=local）2026-11-20 通过。对话框 UI 点击路径受登录态限制未实测，如实记录。
+
 ## 4. 添加已有项目入口
 
 - 位置：设备选择框正下方，只在选中远程设备、且提供了 `onBrowseExisting` 时显示。

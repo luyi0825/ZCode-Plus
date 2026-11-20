@@ -9,6 +9,8 @@ import {
 } from "@zcode/shared";
 import { querySessionDebug } from "./session-debug.js";
 import { offPeakControlParamsSchema, offPeakControlResultSchema } from "@zcode/shared";
+import { zcodeAcpProbeModelsParamsSchema } from "@zcode/shared";
+import { probeAcpAgentInfo, probeAcpAgentModels } from "../app/acp/index.js";
 import { getConversationContextComposition } from "./context-composition/index.js";
 import { createNodeNetworkCapture } from "@zcode/shared/node";
 import { networkCaptureControlSchema, zcodeProtocolNotifications } from "@zcode/shared";
@@ -106,6 +108,7 @@ import {
   listSavedWorkflowRunsOp,
   listSavedWorkflowsOp,
   moveSavedWorkflowOp,
+  putSavedWorkflowOp,
   updateSavedWorkflowMetaOp,
 } from "./saved-workflows.js";
 import { findSavedWorkflowForRunOp, saveSavedWorkflowFromRunOp } from "./saved-workflows-run.js";
@@ -940,6 +943,8 @@ export class ZCodeProtocolAgentServer {
         return await listSavedWorkflowsOp(this.context, request.params);
       case zcodeProtocolMethods.workflowsGet:
         return await getSavedWorkflowOp(this.context, request.params);
+      case zcodeProtocolMethods.workflowsPut:
+        return await putSavedWorkflowOp(this.context, request.params);
       case zcodeProtocolMethods.workflowsUpdateMeta:
         return await updateSavedWorkflowMetaOp(this.context, request.params);
       case zcodeProtocolMethods.workflowsDelete:
@@ -992,8 +997,16 @@ export class ZCodeProtocolAgentServer {
           // plugins/overview 认识 includeExtensionSummary，并按它在商店信息里带扩展摘要
           // （docs/design/v2/plugin-compat.md「Extension summary」）。
           pluginExtensionSummary: true,
+          // ACP 会话后端（docs/acp-agent-backend.md §12.1）：createSession.config.agentBackend
+          // 可被消费；旧 Host 不认识该能力位时不会下发，原生会话行为不变。
+          agentBackendAcp: true,
         };
       }
+      case zcodeProtocolMethods.acpProbeModels:
+        // ACP 模型探测（docs/acp-agent-backend.md §15.2）：启动配置由 Host 受控注入。
+        return await probeAcpAgentModels(zcodeAcpProbeModelsParamsSchema.parse(request.params));
+      case zcodeProtocolMethods.acpProbeAgentInfo:
+        return await probeAcpAgentInfo(zcodeAcpProbeModelsParamsSchema.parse(request.params));
       case zcodeProtocolMethods.pluginsMarketplaceAdd:
         return await this.withPluginOperationSignal(request, (signal) =>
           addPluginMarketplace(this.context, request.params, signal),

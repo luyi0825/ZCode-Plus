@@ -19,6 +19,7 @@ import {
   Blocks,
   Globe2,
   Cable,
+  Plug,
   WandSparkles,
   HardDrive,
   Keyboard,
@@ -116,6 +117,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "mcp",
     icon: Cable,
     titleId: "settings.mcpTitle",
+    groupId: "agentCapabilities",
+  },
+  // ACP 外部 agent 注册（docs/acp-agent-backend.md §14）：紧随 MCP，同属外部能力接入。
+  {
+    id: "acp",
+    icon: Plug,
+    titleId: "settings.acp.title",
     groupId: "agentCapabilities",
   },
   {

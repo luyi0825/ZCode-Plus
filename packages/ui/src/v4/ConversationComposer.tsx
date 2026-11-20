@@ -46,13 +46,16 @@ import { cn } from "@/components/lib/utils.js";
 import { HighspeedComposerBackground } from "@/highspeed/HighspeedActivationVisual.js";
 import { useHighspeedComposerEntrance } from "@/highspeed/useHighspeedComposerEntrance.js";
 import {
+  ACP_ZCODE_MODE_TO_AGENT_MODE,
   type HighspeedCardSnapshot,
   type PlanIdentitySnapshot,
   type ZCodeProvider,
 } from "@zcode/shared";
+import type { V4ComposerAcpModeState } from "@/v4/composer/V4ComposerModeControls.js";
 import {
   TID_CHAT_ATTACHMENT_BUTTON,
   TID_CHAT_ATTACHMENT_MENU_ITEM,
+  TID_CHAT_AGENT_BACKEND_SESSION_LABEL,
   TID_V4_COMPOSER,
   TID_V4_COMPOSER_CLEAR_QUEUE_SEND,
   TID_V4_COMPOSER_INPUT,
@@ -72,6 +75,7 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import {
   ArrowUpIcon,
+  BotIcon,
   ClipboardPenLineIcon,
   InfoIcon,
   RotateCcwIcon,
@@ -214,6 +218,8 @@ import {
 import { deleteConversationAnnotationWithUndo } from "@/selection-comment/index.js";
 import { ConversationBackgroundWorkTrigger } from "@/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { V4ComposerCuaEntry } from "@/v4/composer/V4ComposerCuaEntry.js";
+import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
+import { V4ComposerAcpModelSelect, V4ComposerAcpThoughtSelect, useAcpAgentModels } from "@/acp-composer-model/index.js";
 import {
   V4ComposerModeSwitch,
   V4ComposerModelControls,
@@ -489,6 +495,23 @@ export interface ConversationComposerProps {
   /** 选中思考深度；同时带上用户操作时看到的模型，避免异步回流后把 thought 归到另一模型。 */
   onSelectThought: (thought: string, modelContext: { provider: string; model: string }) => void;
   onSwitchMode: (mode: string) => void;
+  /** ACP 会话后端选择（仅新任务草稿且 CLI 支持时由 SessionPane 注入）；缺省 = 不渲染入口。 */
+  onSelectAgentBackend?: (agentBackendId: string | undefined) => void;
+  /** ACP 草稿模型选择（仅新任务草稿且 CLI 支持时由 SessionPane 注入）；缺省 = 不渲染 ACP 模型入口。 */
+  onSelectAgentBackendModel?: (agentBackendModelId: string | undefined) => void;
+  /**
+   * ACP 会话态模型切换（docs/acp-agent-backend.md §16，仅活跃 ACP 会话注入）：
+   * 发 switchModelConfig.agentBackendModelId，展示更新来自投影事件，不改草稿。
+   */
+  onSelectSessionAgentBackendModel?: (agentBackendModelId: string) => void;
+  /** ACP 草稿思考程度选择（§18/§19）：写草稿 agentBackendThoughtLevel。 */
+  onSelectAgentBackendThoughtLevel?: (value: string | undefined) => void;
+  /** ACP 会话态思考程度切换（§18/§19）：发 switchModelConfig.agentBackendThoughtLevel。 */
+  onSelectSessionAgentBackendThoughtLevel?: (value: string) => void;
+  /** ACP 草稿模式选择（§18）：ZCode 词表 id，写草稿 agentBackendMode。 */
+  onSelectAgentBackendMode?: (zcodeMode: string | undefined) => void;
+  /** ACP 会话态模式切换（§18）：发 switchModelConfig.agentBackendMode。 */
+  onSelectSessionAgentBackendMode?: (zcodeMode: string) => void;
   /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
   onOpenRunningBackgroundWorks?: () => void;
   /**
@@ -613,6 +636,13 @@ function ConversationComposerImpl({
   onSelectModel,
   onSelectThought,
   onSwitchMode,
+  onSelectAgentBackend,
+  onSelectAgentBackendModel,
+  onSelectSessionAgentBackendModel,
+  onSelectAgentBackendThoughtLevel,
+  onSelectSessionAgentBackendThoughtLevel,
+  onSelectAgentBackendMode,
+  onSelectSessionAgentBackendMode,
   onOpenRunningBackgroundWorks,
   backgroundWorkOpenTarget = "panel",
   runningSubagentCount = 0,
@@ -2625,6 +2655,65 @@ function ConversationComposerImpl({
   // 避免每个 token 批次都重建 Tooltip/Select 子树。
   const composerUsage = snapshot?.usage ?? null;
   const composerPhase = snapshot?.control.phase ?? null;
+  // ACP 草稿后端/模型选择（docs/acp-agent-backend.md §15.5）：仅草稿态有意义，创建期事实。
+  const draftAgentBackendId = composerDraft.agentBackendId;
+  const draftAgentBackendModelId = composerDraft.agentBackendModelId;
+  // ACP 会话态（§16）：后端标识/生效模型唯一来源是投影 config.agentBackend；
+  // 发送后不再回落原生模型簇，后端只读展示、模型可经专用命令切换。
+  const sessionAgentBackend = !draftMode ? snapshot?.config.agentBackend : undefined;
+  // ACP 思考/模式选择（§18/§19）：草稿清单来自探测缓存（与模型选择同一 hook），
+  // 会话态唯一来源是投影 config.agentBackend；ZCode 词表经共享映射表落到 agent modes。
+  const acpProbe = useAcpAgentModels(
+    workspacePath,
+    workspaceIdentity,
+    draftMode ? draftAgentBackendId : undefined,
+  );
+  const acpModeState = useMemo<V4ComposerAcpModeState | undefined>(() => {
+    const availableModes = draftMode
+      ? acpProbe.modes
+      : (sessionAgentBackend?.availableModes ?? []);
+    const backendActive = draftMode ? Boolean(draftAgentBackendId) : Boolean(sessionAgentBackend?.id);
+    if (!backendActive) return undefined;
+    const availableZCodeModes = Object.entries(ACP_ZCODE_MODE_TO_AGENT_MODE)
+      .filter(([, agentModes]) =>
+        agentModes.some((agentMode) => availableModes.some((mode) => mode.id === agentMode)),
+      )
+      .map(([zcodeMode]) => zcodeMode);
+    const currentZCodeMode = draftMode
+      ? (composerDraft.agentBackendMode ?? "build")
+      : (Object.entries(ACP_ZCODE_MODE_TO_AGENT_MODE).find(([, agentModes]) =>
+          agentModes.includes(sessionAgentBackend?.modeId ?? ""),
+        )?.[0] ?? "build");
+    const onSelect = draftMode ? onSelectAgentBackendMode : onSelectSessionAgentBackendMode;
+    if (!onSelect) return undefined;
+    return { currentZCodeMode, availableZCodeModes, onSelect };
+  }, [
+    draftMode,
+    acpProbe.modes,
+    draftAgentBackendId,
+    sessionAgentBackend,
+    composerDraft.agentBackendMode,
+    onSelectAgentBackendMode,
+    onSelectSessionAgentBackendMode,
+  ]);
+  const acpThoughtOptions = useMemo(() => {
+    const configOptions = draftMode
+      ? acpProbe.configOptions
+      : (sessionAgentBackend?.configOptions ?? []);
+    return (
+      configOptions.find((option) => option.category === "thought_level" && option.type === "select")
+        ?.options ?? []
+    );
+  }, [draftMode, acpProbe.configOptions, sessionAgentBackend]);
+  const acpThoughtLevels = draftMode
+    ? acpProbe.effortLevels
+    : (sessionAgentBackend?.effortLevels ?? []);
+  const acpThoughtValue = draftMode
+    ? composerDraft.agentBackendThoughtLevel
+    : (sessionAgentBackend?.thoughtLevel ?? sessionAgentBackend?.reasoningEffort);
+  const handleAcpThoughtSelect = draftMode
+    ? onSelectAgentBackendThoughtLevel
+    : onSelectSessionAgentBackendThoughtLevel;
   const handleSelectModelTrace = useCallback(
     (
       nextProvider: string,
@@ -2667,38 +2756,78 @@ function ConversationComposerImpl({
               workspaceIdentity={workspaceIdentity}
               sessionId={pluginUiSessionId ?? null}
             />
-            <V4ComposerModelControls
-              workspacePath={workspacePath}
-              workspaceIdentity={workspaceIdentity}
-              modelSelectionView={modelSelectionView}
-              modelSelectionState={modelSelectionState}
-              modelSelectionReload={modelSelectionReload}
-              modelSelectionRefresh={modelSelectionRefresh}
-              sessionId={sessionId ?? null}
-              phase={composerPhase}
-              provider={provider}
-              isWebRemoteControl={isWebRemoteControl}
-              isMobileViewport={isMobileTextInputViewport}
-              draftMode={draftMode}
-              draftConfig={draftConfig}
-              usage={composerUsage}
-              disabled={disabled || runtimeBlocked}
-              modelSelectionPending={modelSelectionPending}
-              onConnectionPendingChange={handleConnectionPendingChange}
-              modelLocked={highspeedCard !== null}
-              highspeedPresented={highspeedPresented}
-              highspeedEntranceAnimated={highspeedEntranceAnimated}
-              highspeedSweepActive={highspeedSweepActive}
-              highspeedExpiresAt={highspeedCard?.expiresAt}
-              highspeedModel={highspeedCard?.model}
-              activeConfigPicker={activeConfigPicker}
-              onConfigPickerOpenChange={handleConfigPickerOpenChange}
-              onSelectModel={handleSelectModelTrace}
-              onSelectThought={onSelectThought}
-              onSwitchMode={onSwitchMode}
-              onRecoverCustomModelSelection={onRecoverCustomModelSelection}
-              onSendCompressionCommand={onSendCompressionCommand}
-            />
+            {draftMode && draftAgentBackendId && onSelectAgentBackendModel ? (
+              <V4ComposerAcpModelSelect
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                agentBackendId={draftAgentBackendId}
+                agentBackendModelId={draftAgentBackendModelId}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectAgentBackendModel={onSelectAgentBackendModel}
+              />
+            ) : sessionAgentBackend?.id && onSelectSessionAgentBackendModel ? (
+              // 会话态（§16）：当前值 = 投影生效模型；无「Agent 默认模型」回退项，
+              // 选择经 switchModelConfig.agentBackendModelId 生效，展示更新来自投影事件。
+              <V4ComposerAcpModelSelect
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                agentBackendId={sessionAgentBackend.id}
+                agentBackendModelId={sessionAgentBackend.modelId}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectAgentBackendModel={(modelId) => {
+                  if (modelId) onSelectSessionAgentBackendModel(modelId);
+                }}
+                allowDefault={false}
+              />
+            ) : (
+              <V4ComposerModelControls
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                modelSelectionView={modelSelectionView}
+                modelSelectionState={modelSelectionState}
+                modelSelectionReload={modelSelectionReload}
+                modelSelectionRefresh={modelSelectionRefresh}
+                sessionId={sessionId ?? null}
+                phase={composerPhase}
+                provider={provider}
+                isWebRemoteControl={isWebRemoteControl}
+                isMobileViewport={isMobileTextInputViewport}
+                draftMode={draftMode}
+                draftConfig={draftConfig}
+                usage={composerUsage}
+                disabled={disabled || runtimeBlocked}
+                modelSelectionPending={modelSelectionPending}
+                onConnectionPendingChange={handleConnectionPendingChange}
+                modelLocked={highspeedCard !== null}
+                highspeedPresented={highspeedPresented}
+                highspeedEntranceAnimated={highspeedEntranceAnimated}
+                highspeedSweepActive={highspeedSweepActive}
+                highspeedExpiresAt={highspeedCard?.expiresAt}
+                highspeedModel={highspeedCard?.model}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectModel={handleSelectModelTrace}
+                onSelectThought={onSelectThought}
+                onSwitchMode={onSwitchMode}
+                onRecoverCustomModelSelection={onRecoverCustomModelSelection}
+                onSendCompressionCommand={onSendCompressionCommand}
+              />
+            )}
+            {handleAcpThoughtSelect ? (
+              <V4ComposerAcpThoughtSelect
+                thoughtOptions={acpThoughtOptions}
+                effortLevels={acpThoughtLevels}
+                currentValue={acpThoughtValue}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelect={handleAcpThoughtSelect}
+              />
+            ) : null}
           </span>
         ) : null}
         {voiceInput.available && remoteAvailable ? (
@@ -2763,6 +2892,15 @@ function ConversationComposerImpl({
       runtimeBlocked,
       draftConfig,
       draftMode,
+      draftAgentBackendId,
+      draftAgentBackendModelId,
+      onSelectAgentBackendModel,
+      sessionAgentBackend,
+      onSelectSessionAgentBackendModel,
+      acpThoughtOptions,
+      acpThoughtLevels,
+      acpThoughtValue,
+      handleAcpThoughtSelect,
       handleStopClick,
       handleSendButtonClick,
       handleConfigPickerOpenChange,
@@ -2817,7 +2955,33 @@ function ConversationComposerImpl({
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
+          acpMode={acpModeState}
         />
+        {draftMode && onSelectAgentBackend ? (
+          <V4ComposerBackendSwitch
+            agentBackendId={draftAgentBackendId}
+            disabled={disabled || runtimeBlocked}
+            activeConfigPicker={activeConfigPicker}
+            onConfigPickerOpenChange={handleConfigPickerOpenChange}
+            onSelectAgentBackend={onSelectAgentBackend}
+          />
+        ) : null}
+        {sessionAgentBackend ? (
+          // 会话态后端只读标识（§16）：后端是创建期事实，不可切换；名称来自投影种子。
+          <ControlHintTooltip
+            title={intl.formatMessage({ id: "chat.toolbar.agentBackend.sessionTooltip" })}
+          >
+            <span
+              data-testid={TID_CHAT_AGENT_BACKEND_SESSION_LABEL}
+              className="flex h-7 min-w-0 items-center gap-1 rounded-lg px-2 text-ui-base text-foreground-subtle"
+            >
+              <BotIcon className="size-4 shrink-0" />
+              <span className="inline max-w-40 truncate">
+                {sessionAgentBackend.name ?? sessionAgentBackend.id ?? ""}
+              </span>
+            </span>
+          </ControlHintTooltip>
+        ) : null}
         {sessionId && workspaceHookAdmission ? (
           <WorkspaceHookPendingIndicator
             key={JSON.stringify([sessionId, workspaceHookAdmission.bundleDigest])}
@@ -2863,11 +3027,16 @@ function ConversationComposerImpl({
       canStop,
       disabled,
       runtimeBlocked,
+      draftAgentBackendId,
       draftConfig,
+      draftMode,
+      sessionAgentBackend,
       handleConfigPickerOpenChange,
+      intl,
       isWebRemoteControl,
       backgroundWorkOpenTarget,
       onOpenRunningBackgroundWorks,
+      onSelectAgentBackend,
       onSwitchMode,
       provider,
       remoteSessionId,

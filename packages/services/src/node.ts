@@ -13,6 +13,7 @@ export {
   prepareRemoteServerConnection,
 } from "#src/remote-projects/index.js";
 import {
+  bindRemoteProjectIdentities,
   createProjectDataPort,
   createProjectService,
   createTaskAutoArchiveScheduler,
@@ -406,6 +407,7 @@ export {
 } from "./session/automationCron.js";
 
 import {
+  buildRemoteHostWorkspaceIdentity,
   buildServerRemoteWorkspaceIdentity,
   DEFAULT_APP_TOOL_SEARCH_MODE,
   remoteHostIdFromWorkspaceIdentity,
@@ -2333,13 +2335,14 @@ export function createLocalServices(options: {
     database: () => taskIndexRepo.getOrganizationDatabase(),
     afterChange: publishProjectChange,
   });
-  const projectService = createProjectService({
+  const rawProjectService = createProjectService({
     directories: {
       home: async () => (await systemService.info()).homedir,
       read: (params) => fileService.readdir(params),
     },
     ownerHostId: options?.projectStorageHostId,
     resolveHost: options?.resolveProjectHostService,
+    allowLocalHostAlias: options?.serviceAuthorityMode === "standalone-server",
     repository: () => taskIndexRepo.getProjectRepository(),
     workspaceDirectory: join(projectDataRoot(), "workspace"),
     afterChange: publishProjectChange,
@@ -2361,6 +2364,25 @@ export function createLocalServices(options: {
       }),
     },
   });
+  // Bug 原因：独立 Server 的 project 存储 owner 是远端身份，但装配漏了 Desktop 对远端
+  // Host 施加的 stable identity 绑定：prepareSession 不回 workspaceIdentity，Web 选项目
+  // 新建的草稿回落纯路径，任务 workspace_identity=null 与 host_id 冲突，追问发送的
+  // Recent 归属按 local 路由被拒（project.host-offline）。修复：复用同一
+  // bindRemoteProjectIdentities seam，经本机 resolveWorkspace 登记映射后发布目录身份
+  //（R3 spec §3.2）。readTree 例外：历史 path-keyed 任务行（本机 TUI 与修复前的 Web
+  // 历史）仍须按路径寻址，合成 identity 会改写订阅键导致查行 miss；path key 统一推迟
+  // 到 R4，这里只让新建/目录解析发布身份，存量行原样透出。
+  const projectStorageHostId = options?.projectStorageHostId;
+  const boundProjectService =
+    projectStorageHostId && projectStorageHostId !== "local"
+      ? bindRemoteProjectIdentities(rawProjectService, async (workspacePath) => {
+          await sourceServerWorkspaceService.resolveWorkspace({ workspacePath });
+          return buildRemoteHostWorkspaceIdentity(projectStorageHostId, workspacePath);
+        })
+      : undefined;
+  const projectService = boundProjectService
+    ? { ...boundProjectService, readTree: rawProjectService.readTree }
+    : rawProjectService;
   const taskGroupService = createTaskGroupService({
     database: () => taskIndexRepo.getOrganizationDatabase(),
     resolveTasks: async (refs) => {

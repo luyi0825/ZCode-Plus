@@ -85,6 +85,19 @@ export {
   serializeShortcutBinding,
 } from "./shortcutCommands.js";
 export {
+  ACP_AGENT_CATALOG,
+  ACP_ZCODE_MODE_TO_AGENT_MODE,
+  ACP_REASONING_EFFORT_FLAGS,
+  resolveAcpAgentMode,
+  acpCustomAgentSchema,
+  acpCustomAgentSaveInputSchema,
+  acpAgentsFileSchema,
+  type AcpAgentCatalogEntry,
+  type AcpCustomAgent,
+  type AcpCustomAgentSaveInput,
+  type AcpAgentsFile,
+} from "./acp-agent-catalog.js";
+export {
   ZCODE_ENV,
   ZCODE_PRODUCT_FLAVOR,
   ZCODE_APP_VERSION_ENV,

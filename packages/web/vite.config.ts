@@ -43,6 +43,7 @@ export default defineConfig(({ mode }) => {
   const bigmodelOAuthOrigin = resolveBigModelApiOrigin(endpointEnv);
   // ZAI OAuth client_id 是公开标识，允许注入浏览器包；secret/token 不得走 VITE_。
   const zaiOAuthClientId = resolveZaiOAuthClientId(endpointEnv);
+  const devServerPort = Number(env.PORT) || 3031;
 
   return {
     plugins: [pdfJsCMapsPlugin(), react(), tailwindcss(), thirdPartyNoticesVitePlugin()],
@@ -88,9 +89,10 @@ export default defineConfig(({ mode }) => {
           secure: true,
           ws: true,
         },
-        // 将 /ws 和 /api 请求代理到 server（默认 3030 端口）
-        "/ws": { target: "ws://localhost:3030", ws: true },
-        "/api": { target: "http://localhost:3030" },
+        // 将 /ws 和 /api 请求代理到 dev server。fork dev 链默认 3031（官网 ZCode 占 3030），
+        // 与 scripts/dev-server-run.mjs 同一默认值；PORT 显式覆盖时两侧一致。
+        "/ws": { target: `ws://localhost:${devServerPort}`, ws: true },
+        "/api": { target: `http://localhost:${devServerPort}` },
       },
     },
     optimizeDeps: {

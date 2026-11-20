@@ -2,7 +2,7 @@ import { useCallback, useContext, useMemo } from "react";
 import { mutateProjectTask, type ProjectTaskMutation } from "@/project-sidebar/task-mutation.js";
 import type { ProjectTask } from "@/project-sidebar/contract.js";
 import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
-import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useResolvedRemoteWorkspaceSessionId } from "@/hooks/useResolvedRemoteWorkspaceSessionId.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -11,14 +11,21 @@ import { logger } from "@/logger.js";
 
 /** UI 命令适配：复用原 Host 入口，成功后仅处理本窗口展示，不保存会话事实。 */
 export function useProjectTaskActions(task: ProjectTask, refresh: () => Promise<void>) {
-  const { zcodeTaskService: service, windowControllerService: controller } =
-    useBaseWorkspaceServices();
   const { onPin } = useContext(ProjectTaskListContext);
   const removeTaskState = useZCodeSessionStore((state) => state.removeTaskState);
   const { intl } = useZCodeIntl();
   const remoteSessionId = useResolvedRemoteWorkspaceSessionId(
     task.workspacePath,
     undefined,
+    task.workspaceIdentity,
+  );
+  // Bug 根因（2026-11-20 用户报"归档任务失败/session not found"）：此前一律用 base
+  // services，Web 无 Controller 时远程任务的归档/改名等会落到本机 store，报
+  // task/session 不存在。复用 workspace 服务解析：已连接远程走对应 attachment，
+  // 断连保持断连代理（与 useWorkspaceServices 注释所述误路由防护同一模式）。
+  const { zcodeTaskService: service, windowControllerService: controller } = useWorkspaceServices(
+    task.workspacePath,
+    remoteSessionId,
     task.workspaceIdentity,
   );
   const target = useMemo(

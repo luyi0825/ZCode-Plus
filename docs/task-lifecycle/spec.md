@@ -1,0 +1,119 @@
+# 任务状态（Task Lifecycle）扩展规格
+
+状态：已实现（v1，2026-11-20）。所有者：Renderer `packages/ui/src/task-lifecycle` 模块。
+入口：左侧主导航「插件市场」之后的「任务状态」菜单项（Web 与桌面；手机远控不显示）。
+
+## 1. 产品规则
+
+1. 任务状态是**扩展功能**：为现有任务附加一条业务生命周期状态轴，供人工管理（受理、阻塞、审核、归档）。
+   它**不替换、不写回**任何现有状态：`ZCodeTaskMeta.status`、V4 `SessionControl.phase`、
+   session 持久化、tasks-index、自动化/闲时状态机均保持原样。
+2. 生命周期状态集合（7 态）：
+
+   | key               | 中文   | 语义                                                                        |
+   | ----------------- | ------ | --------------------------------------------------------------------------- |
+   | `pending_confirm` | 待确认 | 入口态：尚未受理且无执行结果。无记录任务的初始态按运行时证据派生（见 §1.6） |
+   | `in_progress`     | 处理中 | 已受理，正在推进                                                            |
+   | `blocked`         | 阻塞中 | 无法推进，必须携带阻塞原因                                                  |
+   | `in_review`       | 待审核 | 产出已提交，等待审核裁决                                                    |
+   | `completed`       | 已完成 | 业务终态                                                                    |
+   | `cancelled`       | 已取消 | 业务终态：显式废弃                                                          |
+   | `archived`        | 已归档 | 只读封存；可恢复回档案前状态                                                |
+
+3. 迁移表（唯一合法边；其余一律拒绝）：
+
+   | 动作                     | 从                                                  | 到           | 必须携带          |
+   | ------------------------ | --------------------------------------------------- | ------------ | ----------------- |
+   | `accept` 受理            | pending_confirm                                     | in_progress  | —                 |
+   | `block` 标记阻塞         | in_progress                                         | blocked      | 原因分类 + 说明   |
+   | `unblock` 解除阻塞       | blocked                                             | in_progress  | —                 |
+   | `submit_review` 提交审核 | in_progress                                         | in_review    | —                 |
+   | `approve` 审核通过       | in_review                                           | completed    | —                 |
+   | `reject` 审核驳回        | in_review                                           | in_progress  | 驳回意见          |
+   | `complete` 免审完成      | in_progress                                         | completed    | —                 |
+   | `cancel` 取消            | pending_confirm / in_progress / blocked / in_review | cancelled    | 取消原因          |
+   | `archive` 归档           | completed / cancelled                               | archived     | 记录 archivedFrom |
+   | `restore` 恢复           | archived                                            | archivedFrom | —                 |
+
+4. 不变量：
+   - 阻塞原因分类：`waiting_user / waiting_dependency / execution_error / interrupted`，说明非空。
+   - 驳回意见、取消原因非空（trim 后）。
+   - 归档只从终态进入；归档后只读，唯一出口是 `restore`。
+   - 每次迁移做 `expectedFrom` 前置校验：当前状态与动作来源不符时拒绝，不覆盖。
+   - 迁移留痕：记录追加 `{action, from, to, at, note?}` 审计条目（保留最近 50 条）。
+5. 任务行数据只读复用侧栏同源项目树（`useProjectTree`，project-sidebar 公开入口），
+   排除宿主归档任务，按 `updatedAt` 倒序。扩展不创建、不删除、不改名任务；
+   点击标题回到对话打开该任务（**按任务自身的 workspacePath/workspaceIdentity 路由**，
+   跨项目筛选时不得按页面当前工作区路由）。
+   **项目维度筛选**（2026-11-20 增补）：`current`（当前工作区，默认，保持原行为）/
+   `all`（全部项目）/ 指定项目（复合 key `hostId:projectId`，id 仅 Host 内唯一）。
+   生命周期记录按任务自身 workspaceKey 隔离读取与迁移；页面按可见任务的 key 集合
+   批量水合 store。跨项目展示时行内附项目名。
+   **读模型选型根因**：`windowControllerService` 仅桌面 Host 装配
+   （`desktop/src/host` 的 `createWindowHostControllerRuntime`），Web 服务端共享装配
+   （`services/node.ts`）没有它，`useGlobalTaskList` 在 Web 恒为空列表
+   （2026-11-20 用户反馈"新增任务搜不到"的根因）。`useProjectTree` 在 Web 无 Controller
+   时回退 `zcodeTaskService.onDynamicWorkspaceEvent` + `state:projects` 广播刷新，
+   桌面有 Controller 时走 delta 失效，两端新增任务都能即时出现。
+6. **初始态派生（2026-11-20 增补，回应用户"AI 做完应为待审核"）**：无人工记录时，
+   按 `meta.status` 派生初始生命周期：`completed→in_review`、`running→in_progress`、
+   `error→blocked`（原因视为 `execution_error`）、无结果→`pending_confirm`。
+   派生只影响展示与**首次人工迁移的 from/审计起点**（store 以 seed 记录承接），
+   **不自动写存储**；人工记录一旦存在始终优先，运行时变化不再覆盖人工意图。
+   行内仍保留运行时提示文案。该规则避免事件订阅自动写记录带来的第二写入路径与
+   覆盖人工意图风险。
+7. 持久化：扩展自有 localStorage，key = `zcode.task-lifecycle.v1:<workspaceKey>`，
+   `workspaceKey = workspaceIdentity?.trim() || workspacePath`（复用 `buildTaskWorkspaceKey`）。
+   读取失败/损坏时回退空记录，不抛错、不影响主功能。跨窗口不同步（v1 非目标）。
+8. 菜单与导航：复用 plugin-store 的主视图模式（`WorkspaceMainView` 增加 `task-status`、
+   导航历史增加 `task-status` 条目、后退回到对话）。手机远控与「插件市场」一同隐藏并在
+   残留时回落 chat。扩展导航插槽 `nav.primary` 位置不变（仍紧随「插件市场」），
+   「任务状态」行渲染在插槽之后。
+
+## 2. 状态所有者与事件顺序
+
+```text
+人工动作(页面) → useTaskLifecycle(adapters) → taskLifecycleStore(app，唯一写入者)
+   → domain/lifecycleStateMachine 纯校验 → 记录更新 + 审计 → adapters/localStorage 持久化
+任务行(只读) → useProjectTree(project-sidebar) → projectService.readTree
+   （桌面：Controller delta 触发刷新；Web：workspace 事件 / state:projects 广播）
+导航 → handleOpenTaskStatus → taskNavPushTaskStatus + setWorkspaceMainView("task-status")
+```
+
+- store 是生命周期记录的唯一所有者；domain 为纯函数（无 IO）；localStorage 只在 adapters。
+- 页面（components/ui 层）只经 adapters hook 读写 store，经 contract 取类型。
+
+## 3. 接口
+
+- `contract.ts`：`TaskLifecycleStatus`、`TaskLifecycleAction`、`TaskLifecycleRecord`、
+  `TaskLifecycleTransitionInput`、`TaskLifecycleTransitionResult`、状态/动作常量。
+- `index.ts`：`TaskStatusPage`（props：workspacePath、workspaceIdentity、
+  onOpenTask(task: TaskLifecycleTaskRef)）。
+- Shell 接线：`ProjectSidebarProps.onOpenTaskStatus/taskStatusActive`、
+  `WorkspaceShellLayoutProps.handleOpenTaskStatus`、`WorkspaceMainView` 联合类型扩展。
+
+## 4. 验收场景
+
+1. 菜单：Web/桌面侧栏「插件市场」下方出现「任务状态」；点击高亮（aria-pressed）并打开页面；
+   顶部后退回到对话；前进可回到任务状态页。手机远控不显示该菜单。
+2. 主链路：待确认→受理→处理中→标记阻塞（必填原因）→解除→提交审核→通过→已完成→归档→恢复回已完成。
+3. 返工：待审核→驳回（必填意见）→处理中。
+4. 非法迁移拒绝：待确认直接提交审核、终态受理、归档后除恢复外的动作，均不改变记录。
+5. 必填校验：阻塞/驳回/取消原因为空时确认按钮不可用。
+6. 持久化：迁移后刷新页面记录仍在；损坏的 localStorage 值回退空记录且页面可用。
+7. 回归：插件市场、自动化入口与导航行为不变；`meta.status` 与 session 文件不被扩展写入。
+8. 视觉：Zai Light / Zai Dark，zh-CN / en-US（及其余已发布语言不丢键），窄屏可用。
+
+## 5. 验证
+
+- 工程门禁：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`。
+- E2E：`packages/desktop/test/e2e/ui-shell/navigation/task-status-navigation.test.ts`
+  （菜单可见性、打开/高亮、后退回归，双主题双语言）。
+- 浏览器验收：Web dev server 实测菜单、迁移、必填校验、持久化与主题。
+  2026-11-20 读模型修复后已实测：server 工作区 14 行（含用户新增任务）、行级
+  受理→阻塞→解除→提交→驳回→通过→归档→恢复 全链、刷新持久化、筛选计数。
+
+## 6. 非目标（v1）
+
+- 不自动写生命周期记录（初始态派生见 §1.6，迁移人工触发）；不做审核人/权限角色；不做跨窗口/跨设备同步；
+- 不新增 side pane 标签类型；不改协议与持久化 schema；不做统计报表。

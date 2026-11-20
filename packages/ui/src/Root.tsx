@@ -597,6 +597,33 @@ function RootInner({
       rootProviderAvailability.hydrated || rootModelSelectionRead.state.status === "error",
   });
   const isWebRemoteControlRoot = Boolean(webRemoteControlWorkspaceSwitcher);
+  // ACP 注册表是启动登录门禁的豁免事实（spec §15.7）：null 表示尚未落定，
+  // 方法缺失/读取失败按 false 保持旧语义，不伪造豁免。
+  const [acpBackendAvailable, setAcpBackendAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    const agentService = services.zcodeAgentService;
+    if (typeof agentService.listCustomAcpAgents !== "function") {
+      setAcpBackendAvailable(false);
+      return;
+    }
+    agentService
+      .listCustomAcpAgents()
+      .then((agents) => {
+        if (!disposed) {
+          setAcpBackendAvailable(agents.length > 0);
+        }
+      })
+      .catch((error) => {
+        logger.warn("[Root] ACP 注册读取失败，启动门禁按无 ACP 后端处理", { error });
+        if (!disposed) {
+          setAcpBackendAvailable(false);
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [services]);
   const providerAvailabilityLoginEntryGuardEnabled =
     shouldEnableProviderAvailabilityLoginEntryGuard({
       isWebRemoteControlRoot,
@@ -612,6 +639,7 @@ function RootInner({
         rootModelSelectionRead.state.status === "error"
           ? rootModelSelectionRead.state.error
           : undefined,
+      acpBackendAvailable,
       refreshProviderState,
       readModelSelectionView: readRootModelSelectionView,
       setLoginEntryOpen: (open) => {

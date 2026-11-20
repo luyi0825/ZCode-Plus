@@ -1,4 +1,4 @@
-import { Blocks, CalendarClock } from "lucide-react";
+import { Blocks, CalendarClock, ListChecks } from "lucide-react";
 import { memo } from "react";
 import { TID_AUTOMATIONS_OPEN } from "@zcode/shared/test-ids";
 import type { ProjectSidebarProps } from "@/project-sidebar/contract.js";
@@ -21,6 +21,8 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     | "automationsActive"
     | "onOpenPluginStore"
     | "pluginStoreActive"
+    | "onOpenTaskStatus"
+    | "taskStatusActive"
     | "webRemoteControlWorkspaceSwitcher"
     | "navPrimarySlot"
     | "workspacePath"
@@ -77,6 +79,21 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
             : {})}
           {...props.navPrimarySlot}
         />
+      ) : null}
+      {/* 任务状态扩展入口（docs/task-lifecycle/spec.md）：保持在 nav.primary 之后，
+          不改动扩展插槽「紧随插件市场」的既有位置；手机远控一同隐藏。 */}
+      {!props.isWebRemoteControl && props.onOpenTaskStatus ? (
+        <Button
+          variant="ghost"
+          size="lg"
+          className={`w-full justify-start gap-2 ${props.taskStatusActive ? "bg-selected text-foreground" : ""}`}
+          aria-pressed={props.taskStatusActive ?? false}
+          data-testid="task-status-sidebar-open"
+          onClick={() => props.onOpenTaskStatus?.()}
+        >
+          <ListChecks className="size-4" />
+          {intl.formatMessage({ id: "taskLifecycle.nav" })}
+        </Button>
       ) : null}
     </div>
   );

@@ -17,7 +17,7 @@ function storage(): Storage | null {
 export function readAutomationsPageTab(): AutomationsPageTab {
   try {
     const value = storage()?.getItem(STORAGE_KEY);
-    return value === "workflow" ? "workflow" : "automation";
+    return value === "workflow" || value === "workflowPlus" ? value : "automation";
   } catch {
     return "automation";
   }

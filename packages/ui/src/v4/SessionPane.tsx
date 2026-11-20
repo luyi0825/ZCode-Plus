@@ -156,6 +156,7 @@ import { usePlanIdentitySnapshot } from "@/hooks/usePlanIdentitySnapshot.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { selectGenUiModelContext } from "@zcode/shared/gen-ui";
 import { useWorkspaceHomePath } from "@/hooks/useWorkspaceHomePath.js";
+import { useAcpBackendSupport } from "@/hooks/useAcpBackendSupport.js";
 import { prepareWorkspaceWithZCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
 import {
   createCodingPlanFunnelContext,
@@ -1890,6 +1891,10 @@ export function SessionPane({
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    handleDraftSelectAgentBackend,
+    handleDraftSelectAgentBackendModel,
+    handleDraftSelectAgentBackendThoughtLevel,
+    handleDraftSelectAgentBackendMode,
     observeDraftPermissionGrant,
     promoteComposerDraft,
     captureAcceptedModelSelection,
@@ -4920,6 +4925,10 @@ export function SessionPane({
   );
   const ensureDraftPrewarmConfigBeforeSend = useCallback(
     async (targetSessionId: string) => {
+      // ACP 会话对 setFollowupMode 显式拒绝（docs/acp-agent-backend.md §12.3，不静默 no-op）；
+      // followupMode 已随 createSession.config 携带且 ACP 排队语义归 runtime CommandInbox，
+      // 首发前对 ACP 草稿补发该命令只会以 fault.command.executionFailed 拦死首发。
+      if (draftConfigRef.current.agentBackendId !== undefined) return;
       // followupMode 仍是 Session 行为设置；模型与模式属于本次 Submission，随 sendText
       // 原子提交，不能在发送前通过 CAS 改写共享 Session。
       const desiredConfig = buildDraftCreateConfigPayload(
@@ -5111,6 +5120,86 @@ export function SessionPane({
       await handleSelectModel(modelContext.provider, modelContext.model, modelContext, thought);
     },
     [handleDraftSelectThought, handleSelectModel, sessionId],
+  );
+
+  // ACP 会话态模型切换（docs/acp-agent-backend.md §16）：只携带 agentBackendModelId，
+  // 经与原生选模同一顺序屏障发命令；展示更新来自投影 AcpModelChanged，不改草稿。
+  const handleSelectSessionAgentBackendModel = useCallback(
+    async (modelId: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendModelId: modelId },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话模型切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
+  );
+
+  // ACP 会话态思考程度切换（§18/§19）：thought_level configOption 即时生效；
+  // 登记 agent（Qoder）由 runtime 走 restart+loadSession。展示更新来自投影事件。
+  const handleSelectSessionAgentBackendThoughtLevel = useCallback(
+    async (value: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendThoughtLevel: value },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp-thought): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话思考程度切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
+  );
+
+  // ACP 会话态模式切换（§18）：ZCode 词表 id，runtime 映射 agent modes 后 set_mode。
+  const handleSelectSessionAgentBackendMode = useCallback(
+    async (zcodeMode: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendMode: zcodeMode },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp-mode): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话模式切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
   );
 
   const handleRecoverCustomModelSelection = useCallback(
@@ -5463,6 +5552,13 @@ export function SessionPane({
   // 提交时先 stop barrier 再 rewind/rerun；UI 不应再用 completed gate 把入口整轮隐藏。
   const editActionsEnabled = runtimeReady && !readOnly && !selectionSideChat && Boolean(sessionId);
   const isDraft = sessionId === null;
+  // ACP 后端入口仅新任务草稿开放；worktree 草稿走 Host startNewTask（无 config 通道），
+  // v1 不支持 ACP+worktree 组合，隐藏入口（docs/acp-agent-backend.md §13.3）。
+  const acpBackendSupported = useAcpBackendSupport(
+    workspacePath,
+    workspaceIdentity,
+    isDraft && !draftWorktreeEnabled,
+  );
   // 滚动恢复必须使用与 sessionId 匹配的 lease projection。切换 session 的 render 与
   // passive effect 不在同一时刻，旧 lease 的 rows 若提前交给 timeline，会让新记忆按旧
   // 内容高度 clamp，后续目标 rows 到达时也无法区分这次临时落点。
@@ -6374,6 +6470,23 @@ export function SessionPane({
       onSelectModel={handleSelectModel}
       onSelectThought={handleSelectThought}
       onSwitchMode={handleSwitchMode}
+      onSelectAgentBackend={acpBackendSupported ? handleDraftSelectAgentBackend : undefined}
+      onSelectAgentBackendModel={
+        acpBackendSupported ? handleDraftSelectAgentBackendModel : undefined
+      }
+      onSelectSessionAgentBackendModel={
+        sessionId ? handleSelectSessionAgentBackendModel : undefined
+      }
+      onSelectAgentBackendThoughtLevel={
+        acpBackendSupported ? handleDraftSelectAgentBackendThoughtLevel : undefined
+      }
+      onSelectSessionAgentBackendThoughtLevel={
+        sessionId ? handleSelectSessionAgentBackendThoughtLevel : undefined
+      }
+      onSelectAgentBackendMode={acpBackendSupported ? handleDraftSelectAgentBackendMode : undefined}
+      onSelectSessionAgentBackendMode={
+        sessionId ? handleSelectSessionAgentBackendMode : undefined
+      }
       onOpenRunningBackgroundWorks={
         sessionId && runningBackgroundWorkCount > 0 ? handleOpenRunningBackgroundWorks : undefined
       }

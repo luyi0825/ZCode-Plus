@@ -569,6 +569,20 @@ export const TID_CHAT_THOUGHT_LEVEL_SELECT_ITEM = "chat-thought-level-select-ite
 export const TID_CHAT_MODE_SELECT_TRIGGER = "chat-mode-select-trigger";
 /** 聊天工具栏模式选择条目（动态后缀为 mode value） */
 export const TID_CHAT_MODE_SELECT_ITEM = "chat-mode-select-item";
+/** 聊天工具栏 ACP 会话后端选择按钮（仅新任务草稿且 CLI 支持时渲染） */
+export const TID_CHAT_AGENT_BACKEND_SELECT_TRIGGER = "chat-agent-backend-select-trigger";
+/** 聊天工具栏 ACP 会话后端选择条目（动态后缀为后端 id，原生为 native） */
+export const TID_CHAT_AGENT_BACKEND_SELECT_ITEM = "chat-agent-backend-select-item";
+/** 聊天工具栏 ACP 会话态后端只读标识（发送后持续显示所选后端，§16） */
+export const TID_CHAT_AGENT_BACKEND_SESSION_LABEL = "chat-agent-backend-session-label";
+/** 聊天工具栏 ACP 模型选择按钮（草稿选了 ACP 后端或会话态 ACP 会话时渲染） */
+export const TID_CHAT_ACP_MODEL_SELECT_TRIGGER = "chat-acp-model-select-trigger";
+/** 聊天工具栏 ACP 模型选择条目（动态后缀为 modelId，agent 默认为 default） */
+export const TID_CHAT_ACP_MODEL_SELECT_ITEM = "chat-acp-model-select-item";
+/** 聊天工具栏 ACP 思考程度选择按钮（§18/§19：thought_level configOption 或启动 effort） */
+export const TID_CHAT_ACP_THOUGHT_SELECT_TRIGGER = "chat-acp-thought-select-trigger";
+/** 聊天工具栏 ACP 思考程度选择条目（动态后缀为取值） */
+export const TID_CHAT_ACP_THOUGHT_SELECT_ITEM = "chat-acp-thought-select-item";
 /** 聊天工具栏 context 消耗按钮 */
 export const TID_CHAT_CONTEXT_USAGE_TRIGGER = "chat-context-usage-trigger";
 /** 思考块折叠触发按钮 */

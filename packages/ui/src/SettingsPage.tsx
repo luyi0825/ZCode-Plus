@@ -91,6 +91,7 @@ import { SubagentsSection } from "@/settings/SubagentsSection.js";
 import { AutomationsSection } from "@/settings/AutomationsSection.js";
 import { SegmentPill } from "@/settings/PluginStoreListView.js";
 import { PluginsSection } from "@/settings/PluginsSection.js";
+import { AcpAgentsSection } from "@/acp-agent-settings/index.js";
 import { HooksSection } from "@/settings/HooksSection.js";
 import { WorkspaceFileSearchSection } from "@/settings/WorkspaceFileSearchSection.js";
 import { MemorySettingsPage } from "@/settings/MemorySettingsSection.js";
@@ -2130,6 +2131,11 @@ export function SettingsPage({
                                 requestPluginStoreOpen({ returnScopeKey: "user", intent });
                                 onBack?.();
                               }}
+                            />
+                          ) : activeSection === "acp" ? (
+                            <AcpAgentsSection
+                              workspacePath={activeWorkspacePath}
+                              workspaceIdentity={activeWorkspaceIdentity}
                             />
                           ) : activeSection === "skill" ? (
                             <PluginsSection

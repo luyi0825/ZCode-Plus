@@ -43,6 +43,14 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
   单条 context 超过 10000 字符时先落盘，附件里只放 `<persisted-output>` 外壳；落盘失败时截到 10000 字符并附原因
   （规则见 hooks.md「聚合规则」）。
 
+## ACP 文件变更摘要投影（2026-11-19）
+
+ACP 后端工具事件新增 `AcpFileChanges` 投影：turn 结束时从成功完成工具的入参
+（`file_path`+`old_string/new_string`、`file_path`+`content`）聚合 fragment 级 patch，
+写入 turnHeader.fileChanges，让 ACP 会话复用原生文件变更摘要卡。不改任何原生工具
+schema、执行、权限与 tools 段字节；不发 `CheckpointCreated`、不写 checkpoint artifact，
+ACP 轮不授予 `canRewindFiles`。端到端设计见根目录 `docs/acp-agent-backend.md` §17。
+
 ## Agent 同步失败附部分报告与 agentId（2026-11-09）
 
 child 事件 → `runExploreAgent` 请求的 `onEvent` → runner 收集本次运行、本 child session 的 `ModelComplete` 与 `model_request_failed` → child turn 报错、task 记 failed

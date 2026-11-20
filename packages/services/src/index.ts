@@ -178,6 +178,7 @@ export type {
   ZCodeAgentReadSessionParams,
   ZCodeAgentRespondProviderRuntimeHeadersParams,
   ZCodeAgentProviderRuntimeHeadersRequest,
+  ZCodeAgentPutSavedWorkflowParams,
   ZCodeAgentResumeSessionParams,
   ZCodeAgentRunAutomationNowResult,
   ZCodeAgentSavedWorkflowTarget,
@@ -189,6 +190,7 @@ export type {
   ZCodeAgentSetModelParams,
   ZCodeAgentSetThoughtLevelParams,
   ZCodeAgentWorkspaceTarget,
+  AcpAgentVersionInfo,
 } from "./zcode-agent/zcodeAgent.js";
 
 // ZCode session service — app-facing session facade without ZCode Agent naming.

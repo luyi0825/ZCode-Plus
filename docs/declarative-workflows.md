@@ -1,0 +1,115 @@
+# 声明式工作流（Declarative Workflows）
+
+状态：draft（实现中）
+关联：[dynamic-workflow.md](dynamic-workflow.md)、[dynamic-workflow/authoring.md](dynamic-workflow/authoring.md)、CLI 侧 [workflow-declarative.md](../apps/zcode-cli/docs/design/v2/workflow-declarative.md)
+
+## 产品规则
+
+用户可以在桌面 GUI 里可视化定义"声明式工作流"：一个顺序执行的步骤列表，每步是一段
+prompt，可选指定**多个技能**和**一个模型**。不指定的步骤继承主 agent 的当前配置
+（模型沿用 run 的 `subagent_model` → 会话当前模型的既有缺省链；技能不注入）。
+
+声明式工作流与现有脚本工作流（`.dwf.ts`）并列保存在同一目录：
+
+- 项目档：`<workspace>/.zcode/workflows/<name>.workflow.yaml`
+- 全局档：`~/.zcode/workflows/<name>.workflow.yaml`
+
+名字规则、项目遮蔽全局、全局→项目移动，全部沿用 saved-workflows 既有规则。
+同一作用域内同名同时存在 `.dwf.ts` 与 `.workflow.yaml` 时，按文件名排序 first-wins
+（`.dwf.ts` 在前），被遮蔽的一份不出现在缺省列表里。
+
+### 执行语义
+
+- 步骤严格顺序执行；第 N 步（N>1）的 prompt 末尾附上第 N-1 步的结果文本。
+- 每步是一个独立的 dwf 子代理（独立上下文），run 结果为最后一步的结果。
+- 启动时把声明式定义**编译成线性 dwf 脚本**，复用 dynamic-workflow 引擎的执行、
+  日志、时间线、权限、恢复与 GUI run 展示，不新增第二条执行链路。
+- 技能语义是**预加载**：编译时读取所选技能的 SKILL.md 正文，注入该步子代理的
+  system prompt（`<skill>` 块）。这保证该步按技能行事，而不是仅"可用"。
+  不引入 per-step 工具过滤（dwf 子代理本就没有 per-subagent tool profile）。
+- 模型语义沿用 persona.model：字面量模型名（`modelId` / `providerId/modelId` /
+  可带 `$reasoningLevel`），启动时经既有模型目录解析；解析不了则启动被拒绝，
+  不进入执行。
+
+### 失败语义
+
+启动前（编译期）失败即拒绝启动并给出可操作错误，不创建执行：
+
+- 技能名不存在 / 读取失败：列出可用技能名。
+- 模型名无法解析：沿用脚本工作流的 9011 诊断文案。
+- 步骤名为空串、重复，或 steps 为空：schema 校验错误。
+
+执行中某步失败即整个 run 失败，沿用 dwf 既有失败与通知语义。
+
+## 文件格式
+
+```yaml
+description: 代码审查流水线
+whenToUse: 提交前的自动审查与修复   # 可选
+steps:
+  - name: 审查                      # 可选；缺省显示为"第 N 步"
+    prompt: |
+      审查当前 git 改动，输出问题清单。
+    skills: [open-code-review, my-senior-engineering]   # 可选，多选
+    model: anthropic/claude-sonnet-4-5$high             # 可选
+  - name: 修复
+    prompt: 根据上一步的问题清单逐项修复。
+```
+
+- 顶层与步骤均 strict：未知字段拒绝。
+- `description` 必填非空；`steps` 至少 1 项；`prompt` 必填非空。
+- `skills` 为技能名字符串数组（去重）；`model` 为非空字符串。
+- v1 不支持 args（实参）、分支、并行；这些能力属于脚本工作流。
+- 序列化键序固定（description → whenToUse → steps；name → prompt → skills → model），
+  保存两次得到逐字节相同的文件。
+
+## GUI
+
+### 独立菜单「工作流plus」（与原中枢隔离）
+
+声明式工作流拥有**独立菜单「工作流plus」**，落在工作区自动化视图的顶级页签
+（`AutomationsPageTitleSwitch`，与「自动化 / 工作流」并列，id `workflowPlus`）。
+原「工作流」中枢（脚本档 `.dwf.ts`）**完全不受影响**：其 UI 文件保持 HEAD 原样，
+新建仍走「通过对话创建」，卡片仍走只读详情，没有声明式编辑器入口。
+
+隔离边界（单一 owner + 按 kind 投影）：
+
+- 列表缓存的唯一 owner 仍是 `savedWorkflowStore`（一次 `workflows/list` 拉全量）。
+- 原中枢读 `selectSavedWorkflowState`：只投影**脚本档**（`kind !== "declarative"`，
+  坏文件按 `.workflow.yaml` 扩展名排除）。这与 HEAD 行为逐字一致——HEAD 后端只枚举
+  `.dwf.ts`，声明式格式当时不存在。
+- 「工作流plus」读 `selectDeclarativeWorkflowState`：只投影**声明式档**
+  （`kind === "declarative"`）。两条投影同源同缓存，不另建第二条加载路径。
+- 页签记忆 `automationsPageTabMemory` 接纳 `workflowPlus`；灰度未命中时仍退回平铺
+  「自动化」标题（原逻辑不变），plus 页签随工作流页签一同出现。
+
+「工作流plus」页签内容：
+
+- "新建工作流"入口 → 声明式编辑器（`SavedWorkflowEditor`）。
+- 列表按「全局 + 各已打开项目」分组，只列声明式档；每张卡片提供编辑 / 运行 / 删除。
+- 卡片「编辑」→ 编辑器；声明式档没有只读详情页（步骤直接在编辑器里看与改）。
+- 编辑器：名称、描述、作用域（项目/全局）、步骤列表（增删、上下移排序），
+  每步 prompt 多行输入、技能多选（来自技能目录）、模型选择（含"默认（跟随主
+  agent）"项，来自模型选择器既有组件）。
+- 保存：新建或覆盖；覆盖前展示同名警告（含跨格式遮蔽事实）。
+- 运行：复用既有启动器 `useSavedWorkflowLauncher`；声明式无 args，跳过实参窗直接启动。
+- 删除：复用既有 `deleteSavedWorkflow` 命令与确认窗。
+
+遵守 DESIGN.md：深浅主题、国际化、桌面与手机 Web 布局。
+
+## 验收场景
+
+1. 编辑器创建两步工作流：步骤 1 选 2 个技能 + 指定模型，步骤 2 全缺省。保存后
+   项目根出现 `<name>.workflow.yaml`，内容与编辑器一致。
+2. 启动该工作流：run 时间线出现两个阶段顺序执行；步骤 1 子代理 system 含两个
+   `<skill>` 块且跑在指定模型上；步骤 2 继承会话模型，其输入含步骤 1 结果；
+   run 结果为步骤 2 输出。
+3. 指定不存在的技能或模型：启动被拒绝，错误列出可用技能 / 模型 id，无 run 产生。
+4. 编辑已有声明式工作流（增删步骤、排序、改技能/模型）后保存，文件更新；
+   再次启动按新定义执行。
+5. 同名 `.dwf.ts` 与 `.workflow.yaml` 并存时列表与启动按 first-wins 解析。
+6. 全局档创建、遮蔽提示、移回项目档。
+7. 原「工作流」中枢隔离：创建声明式工作流后，原中枢列表不出现该声明式档，
+   新建入口仍是「通过对话创建」，脚本卡片仍走只读详情；「工作流plus」页签只列
+   声明式档，两页签互不串数据。
+7. 手机 Web 上编辑器与启动可用（布局与交互降级符合 DESIGN.md）。

@@ -60,6 +60,35 @@ export const TID_WORKFLOW_ARTIFACT_CHIP = "workflow-run-artifact-chip";
  *  e2e 要能分别指到「通知行上出现了 chips」和「中枢历史行上出现了 chips」。 */
 export const TID_CHAT_WORKFLOW_ARTIFACT_CHIP = "workflow-notification-artifact-chip";
 
+// 声明式工作流编辑器（docs/declarative-workflows.md「GUI」）。步骤级 id 的动态后缀 = 步骤 key。
+export const TID_WORKFLOWS_CREATE = "workflows-create";
+export const TID_WORKFLOW_EDITOR = "workflow-editor";
+export const TID_WORKFLOW_EDITOR_NAME = "workflow-editor-name";
+export const TID_WORKFLOW_EDITOR_DESCRIPTION = "workflow-editor-description";
+export const TID_WORKFLOW_EDITOR_SCOPE = "workflow-editor-scope";
+export const TID_WORKFLOW_EDITOR_PROJECT = "workflow-editor-project";
+export const TID_WORKFLOW_EDITOR_STEP = "workflow-editor-step";
+export const TID_WORKFLOW_EDITOR_STEP_NAME = "workflow-editor-step-name";
+export const TID_WORKFLOW_EDITOR_STEP_PROMPT = "workflow-editor-step-prompt";
+export const TID_WORKFLOW_EDITOR_STEP_SKILLS = "workflow-editor-step-skills";
+export const TID_WORKFLOW_EDITOR_STEP_MODEL = "workflow-editor-step-model";
+export const TID_WORKFLOW_EDITOR_STEP_UP = "workflow-editor-step-up";
+export const TID_WORKFLOW_EDITOR_STEP_DOWN = "workflow-editor-step-down";
+export const TID_WORKFLOW_EDITOR_STEP_REMOVE = "workflow-editor-step-remove";
+export const TID_WORKFLOW_EDITOR_ADD_STEP = "workflow-editor-add-step";
+export const TID_WORKFLOW_EDITOR_SAVE = "workflow-editor-save";
+export const TID_WORKFLOW_EDITOR_ERROR = "workflow-editor-error";
+
+// 「工作流plus」独立菜单（docs/declarative-workflows.md「独立菜单」）：只列声明式档，
+// 与原「工作流」中枢隔离。卡片级 id 的动态后缀 = 工作流名。
+export const TID_WORKFLOW_PLUS = "workflow-plus";
+export const TID_WORKFLOW_PLUS_GROUP = "workflow-plus-group";
+export const TID_WORKFLOW_PLUS_CARD = "workflow-plus-card";
+export const TID_WORKFLOW_PLUS_CARD_EDIT = "workflow-plus-card-edit";
+export const TID_WORKFLOW_PLUS_CARD_RUN = "workflow-plus-card-run";
+export const TID_WORKFLOW_PLUS_CARD_DELETE = "workflow-plus-card-delete";
+export const TID_WORKFLOW_PLUS_EMPTY = "workflow-plus-empty";
+
 // 动态工作流模式设置行与中枢跳转（docs/dynamic-workflow/launch.md「The user's choice」）。
 export const TID_SETTINGS_DYNAMIC_WORKFLOW_MODE_TRIGGER = "settings-dynamic-workflow-mode-trigger";
 /** 动态后缀为模式（disabled / onDemand / alwaysOn）。 */

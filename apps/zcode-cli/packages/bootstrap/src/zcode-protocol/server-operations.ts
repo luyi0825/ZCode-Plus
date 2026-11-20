@@ -31,6 +31,7 @@ import type { SendInputOptions } from "../app/types.js";
 import { repairPersistedRemoteSessionPaths, type TurnAttachment } from "@zcode/core";
 import {
   CoreErrorType,
+  SESSION_ENTRY_ACP_SESSION,
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
   createMessageId,
   createPartId,
@@ -187,6 +188,8 @@ type ZCodeSessionRecordParams = (
       // 自动化会话会在创建期关闭标题二次生成，而 create/resume
       // 共用 record 初始化函数；resume 兼容分支也必须声明该策略字段。
       titleGenerationEnabled?: ZCodeSessionCreateParams["titleGenerationEnabled"];
+      // ACP 冷恢复从持久化 entry 重建（docs/acp-agent-backend.md §12.5）。
+      agentBackend?: ZCodeSessionCreateParams["agentBackend"];
     })
 ) & { taskType?: SessionTaskType };
 
@@ -1558,6 +1561,24 @@ export async function activateSessionRuntime(
   let persistedMessages =
     options.persistedMessages ?? (await readPersistedSessionMessages(context, params.sessionId));
   const mode = derivePersistedSessionMode(persistedMessages);
+  // ACP 冷恢复（docs/acp-agent-backend.md §12.5）：从持久化 entry 重建受控启动配置；
+  // 外部会话续接（loadSession）由 facade 依据 agentCapabilities 决定。
+  const acpEntry = (
+    await context.deps.sessionStore?.sessionEntries?.({
+      sessionID: params.sessionId as SessionId,
+      type: SESSION_ENTRY_ACP_SESSION,
+    })
+  )?.find((entry) => entry.type === SESSION_ENTRY_ACP_SESSION);
+  const acpState = acpEntry?.data as
+    | {
+        acpSessionId?: string;
+        command?: string;
+        args?: string[];
+        env?: Record<string, string>;
+        displayName?: string;
+        modelId?: string;
+      }
+    | undefined;
   // resume 请求不携带 shell 设置；冷恢复由 app 的 resume 入口向 Host 读取当前设置。
   const record = await materializeSessionRecord(
     context,
@@ -1566,6 +1587,19 @@ export async function activateSessionRuntime(
       mode,
       // 模型只由 App 的单向迁移/当前 entry 恢复，不能先用消息或调用方 hint 构造一次选择。
       model: undefined,
+      ...(acpState?.command
+        ? {
+            agentBackend: {
+              kind: "acp" as const,
+              command: acpState.command,
+              ...(acpState.args ? { args: acpState.args } : {}),
+              ...(acpState.env ? { env: acpState.env } : {}),
+              ...(acpState.displayName ? { displayName: acpState.displayName } : {}),
+              // 生效模型随 entry 持久化（§15.4）；resume 时 facade 按需重设，不可用则 warn + 默认。
+              ...(acpState.modelId ? { modelId: acpState.modelId } : {}),
+            },
+          }
+        : {}),
       ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
       // resume 曾丢掉持久化 taskType，createRecord 落回缺省
       // "interactive"。于是被 resume 的 workflow_child / subagent_child 会话通过
@@ -3836,6 +3870,11 @@ async function createRecord(
     env: context.deps.env,
     eventStore,
     resume,
+    // ACP 会话后端穿透（docs/acp-agent-backend.md §12.1）：create 来自 Host 下发，
+    // resume 由 activateSessionRuntime 从持久化 entry 重建；缺省 = 原生 Core loop。
+    ...("agentBackend" in params && params.agentBackend
+      ? { agentBackend: params.agentBackend }
+      : {}),
     additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
