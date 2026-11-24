@@ -55,6 +55,19 @@ describe("任务状态扩展导航", () => {
         );
         expect(await page.isDisplayed()).toBe(false);
 
+        // 前进可回到任务状态页（spec §4.1 历史回放语义，CR F9 补断言）。
+        const forward = $('[data-testid="desktop-top-nav-forward"]');
+        await forward.waitForDisplayed();
+        await forward.click();
+        await browser.waitUntil(
+          async () => (await taskStatus.getAttribute("aria-pressed")) === "true",
+        );
+        expect(await page.isDisplayed()).toBe(true);
+        await back.click();
+        await browser.waitUntil(
+          async () => (await taskStatus.getAttribute("aria-pressed")) === "false",
+        );
+
         // 回归：插件市场仍可打开并高亮。
         await plugins.click();
         await browser.waitUntil(

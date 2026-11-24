@@ -24,6 +24,11 @@
 | 未使用依赖与导出 | `pnpm knip`                                               |
 | 导出引用查询     | `pnpm dep:refs --list-exports <file>`                     |
 
+**dev 启动规范**：启动/重启 dev 服务一律走 `pnpm dev:web` / `dev:server` / `dev:desktop:*`
+（隔离 home 包装），不得启动或复用已安装 ZCode，不得用真实 home 裸跑包级 dev 脚本，
+不得以保留数据可见为由绕过隔离；端口 3031/5173 为 dev、3030 为已安装应用。
+详见 [dev 启动规范](docs/dev-startup.md) 与 [dev 存储隔离](docs/dev-storage-isolation.md)。
+
 App 业务单测已退役，不新增或恢复 App 业务单测 test/spec 或 `contract.test.ts`；保留 CLI、CUA、E2E、浏览器验收和工程门禁测试。工程 Vitest 使用 `pnpm test:engineering <文件>`，push 自动运行 `pnpm test:engineering:affected --scope push`，CLI/CUA 使用各包独立入口，不默认全量。范围见 [测试规格](docs/testing/unit-test-quality.md)，推送合同见 [pre-push 说明](docs/testing/pre-push-hook.md)。
 
 测试入口以目标包当前的 `package.json` 和实际测试文件为准，不假定存在统一的单测或 E2E 命令。

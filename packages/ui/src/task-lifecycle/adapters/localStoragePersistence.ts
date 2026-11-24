@@ -17,6 +17,32 @@ function isStatus(value: unknown): value is TaskLifecycleStatus {
   );
 }
 
+// CR F6：audit 条目逐条校验形状，损坏条目丢弃而非原样落盘再传播。
+function sanitizeAudit(raw: unknown): TaskLifecycleRecord["audit"] {
+  if (!Array.isArray(raw)) return [];
+  const entries: TaskLifecycleRecord["audit"] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    if (
+      typeof entry.action !== "string" ||
+      !isStatus(entry.from) ||
+      !isStatus(entry.to) ||
+      typeof entry.at !== "number"
+    ) {
+      continue;
+    }
+    entries.push({
+      action: entry.action as TaskLifecycleRecord["audit"][number]["action"],
+      from: entry.from,
+      to: entry.to,
+      at: entry.at,
+      ...(typeof entry.note === "string" ? { note: entry.note } : {}),
+    });
+  }
+  return entries.slice(-50);
+}
+
 function sanitizeRecords(raw: unknown): Record<string, TaskLifecycleRecord> | null {
   if (typeof raw !== "object" || raw === null) return null;
   const records: Record<string, TaskLifecycleRecord> = {};
@@ -24,18 +50,25 @@ function sanitizeRecords(raw: unknown): Record<string, TaskLifecycleRecord> | nu
     if (typeof value !== "object" || value === null) continue;
     const candidate = value as Partial<TaskLifecycleRecord>;
     if (!isStatus(candidate.status)) continue;
+    const archivedFrom =
+      candidate.archivedFrom === "completed" || candidate.archivedFrom === "cancelled"
+        ? candidate.archivedFrom
+        : undefined;
+    // CR F6：archived 记录的 archivedFrom 损坏时整条丢弃——否则 restore 会静默
+    // 回落 completed，把原本 cancelled 的档案篡改完成态。
+    if (candidate.status === "archived" && !archivedFrom) continue;
     records[taskId] = {
       status: candidate.status,
       updatedAt: typeof candidate.updatedAt === "number" ? candidate.updatedAt : 0,
-      audit: Array.isArray(candidate.audit) ? candidate.audit.slice(-50) : [],
+      audit: sanitizeAudit(candidate.audit),
       ...(typeof candidate.blockReason === "string" &&
       (TASK_LIFECYCLE_BLOCK_REASONS as readonly string[]).includes(candidate.blockReason)
         ? { blockReason: candidate.blockReason as TaskLifecycleBlockReason }
         : {}),
-      ...(candidate.blockNote ? { blockNote: candidate.blockNote } : {}),
-      ...(candidate.archivedFrom === "completed" || candidate.archivedFrom === "cancelled"
-        ? { archivedFrom: candidate.archivedFrom }
+      ...(typeof candidate.blockNote === "string" && candidate.blockNote
+        ? { blockNote: candidate.blockNote }
         : {}),
+      ...(archivedFrom ? { archivedFrom } : {}),
     };
   }
   return records;

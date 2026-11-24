@@ -56,7 +56,7 @@ Shell 接线点（都是增量，不改原有行为）：
 | `app-shell/useWorkspaceTaskNavigation.ts`                       | `handleOpenTaskStatus` + 历史回放分支                                           |
 | `App.tsx`                                                       | `handleNavigateToTaskStatusMain` + 后退语义 + 传 prop                           |
 | `app-shell/WorkspaceShellLayout.tsx`                            | 两个布局分支渲染页面；header/终端隐藏、远控回落、侧栏 props                     |
-| `project-sidebar/{contract,index,ProjectSidebarNavigation}.tsx` | 菜单行（nav.primary 插槽之后）+ 公开 `useProjectTree`                           |
+| `project-sidebar/{contract,index,ProjectSidebarNavigation}.tsx` | 菜单行（nav.primary 插槽之后）+ 公开 `useProjectDirectory`（共享目录 owner）    |
 | `i18n/locales/*.ts`                                             | `taskLifecycle.*` 键，5 个语言包                                                |
 
 ## 3. 状态机怎么读
@@ -70,21 +70,26 @@ Shell 接线点（都是增量，不改原有行为）：
 - `applyLifecycleTransition(current, input, now)`：先 `expectedFrom` 校验（非法 →
   `invalid_transition`），再必填守卫（block 要分类+说明，reject/cancel 要说明 →
   `missing_reason`），通过后产出新记录 + 审计条目（保留最近 50 条）。
-- 特殊边：`archive` 记录 `archivedFrom`；`restore` 回到 `archivedFrom`；`unblock` 清阻塞原因。
+- 特殊边：`archive` 记录 `archivedFrom`；`restore` 回到 `archivedFrom`；`unblock`/`cancel`
+  清阻塞原因（contract 约定仅 blocked 态携带阻塞字段）。
 
 改状态/动作时**只改这一张表**和 contract 的常量，页面菜单、徽标、i18n 随之派生；
 不要在页面里写第二套判断。
 
 ## 4. 读模型选型（踩过的坑，勿回退）
 
-页面任务行用 `useProjectTree()`（project-sidebar 公开入口），排除宿主归档、按 updatedAt 倒序；
-项目筛选 `current` 时按身份 key `workspaceIdentity?.trim() || workspacePath` 过滤当前工作区，
-`all`/指定项目时跨 workspace 展示（记录仍按任务自身 key 隔离）。
+页面任务行用 `useProjectDirectory()`（project-sidebar 公开入口，**共享目录 owner**），
+排除宿主归档、按 updatedAt 倒序。**不得自行实例化 `useProjectTree`**：它自带未读信号
+写入（mark-unread/mark-read），第二实例会形成重复写入路径与 unread CAS 竞态（CR F5）。
+项目筛选 `current` 的匹配裁决在 `domain/workspaceScope.ts`：key 精确相等优先，仅一侧
+携带 identity 时按同 host + 原生路径别名匹配存量 path-keyed 历史行；两侧皆 path 键时
+补同 host 校验（spec §5 current 匹配规则）。`all`/指定项目时跨 workspace 展示
+（记录仍按任务自身 key 隔离）。
 
 **为什么不用 `useGlobalTaskList`**：它依赖 `windowControllerService`，而该服务只在桌面
 Host 装配（`packages/desktop/src/host` 的 `createWindowHostControllerRuntime`）；Web 服务端
 共享装配（`packages/services/src/node.ts`）没有它，Web 上列表恒空。2026-11-20 用户反馈
-"新增任务在状态栏目搜不到"，根因即此。`useProjectTree` 在 Web 无 Controller 时回退
+"新增任务在状态栏目搜不到"，根因即此。目录 owner（内部 `useProjectTree`）在 Web 无 Controller 时回退
 `zcodeTaskService.onDynamicWorkspaceEvent` + `state:projects` 广播刷新，桌面走 Controller
 delta 失效——两端新增任务都即时可见。刷新触发器与侧栏完全相同，不另造事件源。
 
@@ -117,8 +122,10 @@ key：`zcode.task-lifecycle.v1:<workspaceKey>`（workspaceKey 复用 `buildTaskW
 }
 ```
 
-读取 sanitize：version 不符/损坏 → 空记录；非法 status/原因丢弃。写入失败（配额/隐私模式）
-静默吞掉——扩展持久化不得影响主功能。v1 仅本浏览器本窗口可见，不同步。
+读取 sanitize：version 不符/损坏 → 空记录；非法 status/原因丢弃；audit 逐条校验形状
+（损坏条目丢弃）；blockNote 仅接受字符串；archived 记录的 archivedFrom 损坏时整条丢弃
+（否则 restore 静默回落 completed 会篡改档案）。写入失败（配额/隐私模式）静默吞掉——
+扩展持久化不得影响主功能。v1 仅本浏览器本窗口可见，不同步。
 
 ## 6. 怎么改（常见任务）
 

@@ -1,7 +1,7 @@
 import { SidebarTooltipProvider } from "@/ControlHintTooltip.js";
 export { readProjectSidebarView } from "@/project-sidebar/view-preference.js";
-// 任务状态扩展页复用侧栏同源任务树（Web 无 Controller 时有事件源兜底）。
-export { useProjectTree } from "@/project-sidebar/useProjectTree.js";
+// 任务状态扩展页消费共享目录 owner（useProjectDirectory，见下方导出块；
+// 同一时刻单实例，含平台感知 isDesktop）。
 import { SortableProjects } from "@/project-sidebar/SortableProjects.js";
 export { ArchiveManagement } from "@/project-sidebar/ArchiveManagement.js";
 export { useWebRemoteControlRendererActions } from "@/project-sidebar/useWebRemoteControlRendererActions.js";
@@ -26,6 +26,7 @@ import { useWebRemoteControlFeatureEnabled } from "@/WebRemoteControlFeatureProv
 import { useProjectDirectory } from "@/project-sidebar/ProjectDirectoryProvider.js";
 export {
   ProjectDirectoryProvider,
+  useProjectDirectory,
   useOptionalProjectDirectory,
   useOptionalProjectDirectoryActions,
   useOptionalProjectSelectionDirectory,

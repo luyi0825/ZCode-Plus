@@ -183,6 +183,7 @@ export function DesktopTopOverlay({
                   title={taskForwardTitle}
                   shortcut={goForwardShortcutLabel}
                   ariaLabel={taskForwardTitle}
+                  testId="desktop-top-nav-forward"
                   disabled={!canTaskNavForward}
                   onClick={onGoForward}
                 >

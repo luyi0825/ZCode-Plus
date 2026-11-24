@@ -21,5 +21,7 @@ session 持久化或 tasks-index。
 - project-sidebar：`ProjectSidebarProps.onOpenTaskStatus/taskStatusActive`，
   行渲染在 nav.primary 插槽之后，手机远控隐藏。
 - ui：身份 key 复用 `buildTaskWorkspaceKey`。
-- project-sidebar：任务行经公开入口 `useProjectTree` 只读获取（侧栏同源项目树；
-  Web 无 `windowControllerService` 时有事件源兜底，勿改回 `useGlobalTaskList`）。
+- project-sidebar：任务行经公开入口 `useProjectDirectory` 只读消费**共享目录 owner**
+  （侧栏同源项目树；Web 无 `windowControllerService` 时有事件源兜底，勿改回
+  `useGlobalTaskList`）。不得自行实例化 `useProjectTree`——它自带未读信号写入，
+  第二实例形成重复写入路径（CR F5）。

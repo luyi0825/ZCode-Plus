@@ -41,8 +41,9 @@
    - 归档只从终态进入；归档后只读，唯一出口是 `restore`。
    - 每次迁移做 `expectedFrom` 前置校验：当前状态与动作来源不符时拒绝，不覆盖。
    - 迁移留痕：记录追加 `{action, from, to, at, note?}` 审计条目（保留最近 50 条）。
-5. 任务行数据只读复用侧栏同源项目树（`useProjectTree`，project-sidebar 公开入口），
-   排除宿主归档任务，按 `updatedAt` 倒序。扩展不创建、不删除、不改名任务；
+5. 任务行数据只读消费共享目录 owner（`useProjectDirectory`，project-sidebar 公开入口；
+   2026-11-20 晚 CR F5 修订：不得自行实例化 `useProjectTree`，其自带未读信号写入，
+   第二实例会形成重复写入路径），排除宿主归档任务，按 `updatedAt` 倒序。扩展不创建、不删除、不改名任务；
    点击标题回到对话打开该任务（**按任务自身的 workspacePath/workspaceIdentity 路由**，
    跨项目筛选时不得按页面当前工作区路由）。
    **项目维度筛选**（2026-11-20 增补）：`current`（当前工作区，默认，保持原行为）/
@@ -75,7 +76,9 @@
    覆盖人工意图风险。
 7. 持久化：扩展自有 localStorage，key = `zcode.task-lifecycle.v1:<workspaceKey>`，
    `workspaceKey = workspaceIdentity?.trim() || workspacePath`（复用 `buildTaskWorkspaceKey`）。
-   读取失败/损坏时回退空记录，不抛错、不影响主功能。跨窗口不同步（v1 非目标）。
+   读取失败/损坏时回退空记录，不抛错、不影响主功能。sanitize 逐条校验：非法
+   status/原因丢弃；audit 条目形状损坏丢弃；blockNote 仅字符串；archived 记录的
+   archivedFrom 损坏时整条丢弃（防 restore 静默篡改档案）。跨窗口不同步（v1 非目标）。
 8. 菜单与导航：复用 plugin-store 的主视图模式（`WorkspaceMainView` 增加 `task-status`、
    导航历史增加 `task-status` 条目、后退回到对话）。手机远控与「插件市场」一同隐藏并在
    残留时回落 chat。扩展导航插槽 `nav.primary` 位置不变（仍紧随「插件市场」），

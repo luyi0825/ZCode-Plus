@@ -1,12 +1,14 @@
 // 任务状态扩展页（spec：docs/task-lifecycle/spec.md）。
-// 任务行只读复用侧栏同源项目树（useProjectTree）：Web 服务端没有桌面 Host 的
-// windowControllerService，useGlobalTaskList 在 Web 恒空；项目树在两端都有
+// 任务行只读消费共享目录 owner（useProjectDirectory）：Web 服务端没有桌面 Host 的
+// windowControllerService，useGlobalTaskList 在 Web 恒空；目录 owner 在两端都有
 // 事件源兜底（workspace 事件 / state:projects 广播），新增任务可即时出现。
+// 不得自行实例化 useProjectTree——它自带未读信号写入，第二实例会形成重复写入路径
+// （CR F5）；Provider 已按平台传入 isDesktop。
 // 生命周期记录只经 useTaskLifecycle 读写扩展 store。
 import { useMemo, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { useProjectTree } from "@/project-sidebar/index.js";
+import { useProjectDirectory } from "@/project-sidebar/index.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -58,7 +60,7 @@ export function TaskStatusPage({
   onOpenTask,
 }: TaskStatusPageProps) {
   const { intl, locale } = useZCodeIntl();
-  const { tree, loading } = useProjectTree();
+  const { tree, loading } = useProjectDirectory();
   const [filter, setFilter] = useState<"all" | TaskLifecycleStatus>("all");
   // 项目维度筛选：current=当前工作区（默认，保持原行为）；all=全部项目；其余为项目复合 key。
   const [projectFilter, setProjectFilter] = useState<string>("current");
@@ -362,14 +364,19 @@ export function TaskStatusPage({
               disabled={dialogConfirmDisabled}
               data-testid="task-status-dialog-confirm"
               onClick={() => {
-                if (dialog)
-                  runTransition(
-                    dialog.workspaceKey,
-                    dialog.taskId,
-                    dialog.action,
-                    true,
-                    dialog.seed,
-                  );
+                if (!dialog) return;
+                // CR F8：seed 在打开对话框时冻结；打开期间运行时证据可能变化，
+                // 确认时以最新派生态作为 from/审计起点（人工记录仍优先）。
+                const fresh = baseTasks.find((task) => task.taskId === dialog.taskId);
+                const seed = fresh
+                  ? resolveLifecycleStatus(
+                      recordsByWorkspaceKey[
+                        buildTaskWorkspaceKey(fresh.workspacePath, fresh.workspaceIdentity)
+                      ]?.[fresh.taskId],
+                      fresh.status,
+                    )
+                  : dialog.seed;
+                runTransition(dialog.workspaceKey, dialog.taskId, dialog.action, true, seed);
               }}
             >
               {intl.formatMessage({ id: "taskLifecycle.dialog.confirm" })}

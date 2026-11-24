@@ -105,8 +105,11 @@ export function applyLifecycleTransition(
     ...(input.action === "block" && input.blockReason
       ? { blockReason: input.blockReason, blockNote: note }
       : {}),
-    // 离开 blocked 时清掉阻塞原因，避免恢复后残留旧原因。
-    ...(input.action === "unblock" ? { blockReason: undefined, blockNote: undefined } : {}),
+    // 离开 blocked 时清掉阻塞原因，避免恢复后残留旧原因；cancel 可从 blocked 发起，
+    // 同样清理（CR F7：contract 约定仅 blocked 态携带阻塞字段）。
+    ...(input.action === "unblock" || input.action === "cancel"
+      ? { blockReason: undefined, blockNote: undefined }
+      : {}),
     ...(input.action === "archive" && (from === "completed" || from === "cancelled")
       ? { archivedFrom: from }
       : {}),
