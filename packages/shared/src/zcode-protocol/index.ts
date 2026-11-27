@@ -3439,16 +3439,44 @@ export const zcodeSavedWorkflowMetaSchema = z
   })
   .strict();
 export type ZCodeSavedWorkflowMeta = z.infer<typeof zcodeSavedWorkflowMetaSchema>;
-// 声明式工作流（`.workflow.yaml`）：顺序步骤列表，每步可选技能多选与模型，缺省继承主 agent。
+// 声明式工作流（`.workflow.yaml`）：支持并行分组，每步独立选择执行方式、ACP/模型与技能。
 // 规格见 docs/declarative-workflows.md。
+export const zcodeDeclarativeWorkflowAcpSchema = z
+  .object({
+    backendId: nonEmptyString,
+    modelId: nonEmptyString.optional(),
+    thoughtLevel: nonEmptyString.optional(),
+    reasoningEffort: nonEmptyString.optional(),
+  })
+  .strict()
+  .refine((acp) => acp.thoughtLevel === undefined || acp.reasoningEffort === undefined, {
+    message: "thoughtLevel and reasoningEffort are mutually exclusive",
+    path: [],
+  });
 export const zcodeDeclarativeWorkflowStepSchema = z
   .object({
     name: nonEmptyString.optional(),
+    execution: z.enum(["subagent", "session"]).optional(),
+    backend: z.enum(["inherit", "native", "acp"]).optional(),
+    parallelWithPrevious: z.boolean().optional(),
     prompt: nonEmptyString,
     skills: z.array(nonEmptyString).optional(),
     model: nonEmptyString.optional(),
+    acp: zcodeDeclarativeWorkflowAcpSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (step) => {
+      if (step.execution === "session" && (step.model !== undefined || step.acp !== undefined))
+        return false;
+      if (step.model !== undefined && step.acp !== undefined) return false;
+      const backend = step.backend ?? (step.acp === undefined ? "native" : "acp");
+      if (backend === "inherit") return step.model === undefined && step.acp === undefined;
+      if (backend === "acp") return step.acp !== undefined;
+      return step.acp === undefined;
+    },
+    { message: "invalid workflow step execution/model/acp combination", path: [] },
+  );
 export type ZCodeDeclarativeWorkflowStep = z.infer<typeof zcodeDeclarativeWorkflowStepSchema>;
 export const zcodeDeclarativeWorkflowSchema = z
   .object({
@@ -3456,7 +3484,11 @@ export const zcodeDeclarativeWorkflowSchema = z
     whenToUse: nonEmptyString.optional(),
     steps: z.array(zcodeDeclarativeWorkflowStepSchema).min(1),
   })
-  .strict();
+  .strict()
+  .refine((definition) => definition.steps[0]?.parallelWithPrevious !== true, {
+    message: "the first workflow step cannot run in parallel",
+    path: ["steps", 0, "parallelWithPrevious"],
+  });
 export type ZCodeDeclarativeWorkflow = z.infer<typeof zcodeDeclarativeWorkflowSchema>;
 // 保存定义的格式；缺省（旧数据）即脚本档。
 export const zcodeSavedWorkflowKindSchema = z.enum(["script", "declarative"]);
@@ -3464,6 +3496,22 @@ export type ZCodeSavedWorkflowKind = z.infer<typeof zcodeSavedWorkflowKindSchema
 // 作用域两档：项目档落 `<cwd>/.zcode/workflows/`、全局档落 agent 机器的 `~/.zcode/workflows/`。作用域由文件所在目录推得，frontmatter 不存 scope。
 export const zcodeSavedWorkflowScopeSchema = z.enum(["project", "global"]);
 export type ZCodeSavedWorkflowScope = z.infer<typeof zcodeSavedWorkflowScopeSchema>;
+/** 列表卡片缩略链的步骤摘要（docs/declarative-workflows.md「独立菜单」）：只带展示所需
+ * 字段，prompt / 技能 / 思考级别不进 list 响应。声明式档才填；老 CLI 不发，缺席即退化渲染。 */
+export const zcodeSavedWorkflowStepSummarySchema = z
+  .object({
+    name: z.string().optional(),
+    execution: z.enum(["subagent", "session"]).optional(),
+    backend: z.enum(["inherit", "native", "acp"]).optional(),
+    model: z.string().optional(),
+    acp: z
+      .object({ backendId: nonEmptyString, modelId: z.string().optional() })
+      .strict()
+      .optional(),
+    parallelWithPrevious: z.boolean().optional(),
+  })
+  .strict();
+export type ZCodeSavedWorkflowStepSummary = z.infer<typeof zcodeSavedWorkflowStepSummarySchema>;
 export const zcodeSavedWorkflowEntrySchema = z
   .object({
     name: nonEmptyString,
@@ -3473,6 +3521,7 @@ export const zcodeSavedWorkflowEntrySchema = z
     scope: zcodeSavedWorkflowScopeSchema,
     path: nonEmptyString,
     kind: zcodeSavedWorkflowKindSchema.optional(),
+    steps: z.array(zcodeSavedWorkflowStepSummarySchema).optional(),
   })
   .strict();
 export type ZCodeSavedWorkflowEntry = z.infer<typeof zcodeSavedWorkflowEntrySchema>;

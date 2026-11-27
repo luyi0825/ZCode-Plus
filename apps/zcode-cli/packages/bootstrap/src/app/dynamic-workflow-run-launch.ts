@@ -272,12 +272,9 @@ export function launchDynamicWorkflowRun(
     // 生产里同值（run start 传的就是 runtime 自己的 sessionId），但只有前者是必填的，而
     // 「字节写进哪个会话的目录」不该有一条 undefined 的分支。store 缺席时整对都不传，
     // driver 侧因此以 ArtifactStoreUnavailable 大声拒绝。
-    ...(deps.artifactStore === undefined
-      ? {}
-      : {
-          artifactStore: deps.artifactStore,
-          parentSessionId: deps.parentSessionId as SessionId,
-        }),
+    parentSessionId: deps.parentSessionId as SessionId,
+    ...(deps.parentRuntime === undefined ? {} : { parentRuntime: deps.parentRuntime }),
+    ...(deps.artifactStore === undefined ? {} : { artifactStore: deps.artifactStore }),
     // 每个 actor 站点拿哪一种 submit_result（typed / generic / 无），编译期已定。
     actorSubmitProfiles: compiled.actorSubmitProfiles,
     runId,
@@ -345,6 +342,8 @@ export function launchDynamicWorkflowRun(
         })(),
         ...(subagentPermissionMode === undefined ? {} : { subagentPermissionMode }),
       });
+      // ACP actor 由外部 agent 自管模型与会话持久化；不走原生 resolvedModel/task-link 账本。
+      if (persona.acp !== undefined) return runtime;
       // persona 的模型档位实际解析成了哪个模型，只有造好的 runtime 说得准（档位映射见
       // workflow-actor-model.ts）。先落库再接入会话：一次失败的会话持久化会让这次 ask 失败，
       // 但「当时选了哪个模型」这条审计事实照旧留在 journal 里。rehydrate 路径也要写——

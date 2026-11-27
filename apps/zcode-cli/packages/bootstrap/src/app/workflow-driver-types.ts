@@ -148,6 +148,8 @@ export interface AgentRuntimeWorkflowDriverDeps {
    */
   actorSubmitProfiles?: ReadonlyMap<string, ActorSubmitProfile>;
   runtimeFactory: ActorRuntimeFactory;
+  /** 默认会话 actor 借用父 runtime；不创建、不关闭子会话。 */
+  parentRuntime?: () => AgentRuntime;
   /**
    * 进程级并发治理器的窄端口。在场时
    * driver 给每个 actor runtime 一个 `ModelRequestAdmission`（经 runtimeFactory 入参下传到 runtime
@@ -214,6 +216,8 @@ export interface SessionState {
   /** 与 `ref.id` 同值，只是保留了品牌类型（转录存取面按 SessionId 取数）。 */
   readonly sessionId: SessionId;
   readonly runtime: AgentRuntime;
+  /** false 表示借用父 runtime，dispose 不得关闭它。 */
+  readonly ownsRuntime: boolean;
   /**
    * 该会话实际注册的 submit_result 形态。创建时取自静态 profile；**唯一**会变的路径是运行时守卫
    * （workflow-driver.ts 的 ensureSubmitProfileFits）：mono 声明与实际 ask 的 schema 不符时降级成

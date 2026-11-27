@@ -971,7 +971,7 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 - 共享 `AcpSubagentBackendSelection = { kind: "acp"; backendId; modelId? }`，加入 `SubAgentConfig`、`AgentSummary` 与 strict `agentProfileSchema`。
 - 自定义 Markdown 使用独立 frontmatter `acpAgentId` / `acpModelId`，与现有 `model` / `thoughtLevel` 并存；编辑其他字段不得丢失 ACP 配置。
 - `agents-state.json` additive 增加 `builtInAcpOverrides` / `pluginAgentAcpOverrides`，键沿用现有稳定 agent id；旧文件缺字段按空覆盖。
-- `subagents/readRuntimeConfig` 的 ready 快照增加 Host 已解析的 `acpBackends`（command/args/env/displayName/id），仅走可信 CLI stdio；Core profile 只持有 backendId/modelId，不接触启动命令。停用或无法解析的后端不进入快照，子会话启动时 fail closed。
+- `subagents/readRuntimeConfig` 的 ready 快照增加 Host 已解析的 `acpBackends`（command/args/env/displayName/id），仅走可信 CLI stdio；Core profile 只持有 backendId/modelId，不接触启动命令。快照覆盖全部已启用的内置/自定义 ACP，以及 profile/override 引用的后端，供工作流步骤临时选择；停用或无法解析的后端不进入快照，子会话启动时 fail closed。
 
 ### 22.3 运行时链路
 

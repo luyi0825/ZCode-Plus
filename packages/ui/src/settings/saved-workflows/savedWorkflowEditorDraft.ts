@@ -1,6 +1,7 @@
-// 声明式工作流编辑器的纯规则：草稿形状、步骤操作、校验与落盘定义。
+// 声明式工作流编辑器的纯规则：草稿形状、步骤操作、块聚合、校验、落盘定义与 YAML 预览。
 // 组件只管画与接线；这里不碰 store / 服务，逐条可穷举（docs/declarative-workflows.md「GUI」）。
 
+import { stringify as stringifyYaml } from "yaml";
 import type { ZCodeDeclarativeWorkflow } from "@zcode/shared";
 import {
   workflowRunSettingsModelCanonical,
@@ -8,14 +9,20 @@ import {
   type WorkflowRunSettingsModel,
 } from "@/components/workflow-timeline/workflowRunSettings.js";
 
-/** 一步的草稿：name / whenToUse 用空串表示「没填」，落盘时省略；model 的 session 即「默认」。 */
+/** 一步的草稿：执行方式、ACP/模型与并行关系都属于该步骤，不共享隐式覆盖。 */
 export interface SavedWorkflowEditorStep {
   /** 列表键：增删排序不随索引漂移，输入框焦点与错误定位都认它。 */
   key: string;
   name: string;
+  execution: "subagent" | "session";
+  backend: "inherit" | "native" | "acp";
+  parallelWithPrevious: boolean;
   prompt: string;
   skills: string[];
   model: WorkflowRunSettingsModel;
+  acp?:
+    | { backendId: string; modelId?: string; thoughtLevel?: string; reasoningEffort?: string }
+    | undefined;
 }
 
 export interface SavedWorkflowEditorDraft {
@@ -23,6 +30,52 @@ export interface SavedWorkflowEditorDraft {
   description: string;
   whenToUse: string;
   steps: SavedWorkflowEditorStep[];
+}
+
+/**
+ * 步骤序列 → 轨道块：连续 parallelWithPrevious 段聚合为一组，组内共享编号、上下并列，
+ * 组间先后（spec「GUI」）。首块不会以并行开头——validate/move 已兜住第一步的 parallel。
+ * 编辑器草稿与列表摘要的步骤形状共用这条聚合规则。
+ */
+export function editorStepBlocks<T extends { parallelWithPrevious?: boolean }>(
+  steps: readonly T[],
+): T[][] {
+  const blocks: T[][] = [];
+  let current: T[] = [];
+  for (const step of steps) {
+    if (step.parallelWithPrevious === true && current.length > 0) {
+      current.push(step);
+      continue;
+    }
+    if (current.length > 0) blocks.push(current);
+    current = [step];
+  }
+  if (current.length > 0) blocks.push(current);
+  return blocks;
+}
+
+/**
+ * 定义 → YAML 预览文本。键序与 CLI `serializeDeclarativeWorkflow`
+ * （core/src/tool/handlers/saved-workflows/declarative.ts）逐字段一致，同为 `yaml` 库
+ * stringify，同输入即同输出；键序若调整须两处同步（单点下沉 shared 的方向见 spec）。
+ */
+export function serializeDeclarativeYaml(definition: ZCodeDeclarativeWorkflow): string {
+  const body: Record<string, unknown> = { description: definition.description };
+  if (definition.whenToUse !== undefined) body.whenToUse = definition.whenToUse;
+  body.steps = definition.steps.map((step) => {
+    const row: Record<string, unknown> = {};
+    if (step.name !== undefined) row.name = step.name;
+    if (step.execution !== undefined) row.execution = step.execution;
+    if (step.backend !== undefined) row.backend = step.backend;
+    if (step.parallelWithPrevious !== undefined)
+      row.parallelWithPrevious = step.parallelWithPrevious;
+    row.prompt = step.prompt;
+    if (step.skills !== undefined) row.skills = step.skills;
+    if (step.model !== undefined) row.model = step.model;
+    if (step.acp !== undefined) row.acp = step.acp;
+    return row;
+  });
+  return stringifyYaml(body);
 }
 
 let stepKeySeq = 0;
@@ -33,7 +86,16 @@ function nextStepKey(): string {
 }
 
 export function createEditorStep(): SavedWorkflowEditorStep {
-  return { key: nextStepKey(), name: "", prompt: "", skills: [], model: { kind: "session" } };
+  return {
+    key: nextStepKey(),
+    name: "",
+    execution: "subagent",
+    backend: "inherit",
+    parallelWithPrevious: false,
+    prompt: "",
+    skills: [],
+    model: { kind: "session" },
+  };
 }
 
 export function createEditorDraft(): SavedWorkflowEditorDraft {
@@ -52,9 +114,13 @@ export function editorDraftFromDefinition(
     steps: definition.steps.map((step) => ({
       key: nextStepKey(),
       name: step.name ?? "",
+      execution: step.execution ?? "subagent",
+      backend: step.acp !== undefined ? "acp" : (step.backend ?? "native"),
+      parallelWithPrevious: step.parallelWithPrevious ?? false,
       prompt: step.prompt,
       skills: step.skills ?? [],
       model: workflowRunSettingsModelOf(step.model),
+      ...(step.acp === undefined ? {} : { acp: { ...step.acp } }),
     })),
   };
 }
@@ -62,6 +128,7 @@ export function editorDraftFromDefinition(
 export interface SavedWorkflowEditorStepErrors {
   prompt?: "required";
   name?: "duplicate";
+  parallel?: "first";
 }
 
 export interface SavedWorkflowEditorErrors {
@@ -92,6 +159,7 @@ export function validateEditorDraft(
   for (const step of draft.steps) {
     const stepErrors: SavedWorkflowEditorStepErrors = {};
     if (step.prompt.trim().length === 0) stepErrors.prompt = "required";
+    if (draft.steps[0] === step && step.parallelWithPrevious) stepErrors.parallel = "first";
     const name = step.name.trim();
     if (name.length > 0 && (nameCounts.get(name) ?? 0) > 1) stepErrors.name = "duplicate";
     if (Object.keys(stepErrors).length > 0) errors.stepErrors[step.key] = stepErrors;
@@ -105,9 +173,7 @@ export function validateEditorDraft(
 }
 
 /** 草稿 → 落盘定义：trim、技能去重、空的可选项一律省略（与 CLI 序列化同一条 strict schema）。 */
-export function editorDraftToDefinition(
-  draft: SavedWorkflowEditorDraft,
-): ZCodeDeclarativeWorkflow {
+export function editorDraftToDefinition(draft: SavedWorkflowEditorDraft): ZCodeDeclarativeWorkflow {
   const whenToUse = draft.whenToUse.trim();
   return {
     description: draft.description.trim(),
@@ -116,11 +182,18 @@ export function editorDraftToDefinition(
       const name = step.name.trim();
       const skills = [...new Set(step.skills)];
       const model = workflowRunSettingsModelCanonical(step.model);
+      const session = step.execution === "session";
       return {
         ...(name.length === 0 ? {} : { name }),
+        ...(session ? { execution: "session" as const } : {}),
+        ...(!session ? { backend: step.backend } : {}),
+        ...(step.parallelWithPrevious ? { parallelWithPrevious: true } : {}),
         prompt: step.prompt.trim(),
         ...(skills.length === 0 ? {} : { skills }),
-        ...(model === undefined ? {} : { model }),
+        ...(session || step.backend !== "native" || model === undefined ? {} : { model }),
+        ...(session || step.backend !== "acp" || step.acp === undefined
+          ? {}
+          : { acp: { ...step.acp } }),
       };
     }),
   };
@@ -141,5 +214,7 @@ export function moveEditorStep(
   if (moved === undefined || displaced === undefined) return [...steps];
   next[index] = displaced;
   next[target] = moved;
+  const first = next[0];
+  if (first?.parallelWithPrevious) next[0] = { ...first, parallelWithPrevious: false };
   return next;
 }

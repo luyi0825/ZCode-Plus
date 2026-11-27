@@ -81,6 +81,37 @@ describe("declarative codec", () => {
     expect(text.indexOf("description")).toBeLessThan(text.indexOf("steps"));
   });
 
+  it("rejects invalid execution, ACP/model and first-step parallel combinations", () => {
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    parallelWithPrevious: true\n",
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    execution: session\n    model: acme/gpt-5\n",
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    model: acme/gpt-5\n    acp:\n      backendId: codex\n",
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    backend: inherit\n    model: acme/gpt-5\n",
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseDeclarativeWorkflow("description: x\nsteps:\n  - prompt: p\n    backend: acp\n").ok,
+    ).toBe(false);
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    backend: acp\n    acp:\n      backendId: codex\n      thoughtLevel: high\n      reasoningEffort: high\n",
+      ).ok,
+    ).toBe(false);
+  });
+
   it("rejects bad yaml, unknown fields, empty steps and duplicate names", () => {
     expect(parseDeclarativeWorkflow("steps: [").ok).toBe(false);
     expect(
@@ -136,10 +167,52 @@ describe("declarative compiler", () => {
     expect(script).toContain("\\\\e");
   });
 
-  it("throws when a named skill body is missing", () => {
-    expect(() => compileDeclarativeWorkflow(DEFINITION, new Map())).toThrow(
-      /skill body missing/,
+  it("compiles parallel groups and passes the previous group as structured results", () => {
+    const definition: DeclarativeWorkflow = {
+      description: "d",
+      steps: [
+        { name: "collect-a", prompt: "a" },
+        { name: "collect-b", prompt: "b", parallelWithPrevious: true },
+        { name: "merge", prompt: "merge" },
+      ],
+    };
+    const script = compileDeclarativeWorkflow(definition, new Map());
+    expect(script).toContain("Promise.allSettled([lane1(), lane2()])");
+    expect(script).toContain('JSON.stringify({ \"collect-a\": result1, \"collect-b\": result2 })');
+    expect(script.trimEnd().endsWith("return result3;")).toBe(true);
+    const analysis = analyzeScript(script);
+    expect(analysis.diagnostics).toEqual([]);
+    expect(analysis.ok).toBe(true);
+  });
+
+  it("compiles default-session and ACP steps without native model bindings", () => {
+    const definition: DeclarativeWorkflow = {
+      description: "d",
+      steps: [
+        { name: "local", prompt: "local", execution: "session", skills: ["local-skill"] },
+        {
+          name: "external",
+          prompt: "external",
+          backend: "acp",
+          acp: { backendId: "codex", modelId: "gpt-5.2-codex", thoughtLevel: "high" },
+        },
+      ],
+    };
+    const script = compileDeclarativeWorkflow(definition, new Map([["local-skill", "local body"]]));
+    expect(script).toContain('agent(\"local\", { execution: \"session\" });');
+    expect(script).toContain('\"Complete this step by following these skills:');
+    expect(script).toContain('backend: \"acp\"');
+    expect(script).toContain(
+      'acp: {\"backendId\":\"codex\",\"modelId\":\"gpt-5.2-codex\",\"thoughtLevel\":\"high\"}',
     );
+    expect(script).not.toContain('model: \"gpt-5.2-codex\"');
+    const analysis = analyzeScript(script);
+    expect(analysis.diagnostics).toEqual([]);
+    expect(analysis.ok).toBe(true);
+  });
+
+  it("throws when a named skill body is missing", () => {
+    expect(() => compileDeclarativeWorkflow(DEFINITION, new Map())).toThrow(/skill body missing/);
   });
 });
 
@@ -187,7 +260,9 @@ describe("dual-format store", () => {
       scope: "global",
       homeDir,
     });
-    expect(findSavedWorkflowShadowing({ cwd, name: "glob", scope: "global", homeDir })).toBeUndefined();
+    expect(
+      findSavedWorkflowShadowing({ cwd, name: "glob", scope: "global", homeDir }),
+    ).toBeUndefined();
     const moved = moveSavedWorkflow({ cwd, name: "glob", homeDir });
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
@@ -231,10 +306,10 @@ describe("resolveSavedWorkflowScript", () => {
       cwd,
       name: "pipe",
       homeDir,
-      skillPort: skillPortOf(
-        { "review-skill": "review body", "style-skill": "style body" },
-        ["review-skill", "style-skill"],
-      ),
+      skillPort: skillPortOf({ "review-skill": "review body", "style-skill": "style body" }, [
+        "review-skill",
+        "style-skill",
+      ]),
     });
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;

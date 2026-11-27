@@ -30,10 +30,7 @@ import {
 import { createAcpRuntimeShim } from "./runtime-shim.js";
 import { AcpSessionRuntime } from "./session-runtime.js";
 import { createAcpParentSubagentPort } from "./subagent-parent-port.js";
-import {
-  createAcpSubagentMcpBroker,
-  type AcpSubagentMcpBroker,
-} from "./subagent-mcp-broker.js";
+import { createAcpSubagentMcpBroker, type AcpSubagentMcpBroker } from "./subagent-mcp-broker.js";
 
 function normalizePromptText(input: PromptInput): string {
   return typeof input === "string" ? input : input.text;
@@ -72,8 +69,9 @@ export function createAcpChildExecutor(options: {
       let resumeState: AcpPersistedSessionState | undefined;
       if (request.resumeFromStore && options.sessionStore?.sessionEntries) {
         const entries = await options.sessionStore.sessionEntries({ sessionID: request.sessionId });
-        resumeState = entries.find((entry) => entry.type === SESSION_ENTRY_ACP_SESSION)
-          ?.data as AcpPersistedSessionState | undefined;
+        resumeState = entries.find((entry) => entry.type === SESSION_ENTRY_ACP_SESSION)?.data as
+          | AcpPersistedSessionState
+          | undefined;
       }
       const logger = options.loggerFactory?.createLogger("zcode.acp.subagent");
       const runtime = new AcpSessionRuntime({
@@ -81,7 +79,12 @@ export function createAcpChildExecutor(options: {
         cwd: request.workingDirectory,
         workspacePath: request.workspaceRoot,
         ...(request.workspaceIdentity ? { workspaceIdentity: request.workspaceIdentity } : {}),
-        config: { ...resolved, ...(request.modelId ? { modelId: request.modelId } : {}) },
+        config: {
+          ...resolved,
+          ...(request.modelId ? { modelId: request.modelId } : {}),
+          ...(request.thoughtLevel ? { thoughtLevel: request.thoughtLevel } : {}),
+          ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}),
+        },
         traceContext: request.traceContext,
         version: options.version,
         parentSessionId: request.parentSessionId,
@@ -146,7 +149,9 @@ export function createAcpChildExecutor(options: {
           response: result.response,
           traceId: result.traceId,
           events,
-          ...(typeof completion.tokenCount === "number" ? { totalTokens: completion.tokenCount } : {}),
+          ...(typeof completion.tokenCount === "number"
+            ? { totalTokens: completion.tokenCount }
+            : {}),
         };
       } finally {
         request.signal?.removeEventListener("abort", cancel);

@@ -44,6 +44,45 @@ import {
 
 const RUN = "run";
 
+describe("workflow driver — default session actor", () => {
+  it("borrows the parent runtime and never creates or closes a child session", async () => {
+    const close = vi.fn(async () => undefined);
+    const executeTurn = vi.fn(async (input: string) => ({
+      response: `parent:${input}`,
+      turnId: "turn_parent",
+      traceId: "trace_parent",
+      events: [],
+      projection: {},
+    }));
+    const parentRuntime = {
+      executeTurn,
+      subscribeEvents: () => () => undefined,
+      beginShutdown: vi.fn(),
+      close,
+    } as unknown as AgentRuntime;
+    const runtimeFactory = vi.fn(async () => {
+      throw new Error("default-session actor must not create a child runtime");
+    });
+    const script = [
+      'const local = agent("local", { execution: "session" });',
+      'return await local.ask("hello");',
+    ].join("\n");
+
+    const { settlement } = await runDriverScript(script, {
+      parentRuntime,
+      runtimeFactory,
+    });
+
+    expect(settlement.status).toBe("completed");
+    if (settlement.status === "completed") {
+      expect(String(settlement.artifact)).toContain("parent:hello");
+    }
+    expect(executeTurn).toHaveBeenCalledTimes(1);
+    expect(runtimeFactory).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+});
+
 describe("workflow driver — accept path", () => {
   it("bridges a valid submit through the real runtime and returns the artifact", async () => {
     const script = [

@@ -5497,12 +5497,14 @@ nodes:
 
   - id: "capability.declarative-workflow-plus"
     kind: "capability"
-    label: "Declarative Workflow Plus: launch saved sequential workflows and show live task progress"
+    label: "Declarative Workflow Plus: edit, launch and observe workflows with per-step execution and parallel groups"
     aliases:
       - "工作流plus"
       - "声明式工作流"
       - "Workflow Plus"
       - "declarative workflow"
+      - "工作流并行"
+      - "默认会话步骤"
     docs:
       - "docs/declarative-workflows.md"
       - "apps/zcode-cli/docs/design/v2/workflow-declarative.md"
@@ -5513,10 +5515,47 @@ nodes:
         file: "apps/zcode-cli/packages/core/src/tool/handlers/saved-workflows/declarative.ts"
       - symbol: "startSavedWorkflowRun"
         file: "apps/zcode-cli/packages/core/src/runtime/methods/dynamic-workflow-run-start.ts"
+      - symbol: "SavedWorkflowEditor"
+        file: "packages/ui/src/settings/saved-workflows/SavedWorkflowEditor.tsx"
     invariants:
       - "Declarative workflows compile into the existing dynamic-workflow engine; Plus never owns a second execution loop."
+      - "Each step owns its execution choice; session steps borrow the parent runtime and never create or close a child session."
+      - "Parallel groups are bounded by the existing run cap; groups containing session steps degrade to serial execution."
+      - "The first backend choice follows the main agent; ZCode native is a separate choice with its own model picker."
+      - "ACP selection is a backend identity, not a native model alias; ACP models never enter native model bindings."
       - "Launch stays in Plus; global workflows select a run target, project workflows use their owning project."
       - "Live progress is a journal-derived summary; the UI cache is refreshed, never treated as execution truth."
+
+  - id: "surface.workflow-plus-editor"
+    kind: "ui-surface"
+    label: "Workflow Plus step editor with execution, ACP/model and parallel controls"
+    aliases:
+      - "工作流plus 编辑器"
+      - "步骤执行方式"
+    docs:
+      - "docs/declarative-workflows.md"
+    codeSeeds:
+      - symbol: "SavedWorkflowEditor"
+        file: "packages/ui/src/settings/saved-workflows/SavedWorkflowEditor.tsx"
+      - symbol: "SavedWorkflowEditorStepCard"
+        file: "packages/ui/src/settings/saved-workflows/SavedWorkflowEditorStepCard.tsx"
+      - symbol: "savedWorkflowEditorDraft"
+        file: "packages/ui/src/settings/saved-workflows/savedWorkflowEditorDraft.ts"
+      - symbol: "useWorkflowAcpChoices"
+        file: "packages/ui/src/settings/saved-workflows/useWorkflowAcpChoices.ts"
+
+  - id: "service.saved-workflow-step-execution"
+    kind: "service"
+    label: "Declarative step compiler and dynamic-workflow actor execution"
+    docs:
+      - "apps/zcode-cli/docs/design/v2/workflow-declarative.md"
+    codeSeeds:
+      - symbol: "compileDeclarativeWorkflow"
+        file: "apps/zcode-cli/packages/core/src/tool/handlers/saved-workflows/declarative.ts"
+      - symbol: "createAgentRuntimeWorkflowDriver"
+        file: "apps/zcode-cli/packages/bootstrap/src/app/workflow-driver.ts"
+      - symbol: "createAcpChildExecutor"
+        file: "apps/zcode-cli/packages/bootstrap/src/app/acp/app.ts"
 
   - id: "surface.workflow-plus-list"
     kind: "ui-surface"
@@ -5715,6 +5754,14 @@ nodes:
       - "An in-flight directory publication finishes or rolls back before releasing its lock; late results cannot restore capabilities."
 
 edges:
+  - from: "capability.declarative-workflow-plus"
+    to: "surface.workflow-plus-editor"
+    type: "implemented-in"
+    rank: "must-inspect"
+  - from: "surface.workflow-plus-editor"
+    to: "service.saved-workflow-step-execution"
+    type: "commits-definition-to"
+    rank: "must-inspect"
   - from: "capability.declarative-workflow-plus"
     to: "surface.workflow-plus-list"
     type: "implemented-in"

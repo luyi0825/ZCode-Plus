@@ -6,7 +6,7 @@
 ## 定位
 
 声明式工作流是 saved-workflows 的第二种存储格式（`.workflow.yaml`），启动时编译为
-线性 dwf 脚本，走既有 `startSavedWorkflowRun` 执行链。**不新增执行引擎、不新增
+支持并行分组的 dwf 脚本，走既有 `startSavedWorkflowRun` 执行链。**不新增执行引擎、不新增
 V4 run 投影、不改任何 tool schema**（CreateWorkflow/SaveWorkflow/Agent 与 tools 段
 字节不变），因此不走 00-tool-change-chain 的工具变更链路；本文件是该功能的唯一
 CLI spec。
@@ -28,17 +28,24 @@ ${result1}`);
 return result2;
 ```
 
-- 每步一个 `agent()` + 一次 `ask()`，严格顺序；`phase()` 用步骤显示名。
+- 每步一个 `agent()` + 一次 `ask()`；`phase()` 用步骤显示名。连续
+  `parallelWithPrevious: true` 的步骤组成并行组，使用 `Promise.allSettled` 同组派发，
+  全部收口后任一失败即抛错；含 `execution: session` 的组保持串行。
 - agent 名：`step.name`，缺省 `第N步`（N 从 1 起）。名字在定义内必须唯一
   （schema 校验），避免 dwf 重名失败。
 - persona.system：仅当该步有 skills 时生成。每个技能一段
   `<skill name="…">\n<SKILL.md 正文>\n</skill>`，按选择顺序拼接，前置一行
   固定指引（遵循这些技能完成本步工作）。技能正文**逐字节**注入，不改写。
-- persona.model：仅当该步有 model 时生成，写为字符串字面量（满足编译期 9010）。
-  无 system 无 model 时 persona 为 `{}`。
-- prompt 写为模板字面量：转义 `\`、`` ` ``、`${`。第 N>1 步在 prompt 后拼接
-  固定分隔文本与 `${resultN-1}` 插值。
-- 末尾 `return resultLast;`。
+- persona.model：仅当原生子 Agent 步骤有 model 时生成，写为字符串字面量（满足编译期 9010）。
+- persona.backend：`inherit` / `native` / `acp`；缺省按旧格式原生处理。
+- persona.acp：仅当子 Agent 步骤有 acp 时生成
+  `{ backendId, modelId?, thoughtLevel?, reasoningEffort? }`，不进入原生 modelBindings；
+  runtime 由 ACP child executor 执行。
+- persona.execution：`session` 时生成 `execution: "session"`，driver 借用父 runtime，
+  不创建子会话；该步技能注入 prompt 而非 system。无覆盖时 persona 为 `{}`。
+- prompt 写为模板字面量：转义 `\`、`` ` ``、`${`。后续组接收上一组全部结果，
+  单步组沿用"上一步结果"分隔文本；默认会话步骤的技能正文作为 prompt 前置块。
+- 末尾返回最后一组结果；多步并行组返回按步骤名索引的对象。
 - 编译是纯函数（定义 + 技能正文 → 脚本），确定性输出：同输入逐字节相同，
   保证 resume 的脚本哈希比对语义不变。技能正文变化会产生不同脚本，resume
   按既有"脚本已变"语义处理。
@@ -50,9 +57,13 @@ return result2;
 - `SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION = ".workflow.yaml"`。
 - `DeclarativeWorkflowSchema`（strict）：`description` min1、`whenToUse?`、
   `steps` min1；step（strict）：`name?` min1、`prompt` min1、
-  `skills?`（string min1 数组）、`model?` min1。导出类型。
+  `skills?`（string min1 数组）、`model?` min1、`execution?`（subagent/session）、
+  `backend?`（inherit/native/acp）、`acp?`（backendId min1、modelId?、thoughtLevel?、
+  reasoningEffort?）、
+  `parallelWithPrevious?` boolean。导出类型。
 - `SavedWorkflowEntrySchema` 增加 `kind: "script" | "declarative"`。
-- 步骤名唯一性在 schema refine 校验。
+- 步骤名唯一性在 schema refine 校验；第一步不得 parallelWithPrevious；session 步骤不得
+  带 model/acp；inherit 不得带 model/acp；acp 后端必须带 acp；model 与 acp 互斥。
 
 ### core 存储（`core/src/tool/handlers/saved-workflows/`）
 
@@ -61,7 +72,7 @@ return result2;
 - `store.ts`：
   - `listSavedWorkflows` 识别两种扩展名，entry 带 `kind`；同作用域同名按文件名
     排序 first-wins（既有逻辑自然覆盖）。
-  - `resolveSavedWorkflow` 返回联合：script  kind 带 `script`；declarative kind
+  - `resolveSavedWorkflow` 返回联合：script kind 带 `script`；declarative kind
     带 `definition`（`source`/`bodyLineOffset` 语义仅 script kind 保留）。
   - 新增 `saveDeclarativeWorkflow`（mkdir + 序列化写入，返回 path/scope/overwritten）。
   - `savedWorkflowExists` / `findSavedWorkflowShadowing` / `moveSavedWorkflow`
@@ -97,14 +108,14 @@ services `zcodeAgentWorkflowParams.ts` / `zcodeAgentService.ts` / `zcodeAgent.ts
 
 ## 错误形态
 
-| 场景 | 行为 |
-| --- | --- |
+| 场景                      | 行为                                               |
+| ------------------------- | -------------------------------------------------- |
 | YAML 语法错 / schema 不过 | list 进 invalid；resolve/put 返回结构化 parse 错误 |
-| 技能名不存在 | 启动拒绝，列出可用技能名 |
-| 技能文件读取失败 | 启动拒绝，带路径与原因 |
-| 模型名解析失败 | 既有 9011 诊断 |
-| 步骤重名 / steps 为空 | schema 校验错误（put 与启动同文案） |
-| put 同名未 overwrite | 拒绝，报告 overwritten=false 与遮蔽事实 |
+| 技能名不存在              | 启动拒绝，列出可用技能名                           |
+| 技能文件读取失败          | 启动拒绝，带路径与原因                             |
+| 模型名解析失败            | 既有 9011 诊断                                     |
+| 步骤重名 / steps 为空     | schema 校验错误（put 与启动同文案）                |
+| put 同名未 overwrite      | 拒绝，报告 overwritten=false 与遮蔽事实            |
 
 ## 测试
 
@@ -112,10 +123,12 @@ CLI 回归（`pnpm --dir apps/zcode-cli` 对应包入口）：
 
 - declarative parse/serialize 往返逐字节一致；坏 YAML / 未知字段 / 重名 / 空 steps 拒绝。
 - 编译快照：双步（技能+模型 / 全缺省）输出符合上文形态；prompt 含
-  `` ` ``、`${`、`\` 的转义；技能正文逐字节。
+  `` ` ``、`${`、`\` 的转义；技能正文逐字节；并行组、默认会话、ACP persona 与旧格式兼容。
 - store：双格式 list / 同名遮蔽 / exists / shadowing / move。
 - 启动：declarative 编译注入 skillPort 正文；未知技能拒绝且零 submit；
-  模型 9011 拒绝路径不变。
+  原生模型 9011 拒绝路径不变；ACP 模型不经原生模型目录。
+- driver：默认会话 actor 借用父 runtime 且 dispose 不关闭父 runtime；ACP actor 经
+  AcpChildExecutor 执行并复用持久化 ACP session；含 session 的并行组串行。
 - 进度：journal `getRunProgressSummary` 返回阶段总数、节点结算/运行/失败计数与当前阶段；
   `workflows/runs` 只为活动 run 附带摘要，终态与不支持该读面的 journal 不带字段。
 

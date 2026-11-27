@@ -1,17 +1,19 @@
 // 「工作流plus」的单个分组（全局或一个项目），只列声明式档
 // （docs/declarative-workflows.md「独立菜单」）。加载 / 目录监听 / 启动 / 删除沿用原中枢
 // 的既有 hook 与命令，但数据走 selectDeclarativeWorkflowState 投影，与原「工作流」中枢隔离。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, Play, Trash2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Pencil, Play, Trash2 } from "lucide-react";
 import {
   TID_WORKFLOW_PLUS_CARD,
   TID_WORKFLOW_PLUS_CARD_DELETE,
   TID_WORKFLOW_PLUS_CARD_EDIT,
   TID_WORKFLOW_PLUS_CARD_RUN,
+  TID_WORKFLOW_PLUS_CARD_STEPS,
   TID_WORKFLOW_PLUS_GROUP,
   resolveWorkspaceKey,
   type ZCodeSavedWorkflowEntry,
   type ZCodeSavedWorkflowRun,
+  type ZCodeSavedWorkflowStepSummary,
 } from "@zcode/shared";
 import { testId } from "@zcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
@@ -38,10 +40,117 @@ import { useSavedWorkflowLauncher } from "@/settings/saved-workflows/useSavedWor
 import { useSavedWorkflowProjectTargets } from "@/settings/saved-workflows/useSavedWorkflowProjectTargets.js";
 import type { SavedWorkflowEditTarget } from "@/settings/saved-workflows/workflowPlusContract.js";
 import { WorkflowPlusProgress } from "@/settings/saved-workflows/WorkflowPlusProgress.js";
+import { editorStepBlocks } from "@/settings/saved-workflows/savedWorkflowEditorDraft.js";
 import {
   selectDeclarativeWorkflowState,
   useSavedWorkflowStore,
 } from "@/store/savedWorkflowStore.js";
+
+/**
+ * 卡片的步骤缩略链：顺序步骤左右排列（箭头连接），并行组画虚线框、组内成员上下堆叠并
+ * 共享组号——只有组内是上下关系，其余均为左右（docs/declarative-workflows.md「独立菜单」）。
+ * 数据取自 workflows/list 的轻量步骤摘要；缺席（老 CLI）不渲染，卡片退化为名称 + 描述。
+ * 运行态点亮需要 progress 的逐步骤状态（journal 聚合扩展），尚未接入。
+ */
+function stepSummaryBadge(
+  step: ZCodeSavedWorkflowStepSummary,
+  intl: ReturnType<typeof useZCodeIntl>["intl"],
+): string {
+  if (step.execution === "session") {
+    return intl.formatMessage({ id: "workflows.plus.steps.follow" });
+  }
+  if (step.backend === "acp") {
+    const backendId = step.acp?.backendId ?? "";
+    return step.acp?.modelId === undefined ? backendId : `${backendId}/${step.acp.modelId}`;
+  }
+  if (step.backend === "native" && step.model !== undefined) return step.model;
+  return intl.formatMessage({ id: "workflows.plus.steps.inherit" });
+}
+
+function stepChainName(
+  step: ZCodeSavedWorkflowStepSummary,
+  inGroup: boolean,
+  intl: ReturnType<typeof useZCodeIntl>["intl"],
+): string {
+  if (step.name !== undefined && step.name.trim().length > 0) return step.name;
+  return intl.formatMessage({
+    id: inGroup
+      ? "workflows.editor.step.summary.parallelStep"
+      : "workflows.editor.step.summary.unnamed",
+  });
+}
+
+function StepChainRow({
+  step,
+  inGroup,
+}: {
+  step: ZCodeSavedWorkflowStepSummary;
+  inGroup: boolean;
+}) {
+  const { intl } = useZCodeIntl();
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">
+        {stepChainName(step, inGroup, intl)}
+      </span>
+      <span className="shrink-0 font-mono text-ui-sm text-foreground-subtlest">
+        {stepSummaryBadge(step, intl)}
+      </span>
+    </div>
+  );
+}
+
+function SavedWorkflowStepChain({
+  steps,
+}: {
+  steps: readonly ZCodeSavedWorkflowStepSummary[] | undefined;
+}) {
+  if (steps === undefined || steps.length === 0) return null;
+  const blocks = editorStepBlocks(steps);
+  return (
+    <div data-testid={TID_WORKFLOW_PLUS_CARD_STEPS} className="flex flex-wrap items-center gap-1.5">
+      {blocks.map((block, blockIndex) => (
+        <Fragment key={blockIndex}>
+          {blockIndex > 0 ? (
+            <ChevronRight
+              className="size-3.5 shrink-0 text-foreground-subtlest"
+              aria-hidden="true"
+            />
+          ) : null}
+          {block.length === 1 ? (
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-ui-sm tabular-nums text-foreground-subtle">
+                {blockIndex + 1}
+              </span>
+              <StepChainRow step={block[0]!} inGroup={false} />
+            </div>
+          ) : (
+            <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-2 py-1.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-primary/50 text-ui-sm tabular-nums text-primary">
+                {blockIndex + 1}
+              </span>
+              <div className="flex min-w-0 flex-col gap-1">
+                {block.map((step, stepIndex) => (
+                  <Fragment key={stepIndex}>
+                    {stepIndex > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="text-center text-ui-sm font-medium text-primary"
+                      >
+                        ∥
+                      </span>
+                    ) : null}
+                    <StepChainRow step={step} inGroup={true} />
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          )}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
 
 interface WorkflowPlusGroupProps {
   scope: "project" | "global";
@@ -327,13 +436,14 @@ export function WorkflowPlusGroup({
                 data-testid={testId(TID_WORKFLOW_PLUS_CARD, entry.name)}
                 className="flex flex-col items-stretch justify-between gap-3 rounded-xl border border-card-border bg-background px-4 py-3 sm:flex-row sm:items-center"
               >
-                <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <span className="truncate font-mono text-ui-base text-foreground">
                     {entry.name}
                   </span>
                   <span className="truncate text-ui-sm text-foreground-subtlest">
                     {entry.description}
                   </span>
+                  <SavedWorkflowStepChain steps={entry.steps} />
                   {run ? (
                     <WorkflowPlusProgress
                       entryName={entry.name}

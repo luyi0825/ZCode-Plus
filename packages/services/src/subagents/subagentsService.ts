@@ -2,6 +2,7 @@
 import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  ACP_AGENT_CATALOG,
   createAgentStateId,
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
@@ -56,6 +57,7 @@ import { createSubagentRuntimeConfigCache } from "./subagentRuntimeConfig.js";
 import {
   resolveAcpAgentBackend,
   listDisabledAcpAgentIds,
+  listCustomAcpAgents,
 } from "../zcode-agent/acpAgentRegistry.js";
 
 const subagentLogger = createServiceLogger("subagents");
@@ -587,7 +589,10 @@ async function withResolvedAcpBackends(
   snapshot: SubagentRuntimeConfig,
 ): Promise<SubagentRuntimeConfig> {
   if (snapshot.kind !== "ready") return snapshot;
-  const backendIds = new Set<string>();
+  // 工作流步骤可以临时选择任意 ACP，不要求它已被某个子智能体 profile 引用。
+  // Host 快照因此携带全部已启用的内置/自定义后端，CLI 才能为 workflow actor 解析启动配置。
+  const backendIds = new Set<string>(ACP_AGENT_CATALOG.map((agent) => agent.id));
+  for (const agent of await listCustomAcpAgents()) backendIds.add(agent.id);
   for (const profile of snapshot.profiles) {
     if (profile.agentBackend) backendIds.add(profile.agentBackend.backendId);
   }
@@ -597,7 +602,6 @@ async function withResolvedAcpBackends(
   for (const override of Object.values(snapshot.pluginAgentAcpOverrides ?? {})) {
     if (override) backendIds.add(override.backendId);
   }
-  if (backendIds.size === 0) return snapshot;
   const disabledIds = new Set(await listDisabledAcpAgentIds());
   const acpBackends: Record<string, AcpResolvedBackend> = {};
   for (const backendId of backendIds) {

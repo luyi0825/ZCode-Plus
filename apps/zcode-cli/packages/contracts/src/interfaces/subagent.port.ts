@@ -148,6 +148,8 @@ export interface AcpChildExecutionRequest {
   agentType: string;
   backendId: string;
   modelId?: string;
+  thoughtLevel?: string;
+  reasoningEffort?: string;
   sessionId: SessionId;
   parentSessionId: SessionId;
   systemPrompt?: string;

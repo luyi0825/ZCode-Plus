@@ -1,10 +1,12 @@
-// 声明式工作流编辑器（docs/declarative-workflows.md「GUI」）：页独占整页，与详情页同构。
+// 声明式工作流编辑器（docs/declarative-workflows.md「GUI」）：垂直流程编排。
+// 全步骤纵向一屏：轨道点按块编号（连续 parallelWithPrevious 段聚合并行组，组内共享编号、
+// 上下并列），每步默认折叠为单行摘要、点击展开编辑；右侧可开只读 YAML 预览（随表单同步）。
 // 新建时作用域 / 所属项目可切换；编辑已有档时两者固定（改名 / 搬档不是编辑，走既有动作）。
 // 保存 = workflows/put：先不带 overwrite，target_exists 时把冲突落点摆给用户——同名脚本档
 // 不可覆盖（跨格式遮蔽），同名声明式档经确认后才带 overwrite 重试。
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Braces, Plus } from "lucide-react";
 import {
   TID_WORKFLOW_EDITOR,
   TID_WORKFLOW_EDITOR_ADD_STEP,
@@ -14,6 +16,7 @@ import {
   TID_WORKFLOW_EDITOR_PROJECT,
   TID_WORKFLOW_EDITOR_SAVE,
   TID_WORKFLOW_EDITOR_SCOPE,
+  TID_WORKFLOW_EDITOR_YAML,
   resolveWorkspaceKey,
 } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -45,7 +48,9 @@ import {
   createEditorStep,
   editorDraftFromDefinition,
   editorDraftToDefinition,
+  editorStepBlocks,
   moveEditorStep,
+  serializeDeclarativeYaml,
   validateEditorDraft,
   type SavedWorkflowEditorDraft,
   type SavedWorkflowEditorErrors,
@@ -53,6 +58,7 @@ import {
 } from "@/settings/saved-workflows/savedWorkflowEditorDraft.js";
 import type { SavedWorkflowEditTarget } from "@/settings/saved-workflows/workflowPlusContract.js";
 import { useSavedWorkflowProjectTargets } from "@/settings/saved-workflows/useSavedWorkflowProjectTargets.js";
+import { useWorkflowAcpChoices } from "@/settings/saved-workflows/useWorkflowAcpChoices.js";
 
 interface SavedWorkflowEditorProps {
   projects: readonly AutomationWorkspaceOption[];
@@ -110,11 +116,21 @@ export function SavedWorkflowEditor({
   const [errors, setErrors] = useState<SavedWorkflowEditorErrors | undefined>(undefined);
   const [saveError, setSaveError] = useState<EditorSaveError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [yamlOpen, setYamlOpen] = useState(false);
+
+  // 新建档默认展开第一步，让首屏同时呈现「摘要 + 一张已展开的表单」；编辑已有档保持全折叠。
+  useEffect(() => {
+    if (editing || !draft || draft.steps.length === 0) return;
+    setExpandedSteps((current) => {
+      if (Object.keys(current).length > 0) return current;
+      const firstKey = draft.steps[0]?.key;
+      return firstKey === undefined ? current : { [firstKey]: true };
+    });
+  }, [draft, editing]);
 
   const selectedProject =
-    scope === "project"
-      ? projects.find((project) => optionKey(project) === projectKey)
-      : undefined;
+    scope === "project" ? projects.find((project) => optionKey(project) === projectKey) : undefined;
   // 全局档的清单取自「修订 / 创建」同一个落点规则：活动本地项目，否则第一个本地项目。
   const localProjects = useMemo(
     () => projects.filter((project) => !project.workspaceIdentity),
@@ -135,6 +151,7 @@ export function SavedWorkflowEditor({
   const baseServices = useServices();
   const saveService =
     scope === "project" ? resolution.services.zcodeAgentService : baseServices.zcodeAgentService;
+  const acpChoices = useWorkflowAcpChoices(saveService);
   const { target: projectRpcTarget } = useSavedWorkflowProjectTargets(
     selectedProject ?? NO_PROJECT,
     resolution.remoteSessionId,
@@ -160,9 +177,7 @@ export function SavedWorkflowEditor({
     ...(catalogProject?.workspaceIdentity
       ? { workspaceIdentity: catalogProject.workspaceIdentity }
       : {}),
-    ...(catalogProject?.remoteSessionId
-      ? { remoteSessionId: catalogProject.remoteSessionId }
-      : {}),
+    ...(catalogProject?.remoteSessionId ? { remoteSessionId: catalogProject.remoteSessionId } : {}),
   });
 
   const name = target.name;
@@ -213,9 +228,7 @@ export function SavedWorkflowEditor({
         current
           ? {
               ...current,
-              steps: current.steps.map((step) =>
-                step.key === key ? { ...step, ...patch } : step,
-              ),
+              steps: current.steps.map((step) => (step.key === key ? { ...step, ...patch } : step)),
             }
           : current,
       );
@@ -229,16 +242,29 @@ export function SavedWorkflowEditor({
     );
   }, []);
   const removeStep = useCallback((key: string) => {
-    setDraft((current) =>
-      current ? { ...current, steps: current.steps.filter((step) => step.key !== key) } : current,
-    );
+    setDraft((current) => {
+      if (!current) return current;
+      const steps = current.steps.filter((step) => step.key !== key);
+      const first = steps[0];
+      if (first?.parallelWithPrevious) steps[0] = { ...first, parallelWithPrevious: false };
+      return { ...current, steps };
+    });
+    setExpandedSteps((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
     setErrors(undefined);
   }, []);
   const addStep = useCallback(() => {
-    setDraft((current) =>
-      current ? { ...current, steps: [...current.steps, createEditorStep()] } : current,
-    );
+    const step = createEditorStep();
+    setDraft((current) => (current ? { ...current, steps: [...current.steps, step] } : current));
+    setExpandedSteps((current) => ({ ...current, [step.key]: true }));
     setErrors(undefined);
+  }, []);
+  const toggleStepExpanded = useCallback((key: string) => {
+    setExpandedSteps((current) => ({ ...current, [key]: !current[key] }));
   }, []);
 
   const handleScopeChange = useCallback(
@@ -321,20 +347,75 @@ export function SavedWorkflowEditor({
   const saveDisabled =
     saving || loadState.status !== "ready" || (scope === "project" && !resolution.rpcReady);
 
+  const blocks = useMemo(
+    () => (draft ? editorStepBlocks(draft.steps) : []),
+    [draft],
+  );
+  const yamlText = useMemo(
+    () => (draft ? serializeDeclarativeYaml(editorDraftToDefinition(draft)) : ""),
+    [draft],
+  );
+  const yamlFileName = `${draft?.name.trim() || "workflow"}.workflow.yaml`;
+
+  const renderStepCard = (step: SavedWorkflowEditorStep, inGroup: boolean) => {
+    if (!draft) return null;
+    const index = draft.steps.findIndex((candidate) => candidate.key === step.key);
+    return (
+      <SavedWorkflowEditorStepCard
+        key={step.key}
+        step={step}
+        index={index}
+        total={draft.steps.length}
+        errors={errors?.stepErrors[step.key]}
+        inGroup={inGroup}
+        expanded={expandedSteps[step.key] === true}
+        onToggle={() => toggleStepExpanded(step.key)}
+        choices={choices}
+        acpChoices={acpChoices}
+        acpService={saveService}
+        workspacePath={catalogProject?.workspacePath ?? ""}
+        {...(catalogProject?.workspaceIdentity
+          ? { workspaceIdentity: catalogProject.workspaceIdentity }
+          : {})}
+        skills={skills}
+        catalogAvailable={catalogProject !== undefined}
+        onChange={updateStep}
+        onMove={moveStep}
+        onRemove={removeStep}
+      />
+    );
+  };
+
   return (
     <div
       data-testid={TID_WORKFLOW_EDITOR}
-      className={cn(SETTINGS_FRAME_CONTENT_CLASSNAME, "flex flex-col gap-6")}
+      className={cn(SETTINGS_FRAME_CONTENT_CLASSNAME, "flex max-w-6xl flex-col gap-5")}
     >
       <SettingsBreadcrumbReporter items={[{ label: title }]} onSectionSelect={onBack} />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-ui-lg font-medium leading-6 text-foreground">{title}</h1>
-        {editing ? (
-          <span className="min-w-0 truncate font-mono text-ui-base text-foreground-subtle">
-            {target.name}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-ui-lg font-medium leading-6 text-foreground">{title}</h1>
+          {editing ? (
+            <span className="min-w-0 truncate font-mono text-ui-base text-foreground-subtle">
+              {target.name}
+            </span>
+          ) : null}
+          <span className="text-ui-sm text-foreground-subtlest">
+            {intl.formatMessage({ id: "workflows.editor.intro" })}
           </span>
-        ) : null}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-icon="inline-start"
+          aria-pressed={yamlOpen}
+          onClick={() => setYamlOpen((open) => !open)}
+        >
+          <Braces className="size-4" aria-hidden="true" />
+          {intl.formatMessage({ id: "workflows.editor.yaml.toggle" })}
+        </Button>
       </div>
 
       {loadState.status === "loading" ? (
@@ -354,79 +435,72 @@ export function SavedWorkflowEditor({
         </p>
       ) : draft ? (
         <>
-          <section className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="workflow-editor-name"
-                className="text-ui-base font-medium text-foreground"
-              >
-                {intl.formatMessage({ id: "workflows.editor.name" })}
-              </label>
-              <Input
-                id="workflow-editor-name"
-                data-testid={TID_WORKFLOW_EDITOR_NAME}
-                className="font-mono"
-                value={draft.name}
-                disabled={editing}
-                aria-invalid={errors?.name !== undefined}
-                onChange={(event) => updateMeta({ name: event.target.value })}
-              />
-              {errors?.name === "required" ? (
-                <p className="text-ui-sm text-destructive">
-                  {intl.formatMessage({ id: "workflows.editor.error.nameRequired" })}
-                </p>
-              ) : (
-                <p className="text-ui-sm text-foreground-subtlest">
-                  {intl.formatMessage({ id: "workflows.editor.name.help" })}
-                </p>
-              )}
-            </div>
+          <section className="rounded-xl border border-border bg-surface p-3 sm:p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex min-w-40 flex-1 flex-col gap-1.5">
+                <label
+                  htmlFor="workflow-editor-name"
+                  className="text-ui-sm font-medium text-foreground"
+                >
+                  {intl.formatMessage({ id: "workflows.editor.name" })}
+                </label>
+                <Input
+                  id="workflow-editor-name"
+                  data-testid={TID_WORKFLOW_EDITOR_NAME}
+                  className="font-mono"
+                  value={draft.name}
+                  disabled={editing}
+                  aria-invalid={errors?.name !== undefined}
+                  onChange={(event) => updateMeta({ name: event.target.value })}
+                />
+                {errors?.name === "required" ? (
+                  <p className="text-ui-sm text-destructive">
+                    {intl.formatMessage({ id: "workflows.editor.error.nameRequired" })}
+                  </p>
+                ) : null}
+              </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="workflow-editor-description"
-                className="text-ui-base font-medium text-foreground"
-              >
-                {intl.formatMessage({ id: "workflows.hub.detail.description" })}
-              </label>
-              <Input
-                id="workflow-editor-description"
-                data-testid={TID_WORKFLOW_EDITOR_DESCRIPTION}
-                value={draft.description}
-                aria-invalid={errors?.description !== undefined}
-                onChange={(event) => updateMeta({ description: event.target.value })}
-              />
-              {errors?.description === "required" ? (
-                <p className="text-ui-sm text-destructive">
-                  {intl.formatMessage({ id: "workflows.hub.detail.meta.descriptionRequired" })}
-                </p>
-              ) : null}
-            </div>
+              <div className="flex min-w-48 flex-[1.4] flex-col gap-1.5">
+                <label
+                  htmlFor="workflow-editor-description"
+                  className="text-ui-sm font-medium text-foreground"
+                >
+                  {intl.formatMessage({ id: "workflows.hub.detail.description" })}
+                </label>
+                <Input
+                  id="workflow-editor-description"
+                  data-testid={TID_WORKFLOW_EDITOR_DESCRIPTION}
+                  value={draft.description}
+                  aria-invalid={errors?.description !== undefined}
+                  onChange={(event) => updateMeta({ description: event.target.value })}
+                />
+                {errors?.description === "required" ? (
+                  <p className="text-ui-sm text-destructive">
+                    {intl.formatMessage({ id: "workflows.hub.detail.meta.descriptionRequired" })}
+                  </p>
+                ) : null}
+              </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="workflow-editor-when-to-use"
-                className="text-ui-base font-medium text-foreground"
-              >
-                {intl.formatMessage({ id: "workflows.hub.detail.whenToUse" })}
-              </label>
-              <Input
-                id="workflow-editor-when-to-use"
-                value={draft.whenToUse}
-                onChange={(event) => updateMeta({ whenToUse: event.target.value })}
-              />
-              <p className="text-ui-sm text-foreground-subtlest">
-                {intl.formatMessage({ id: "workflows.hub.detail.whenToUse.help" })}
-              </p>
-            </div>
+              <div className="flex min-w-48 flex-[1.4] flex-col gap-1.5">
+                <label
+                  htmlFor="workflow-editor-when-to-use"
+                  className="text-ui-sm font-medium text-foreground"
+                >
+                  {intl.formatMessage({ id: "workflows.hub.detail.whenToUse" })}
+                </label>
+                <Input
+                  id="workflow-editor-when-to-use"
+                  value={draft.whenToUse}
+                  onChange={(event) => updateMeta({ whenToUse: event.target.value })}
+                />
+              </div>
 
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="flex min-w-40 flex-col gap-1.5">
-                <span className="text-ui-base font-medium text-foreground">
+              <div className="flex min-w-36 flex-col gap-1.5">
+                <span className="text-ui-sm font-medium text-foreground">
                   {intl.formatMessage({ id: "workflows.editor.scope" })}
                 </span>
                 {editing ? (
-                  <span className="rounded-sm border border-border px-1.5 py-0.5 text-ui-sm leading-none text-foreground-subtlest">
+                  <span className="flex h-9 items-center rounded-md border border-border px-3 text-ui-sm text-foreground-subtlest">
                     {intl.formatMessage({
                       id:
                         scope === "global"
@@ -450,13 +524,14 @@ export function SavedWorkflowEditor({
                   </Select>
                 )}
               </div>
+
               {scope === "project" ? (
-                <div className="flex min-w-40 flex-1 flex-col gap-1.5">
-                  <span className="text-ui-base font-medium text-foreground">
+                <div className="flex min-w-36 flex-col gap-1.5">
+                  <span className="text-ui-sm font-medium text-foreground">
                     {intl.formatMessage({ id: "workflows.editor.project" })}
                   </span>
                   {editing || projects.length <= 1 ? (
-                    <span className="truncate rounded-sm border border-border px-1.5 py-0.5 text-ui-sm leading-none text-foreground-subtlest">
+                    <span className="flex h-9 items-center truncate rounded-md border border-border px-3 text-ui-sm text-foreground-subtlest">
                       {selectedProject?.label ?? projectKey ?? ""}
                     </span>
                   ) : (
@@ -484,50 +559,117 @@ export function SavedWorkflowEditor({
             </div>
           </section>
 
-          <section className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h2 className="text-ui-base font-medium leading-5 text-foreground-subtle">
-                {intl.formatMessage({ id: "workflows.hub.detail.steps" })}
-              </h2>
-              <p className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "workflows.hub.detail.steps.note" })}
-              </p>
-            </div>
-            <ol className="flex flex-col gap-3">
-              {draft.steps.map((step, index) => (
-                <SavedWorkflowEditorStepCard
-                  key={step.key}
-                  step={step}
-                  index={index}
-                  total={draft.steps.length}
-                  errors={errors?.stepErrors[step.key]}
-                  choices={choices}
-                  skills={skills}
-                  catalogAvailable={catalogProject !== undefined}
-                  onChange={updateStep}
-                  onMove={moveStep}
-                  onRemove={removeStep}
-                />
-              ))}
-            </ol>
-            {errors?.steps === "empty" ? (
-              <p className="text-ui-sm text-destructive">
-                {intl.formatMessage({ id: "workflows.editor.error.stepsEmpty" })}
-              </p>
+          <div
+            className={cn("grid items-start gap-4", yamlOpen && "xl:grid-cols-[minmax(0,1fr)_22rem]")}
+          >
+            <section className="flex min-w-0 flex-col gap-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <h2 className="text-ui-base font-medium text-foreground-subtle">
+                  {intl.formatMessage({ id: "workflows.editor.section.steps" })}
+                  <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-ui-sm text-foreground-subtlest">
+                    {draft.steps.length}
+                  </span>
+                </h2>
+                <p className="text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({ id: "workflows.hub.detail.steps.note" })}
+                </p>
+              </div>
+
+              <ol className="flex flex-col gap-2">
+                {blocks.map((block, blockIndex) => {
+                  const firstStep = block[0];
+                  const acpBlock = block.some(
+                    (step) => step.execution !== "session" && step.backend === "acp",
+                  );
+                  return (
+                    <li
+                      key={firstStep?.key ?? blockIndex}
+                      className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5"
+                    >
+                      <div className="flex flex-col items-center">
+                        <span
+                          className={cn(
+                            "w-px flex-1",
+                            blockIndex === 0 ? "bg-transparent" : "bg-border",
+                          )}
+                        />
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center rounded-full border bg-surface text-ui-sm tabular-nums",
+                            acpBlock
+                              ? "border-primary/50 text-primary"
+                              : "border-border text-foreground-subtle",
+                          )}
+                        >
+                          {blockIndex + 1}
+                        </span>
+                        <span
+                          className={cn(
+                            "w-px flex-1",
+                            blockIndex === blocks.length - 1 ? "bg-transparent" : "bg-border",
+                          )}
+                        />
+                      </div>
+                      <div className="min-w-0 py-1">
+                        {firstStep === undefined ? null : block.length === 1 ? (
+                          renderStepCard(firstStep, false)
+                        ) : (
+                          <div className="flex flex-col gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-2.5">
+                            <p className="px-1 text-ui-sm font-medium text-primary">
+                              {intl.formatMessage({ id: "workflows.editor.block.parallel.title" })}
+                            </p>
+                            {block.map((step, stepIndex) => (
+                              <Fragment key={step.key}>
+                                {stepIndex > 0 ? (
+                                  <span
+                                    aria-hidden="true"
+                                    className="text-center text-ui-sm font-medium text-primary"
+                                  >
+                                    ∥
+                                  </span>
+                                ) : null}
+                                {renderStepCard(step, true)}
+                              </Fragment>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-icon="inline-start"
+                data-testid={TID_WORKFLOW_EDITOR_ADD_STEP}
+                className="border-dashed"
+                onClick={addStep}
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                {intl.formatMessage({ id: "workflows.editor.step.add" })}
+              </Button>
+            </section>
+
+            {yamlOpen ? (
+              <aside
+                data-testid={TID_WORKFLOW_EDITOR_YAML}
+                className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface xl:sticky xl:top-4"
+              >
+                <div className="flex items-center gap-2 border-b border-border px-3 py-2 font-mono text-ui-sm text-foreground-subtle">
+                  <span className="min-w-0 truncate">{yamlFileName}</span>
+                  <span className="ml-auto shrink-0 text-foreground-subtlest">
+                    {intl.formatMessage({ id: "workflows.editor.yaml.readonly" })}
+                  </span>
+                </div>
+                <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-ui-sm leading-relaxed text-foreground-subtle">
+                  {yamlText}
+                </pre>
+              </aside>
             ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              data-icon="inline-start"
-              data-testid={TID_WORKFLOW_EDITOR_ADD_STEP}
-              className="w-fit"
-              onClick={addStep}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              {intl.formatMessage({ id: "workflows.editor.step.add" })}
-            </Button>
-          </section>
+          </div>
 
           {saveError ? (
             <div
@@ -554,7 +696,7 @@ export function SavedWorkflowEditor({
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3">
+          <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
             <Button type="button" variant="outline" size="lg" disabled={saving} onClick={onBack}>
               {intl.formatMessage({ id: "workflows.hub.launch.cancel" })}
             </Button>

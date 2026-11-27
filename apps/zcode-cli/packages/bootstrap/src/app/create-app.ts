@@ -52,10 +52,12 @@ import {
   SessionEventType,
   type ExecutionShellSelection,
   type MessageId,
+  type AcpChildExecutor,
 } from "@zcode/contracts";
 import { isRemoteWorkspaceIdentity, resolveZCodeRuntimeEnv } from "@zcode/shared";
 import type { SubagentRuntimeConfig } from "@zcode/shared";
 import type { AcpAgentBackendConfig } from "./acp/contract.js";
+import { createAcpWorkflowActorRuntime } from "./workflow-acp-actor-runtime.js";
 import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
@@ -109,7 +111,7 @@ import { getWorkflowConcurrencyGovernor } from "./workflow-concurrency-governor.
 import { createDynamicWorkflowSnippetService } from "./dynamic-workflow-snippet-service.js";
 import { createModelCatalogPort } from "./model-catalog-port.js";
 import { createDynamicWorkflowRunProgressSink } from "./dynamic-workflow-run-progress-sink.js";
-import { createScriptWorkflowAgentRuntime } from "./script-workflow-child-runtime.js";
+import { createScriptWorkflowAgentRuntime as createNativeWorkflowActorRuntime } from "./script-workflow-child-runtime.js";
 import { workflowActorModelPolicy } from "./workflow-actor-model.js";
 import {
   workflowActorInteractionDescription,
@@ -854,6 +856,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     // journal 窄化失败（store 不带 dwf_* 表）时**不构造**服务——端口保持 undefined，
     // CreateWorkflow 因此回到占位诊断路径。这是一个记了日志的可见降级，而不是一条
     // 会静默丢掉持久化的运行路径（详见 dynamic-workflow-run-service.ts 的文件头）。
+    let acpChildExecutor: AcpChildExecutor | undefined;
     const dynamicWorkflowJournal = resolveDynamicWorkflowJournalStore(sessionStore, logger);
     const dynamicWorkflowRunPort =
       dynamicWorkflowJournal === undefined
@@ -873,8 +876,28 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
               escalatePort,
               webSearchBudgetPort,
               modelRequestAdmission,
-            }) =>
-              createScriptWorkflowAgentRuntime({
+            }) => {
+              if (persona.acp !== undefined) {
+                if (acpChildExecutor === undefined) {
+                  throw new Error("ACP workflow actors require a Host ACP child executor.");
+                }
+                return createAcpWorkflowActorRuntime({
+                  executor: acpChildExecutor,
+                  sessionId: actorSessionId,
+                  parentSessionId: sessionId,
+                  persona,
+                  workingDirectory,
+                  workspaceRoot: runtimeConfig.workspacePath ?? workingDirectory,
+                  ...(runtimeConfig.memory?.workspaceIdentity
+                    ? { workspaceIdentity: runtimeConfig.memory.workspaceIdentity }
+                    : {}),
+                  traceContext,
+                  ...(options.permissionBroker
+                    ? { permissionBroker: options.permissionBroker }
+                    : {}),
+                });
+              }
+              return createNativeWorkflowActorRuntime({
                 childSessionId: actorSessionId,
                 configOverrides: {
                   // persona 的身份（有效名 + system）→ context builder 的工作流子代理路径。
@@ -955,7 +978,10 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                 webSearchBudget: webSearchBudgetPort,
                 // 请求级准入端口：driver 在治理器在场时给出，runner 每次尝试先过闸门。
                 ...(modelRequestAdmission === undefined ? {} : { modelRequestAdmission }),
-              }),
+              });
+            },
+            // 默认会话 actor 借用父 runtime；run service 仍持有唯一执行与恢复所有权。
+            parentRuntime: getRuntime,
             // 边界记账与转录截断都读写 actor 会话的消息，走的必须是同一个 store。
             actorTranscriptStore: sessionStore,
             // 用户面产物的字节落点：与主会话、workflow 子
@@ -1021,7 +1047,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     });
     const runtimeEventStore = options.eventStore ?? createInMemorySessionEventStore();
     const { createAcpChildExecutor } = await import("./acp/app.js");
-    const acpChildExecutor = options.readSubagentRuntimeConfig
+    acpChildExecutor = options.readSubagentRuntimeConfig
       ? createAcpChildExecutor({
           resolveBackend: (backendId) => acpBackends.get(backendId),
           version: options.version ?? "0.0.0",

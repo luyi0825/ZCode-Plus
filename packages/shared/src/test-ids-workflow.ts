@@ -68,7 +68,14 @@ export const TID_WORKFLOW_EDITOR_DESCRIPTION = "workflow-editor-description";
 export const TID_WORKFLOW_EDITOR_SCOPE = "workflow-editor-scope";
 export const TID_WORKFLOW_EDITOR_PROJECT = "workflow-editor-project";
 export const TID_WORKFLOW_EDITOR_STEP = "workflow-editor-step";
+/** 折叠态的步骤摘要行（点击展开/收起该步表单）。 */
+export const TID_WORKFLOW_EDITOR_STEP_SUMMARY = "workflow-editor-step-summary";
 export const TID_WORKFLOW_EDITOR_STEP_NAME = "workflow-editor-step-name";
+export const TID_WORKFLOW_EDITOR_STEP_THOUGHT = "workflow-editor-step-thought";
+export const TID_WORKFLOW_EDITOR_STEP_EXECUTION = "workflow-editor-step-execution";
+export const TID_WORKFLOW_EDITOR_STEP_ACP = "workflow-editor-step-acp";
+export const TID_WORKFLOW_EDITOR_STEP_ACP_MODEL = "workflow-editor-step-acp-model";
+export const TID_WORKFLOW_EDITOR_STEP_PARALLEL = "workflow-editor-step-parallel";
 export const TID_WORKFLOW_EDITOR_STEP_PROMPT = "workflow-editor-step-prompt";
 export const TID_WORKFLOW_EDITOR_STEP_SKILLS = "workflow-editor-step-skills";
 export const TID_WORKFLOW_EDITOR_STEP_MODEL = "workflow-editor-step-model";
@@ -78,6 +85,8 @@ export const TID_WORKFLOW_EDITOR_STEP_REMOVE = "workflow-editor-step-remove";
 export const TID_WORKFLOW_EDITOR_ADD_STEP = "workflow-editor-add-step";
 export const TID_WORKFLOW_EDITOR_SAVE = "workflow-editor-save";
 export const TID_WORKFLOW_EDITOR_ERROR = "workflow-editor-error";
+/** 右侧 YAML 实时预览面板（只读，随表单同步）。 */
+export const TID_WORKFLOW_EDITOR_YAML = "workflow-editor-yaml";
 
 // 「工作流plus」独立菜单（docs/declarative-workflows.md「独立菜单」）：只列声明式档，
 // 与原「工作流」中枢隔离。卡片级 id 的动态后缀 = 工作流名。
@@ -88,6 +97,8 @@ export const TID_WORKFLOW_PLUS_CARD_EDIT = "workflow-plus-card-edit";
 export const TID_WORKFLOW_PLUS_CARD_RUN = "workflow-plus-card-run";
 export const TID_WORKFLOW_PLUS_CARD_DELETE = "workflow-plus-card-delete";
 export const TID_WORKFLOW_PLUS_CARD_PROGRESS = "workflow-plus-card-progress";
+/** 卡片的步骤缩略链（横向流程，并行组内上下堆叠）；缺席（老 CLI）不渲染。 */
+export const TID_WORKFLOW_PLUS_CARD_STEPS = "workflow-plus-card-steps";
 export const TID_WORKFLOW_PLUS_EMPTY = "workflow-plus-empty";
 
 // 动态工作流模式设置行与中枢跳转（docs/dynamic-workflow/launch.md「The user's choice」）。

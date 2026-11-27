@@ -29,6 +29,7 @@ import {
   type DeclarativeWorkflow,
   type SavedWorkflowEntry,
   type SavedWorkflowInvalidEntry,
+  type SavedWorkflowStepSummary,
   type SavedWorkflowMeta,
   type SavedWorkflowScope,
   type SavedWorkflowShadowing,
@@ -320,6 +321,24 @@ export function listSavedWorkflows(options: {
           scope: root.scope,
           path,
           kind: "declarative",
+          // 卡片缩略链的步骤摘要：只取展示字段，prompt / 技能 / 思考级别不进 list 响应。
+          steps: parsed.definition.steps.map((step): SavedWorkflowStepSummary => ({
+            ...(step.name === undefined ? {} : { name: step.name }),
+            ...(step.execution === undefined ? {} : { execution: step.execution }),
+            ...(step.backend === undefined ? {} : { backend: step.backend }),
+            ...(step.model === undefined ? {} : { model: step.model }),
+            ...(step.acp === undefined
+              ? {}
+              : {
+                  acp: {
+                    backendId: step.acp.backendId,
+                    ...(step.acp.modelId === undefined ? {} : { modelId: step.acp.modelId }),
+                  },
+                }),
+            ...(step.parallelWithPrevious === undefined
+              ? {}
+              : { parallelWithPrevious: step.parallelWithPrevious }),
+          })),
         });
         continue;
       }
