@@ -98,6 +98,7 @@ import {
   supportsEventPages,
   supportsRunEnumeration,
   supportsRunIntrospection,
+  supportsRunProgress,
   type DynamicWorkflowTaskLinkStore,
 } from "./dynamic-workflow-run-journal.js";
 import { createRunIntrospectionMethods } from "./dynamic-workflow-run-introspection.js";
@@ -313,6 +314,7 @@ export {
   isDynamicWorkflowTaskLinkStore,
   resolveDynamicWorkflowJournalStore,
   supportsRunIntrospection,
+  supportsRunProgress,
   type DynamicWorkflowTaskLinkStore,
 } from "./dynamic-workflow-run-journal.js";
 

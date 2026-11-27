@@ -1,6 +1,5 @@
-// ACP 会话运行时：拥有外部 agent 连接、id 映射、turn 生命周期与持久化副作用
-// （docs/acp-agent-backend.md §12.4/§12.5）。事件经 subscribeEvents sink 发出后，
-// 由协议层既有 onSessionEvent → v4Gateway.ingest 单一路径投影/发布，这里不另建投影通道。
+// ACP runtime 拥有外部连接、turn 与持久化；事件统一经既有 sink/projection 链路（docs/acp-agent-backend.md §12.4/§12.5）。
+import type { McpServer } from "@agentclientprotocol/sdk";
 import {
   createAcpClient,
   createAcpSessionIdMap,
@@ -52,12 +51,19 @@ export interface AcpSessionRuntimeOptions {
   config: AcpAgentBackendConfig;
   traceContext: TraceContext;
   version: string;
+  parentSessionId?: SessionId;
   sessionStore?: SessionStorePort;
   /** 协议层 record 的内存事件账本；hydration 以它的 latest seq 为 raw 水位（§12.4 第 9 条）。 */
   eventStore?: SessionEventStorePort;
   permissionBroker?: PermissionBrokerPort;
   /** 冷恢复时读取的持久化映射；在场则尝试 loadSession 续接。 */
   resumeState?: AcpPersistedSessionState;
+  /** 仅顶层 ACP 父会话注入受控子智能体 MCP；ACP child 必须缺省。 */
+  mcpServers?: readonly McpServer[];
+  /** 父取消/关闭时取消当前 MCP 委派的 child。 */
+  cancelActiveSubagents?: () => void;
+  /** 当前父请求的取消信号；启动中的 ACP 连接也归其所有。 */
+  signal?: AbortSignal;
   logger?: {
     warn(message: string, context?: Record<string, unknown>): void;
     error(message: string, context?: Record<string, unknown>): void;
@@ -113,6 +119,7 @@ export class AcpSessionRuntime {
   // loadSession 历史回放期间丢弃全部事件：transcript 已由 ZCode 持久化，去重平凡成立（§12.5）。
   private replaying = false;
   private closing = false;
+  private startupError: Error | undefined;
   private started = false;
 
   constructor(options: AcpSessionRuntimeOptions) {
@@ -124,6 +131,7 @@ export class AcpSessionRuntime {
       traceId: options.traceContext.traceId,
       cwd: options.cwd,
       baseArgs: options.config.args,
+      mcpServers: options.mcpServers,
       isBusy: () => this.turn !== undefined,
       setReplaying: (value) => {
         this.replaying = value;
@@ -161,79 +169,109 @@ export class AcpSessionRuntime {
     if (this.started) return;
     this.started = true;
     const { cwd, sessionId } = this.options;
-    const resumeState = this.options.resumeState;
-    this.backendConfig.setInitialReasoningEffort(
-      this.options.config.reasoningEffort ?? resumeState?.reasoningEffort,
-    );
-    let connection = this.createConnection();
-    await connection.initialize();
-    // effort flag 依赖 initialize 后的 agentInfo.name 才能判定：需要时带 flag 重 spawn
-    // 一次（会话创建前，无 resume 成本）；未登记 agent 不加 flag（§19）。
-    const effortFlag = ACP_REASONING_EFFORT_FLAGS[connection.agentInfo?.name ?? ""];
-    const desiredEffort = this.backendConfig.effort;
-    if (
-      effortFlag &&
-      desiredEffort &&
-      !(this.options.config.args ?? []).includes(effortFlag.flag)
-    ) {
-      const flagged = this.createConnection([
-        ...(this.options.config.args ?? []),
-        effortFlag.flag,
-        desiredEffort,
-      ]);
-      await flagged.initialize();
-      await connection.close();
-      connection = flagged;
-    }
-    this.connection = connection;
-    if (resumeState && connection.agentCapabilities?.loadSession === true) {
-      this.replaying = true;
+    const signal = this.options.signal;
+    const connections = new Set<AcpConnection>();
+    try {
+      signal?.throwIfAborted();
+      const resumeState = this.options.resumeState;
+      this.backendConfig.setInitialReasoningEffort(
+        this.options.config.reasoningEffort ?? resumeState?.reasoningEffort,
+      );
+      let connection = this.createConnection();
+      connections.add(connection);
+      this.connection = connection;
       try {
-        const loaded = await connection.loadSession({
-          sessionId: resumeState.acpSessionId,
+        await connection.initialize();
+      } catch (error) {
+        throw this.startupError ?? (error instanceof Error ? error : new Error(String(error)));
+      }
+      signal?.throwIfAborted();
+      // effort flag 依赖 initialize 后的 agentInfo.name 才能判定：需要时带 flag 重 spawn
+      // 一次（会话创建前，无 resume 成本）；未登记 agent 不加 flag（§19）。
+      const effortFlag = ACP_REASONING_EFFORT_FLAGS[connection.agentInfo?.name ?? ""];
+      const desiredEffort = this.backendConfig.effort;
+      if (
+        effortFlag &&
+        desiredEffort &&
+        !(this.options.config.args ?? []).includes(effortFlag.flag)
+      ) {
+        const flagged = this.createConnection([
+          ...(this.options.config.args ?? []),
+          effortFlag.flag,
+          desiredEffort,
+        ]);
+        connections.add(flagged);
+        this.connection = flagged;
+        try {
+          await flagged.initialize();
+        } catch (error) {
+          throw this.startupError ?? (error instanceof Error ? error : new Error(String(error)));
+        }
+        signal?.throwIfAborted();
+        await connection.close();
+        connections.delete(connection);
+        connection = flagged;
+      }
+      if (resumeState && connection.agentCapabilities?.loadSession === true) {
+        this.replaying = true;
+        try {
+          const loaded = await connection.loadSession({
+            sessionId: resumeState.acpSessionId,
+            cwd,
+            mcpServers: [...(this.options.mcpServers ?? [])],
+          });
+          signal?.throwIfAborted();
+          this.acpSessionId = resumeState.acpSessionId;
+          this.backendConfig.capture(loaded.configOptions, loaded.modes, loaded.models);
+          this.effectiveModelId = await this.backendConfig.applySessionModel(
+            connection,
+            this.acpSessionId,
+            "resume",
+            this.options.config.modelId ?? resumeState.modelId,
+          );
+          await this.backendConfig.applyResumeThoughtLevel(resumeState.thoughtLevel);
+        } finally {
+          this.replaying = false;
+        }
+      } else {
+        // 不支持 loadSession（或全新会话）：newSession 重建外部会话；历史展示仍由 ZCode transcript 承担。
+        const session = await connection.newSession({
           cwd,
-          mcpServers: [],
+          mcpServers: [...(this.options.mcpServers ?? [])],
         });
-        this.acpSessionId = resumeState.acpSessionId;
-        this.backendConfig.capture(loaded.configOptions, loaded.modes, loaded.models);
+        signal?.throwIfAborted();
+        this.acpSessionId = session.sessionId;
+        this.backendConfig.capture(session.configOptions, session.modes, session.models);
         this.effectiveModelId = await this.backendConfig.applySessionModel(
           connection,
           this.acpSessionId,
-          "resume",
-          this.options.config.modelId ?? resumeState.modelId,
+          "create",
+          this.options.config.modelId,
         );
-        await this.backendConfig.applyResumeThoughtLevel(resumeState.thoughtLevel);
-      } finally {
-        this.replaying = false;
+        await this.backendConfig.applyCreateThoughtAndMode(
+          this.options.config.thoughtLevel,
+          this.options.config.mode,
+        );
       }
-    } else {
-      // 不支持 loadSession（或全新会话）：newSession 重建外部会话；历史展示仍由 ZCode transcript 承担。
-      const session = await connection.newSession({ cwd, mcpServers: [] });
-      this.acpSessionId = session.sessionId;
-      this.backendConfig.capture(session.configOptions, session.modes, session.models);
-      this.effectiveModelId = await this.backendConfig.applySessionModel(
-        connection,
-        this.acpSessionId,
-        "create",
-        this.options.config.modelId,
+      signal?.throwIfAborted();
+      this.idMap.set(sessionId, this.acpSessionId);
+      this.emit(
+        createSessionEvent(
+          SessionEventType.SessionCreated,
+          sessionId,
+          { mode: "build", contextWindow: 0 },
+          { traceId: this.options.traceContext.traceId, sequenceNumber: this.nextSequence() },
+        ),
       );
-      await this.backendConfig.applyCreateThoughtAndMode(
-        this.options.config.thoughtLevel,
-        this.options.config.mode,
-      );
+      // configOptions 事实必须在 SessionCreated 之后发射，保住 seq-1 订阅回放边界（§12.4 第 8 条）。
+      this.backendConfig.markReady();
+      if (this.sessionPersisted) await this.persistAcpEntry();
+    } catch (error) {
+      await Promise.allSettled([...connections].map((connection) => connection.close()));
+      this.connection = undefined;
+      this.startupError = error instanceof Error ? error : new Error(String(error));
+      throw this.startupError;
     }
-    this.idMap.set(sessionId, this.acpSessionId);
-    this.emit(
-      createSessionEvent(
-        SessionEventType.SessionCreated,
-        sessionId,
-        { mode: "build", contextWindow: 0 },
-        { traceId: this.options.traceContext.traceId, sequenceNumber: this.nextSequence() },
-      ),
-    );
-    // configOptions 事实必须在 SessionCreated 之后发射，保住 seq-1 订阅回放边界（§12.4 第 8 条）。
-    this.backendConfig.markReady();
-    if (this.sessionPersisted) await this.persistAcpEntry();
   }
 
   private createConnection(args?: string[]): AcpConnection {
@@ -354,6 +392,16 @@ export class AcpSessionRuntime {
     this.emit(event);
   }
 
+  /** 父会话 subagent 事件与 ACP turn 共用 eventStore 的连续序号。 */
+  async appendParentEvent(event: SessionEvent, _traceContext: TraceContext): Promise<void> {
+    const sequenced = { ...event, sequenceNumber: this.nextSequence() };
+    const stored = this.options.eventStore
+      ? await this.options.eventStore.append(sequenced)
+      : sequenced;
+    this.events.push(stored);
+    for (const sink of this.sinks) await sink.onSessionEvent(stored);
+  }
+
   async sendInput(
     text: string,
     options?: { inputId?: string; traceContext?: TraceContext },
@@ -402,7 +450,7 @@ export class AcpSessionRuntime {
       agent: "acp-agent",
       anchor: {
         turnId,
-        origin: "realUser",
+        origin: this.options.parentSessionId ? "synthetic" : "realUser",
         ...(options?.inputId ? { sourceCommandId: options.inputId } : {}),
       },
       metadata: { acpBackend: true },
@@ -466,7 +514,12 @@ export class AcpSessionRuntime {
   }
 
   cancel(): void {
-    if (!this.turn || !this.connection || !this.acpSessionId) return;
+    this.options.cancelActiveSubagents?.();
+    if (!this.connection) return;
+    if (!this.turn || !this.acpSessionId) {
+      void this.connection.close();
+      return;
+    }
     void this.connection.cancel({ sessionId: this.acpSessionId }).catch((error: unknown) => {
       this.options.logger?.warn("ACP cancel notification failed", {
         error: error instanceof Error ? error.message : String(error),
@@ -477,6 +530,7 @@ export class AcpSessionRuntime {
 
   async close(): Promise<void> {
     this.closing = true;
+    this.options.cancelActiveSubagents?.();
     this.failActiveTurn(new Error("ACP 会话已关闭"));
     await this.connection?.close();
   }
@@ -644,6 +698,11 @@ export class AcpSessionRuntime {
 
   private handleConnectionError(error: Error): void {
     if (this.closing) return;
+    if (!this.connection) {
+      this.startupError ??= error;
+      return;
+    }
+    this.options.cancelActiveSubagents?.();
     this.options.logger?.error("ACP agent connection failed", {
       error: error.message,
       sessionId: this.options.sessionId,
@@ -744,6 +803,8 @@ export class AcpSessionRuntime {
         ...(this.options.workspaceIdentity
           ? { workspaceID: this.options.workspaceIdentity as WorkspaceId }
           : {}),
+        ...(this.options.parentSessionId ? { parentID: this.options.parentSessionId } : {}),
+        ...(this.options.parentSessionId ? { taskType: "subagent_child" as const } : {}),
         traceID: this.options.traceContext.traceId,
         slug: slugify(this.options.sessionId),
         directory: this.options.workspacePath,

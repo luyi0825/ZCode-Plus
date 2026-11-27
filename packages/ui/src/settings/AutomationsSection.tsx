@@ -1509,7 +1509,7 @@ export function AutomationsSection({
         header={pageHeader}
         workspacePath={workspacePath}
         workspaceIdentity={workspaceIdentity}
-        onNavigateToLaunchedRun={onNavigateToLaunchedRun}
+        onOpenWorkflowRun={onOpenWorkflowRun}
       />
     );
   }

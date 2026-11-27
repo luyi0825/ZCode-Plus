@@ -3971,6 +3971,7 @@ const koKR: Record<string, string> = {
   "settings.acp.builtinGroup": "기본 제공",
   "settings.acp.customGroup": "사용자 지정",
   "settings.acp.builtinBadge": "기본 제공",
+  "settings.acp.available": "사용 가능",
   "settings.acp.add": "에이전트 등록",
   "settings.acp.edit": "편집",
   "settings.acp.delete": "삭제",

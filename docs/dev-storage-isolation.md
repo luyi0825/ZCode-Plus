@@ -46,13 +46,14 @@ Electron userData 无需额外隔离：未打包 dev 的 app name 为 `ZCode Dev
 
 隔离只针对 ZCode 自身存储。外部 ACP agent（qodercli 等）的凭据/配置在真实用户 home，
 故 `createAcpClient` spawn 时用 `ZCODE_REAL_HOME` 还原 HOME/USERPROFILE(win)，注册表
-`config.env` 仍最后覆盖。非隔离运行（无该键）保持继承 env 不变。
+`config.env` 仍最后覆盖。ACP 升级/安装命令同样使用该 home，避免外部 agent 把新版安装到
+devHome 而注册命令仍指向真实 home 的旧二进制。非隔离运行（无该键）保持继承 env 不变。
 
 ## 验收场景
 
 1. 隔离包装下启动运行时：`getDataBaseDir()`/`homedir()`/setting.json bootstrap 路径均等于 devHome；
    devHome/.zcode/v2 产生数据，真实 `~/.zcode` 与已安装数据根无新增写入。
 2. 嵌套包装（已 `ZCODE_DEV_ISOLATED_HOME=1`）不二次改写 home。
-3. ACP spawn：隔离环境下子进程 HOME/USERPROFILE=realHome；无 `ZCODE_REAL_HOME` 时继承当前 HOME
-   （adapters tests/acp/connection.test.ts）。
+3. ACP spawn/升级：隔离环境下子进程 HOME/USERPROFILE=realHome；无 `ZCODE_REAL_HOME` 时继承当前 HOME
+   （adapters tests/acp/connection.test.ts）；qodercli update 更新真实 home 安装，不在 devHome 生成新版。
 4. 门禁：`pnpm typecheck`、`pnpm lint`、CLI adapters 测试、`pnpm architecture:check --changed`。

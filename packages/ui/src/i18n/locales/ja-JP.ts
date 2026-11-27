@@ -4069,6 +4069,7 @@ const jaJP: Record<string, string> = {
   "settings.acp.builtinGroup": "組み込み",
   "settings.acp.customGroup": "カスタム",
   "settings.acp.builtinBadge": "組み込み",
+  "settings.acp.available": "利用可能",
   "settings.acp.add": "エージェントを登録",
   "settings.acp.edit": "編集",
   "settings.acp.delete": "削除",

@@ -1,3 +1,4 @@
+import { ACP_SUBAGENT_MCP_COMMAND } from "@zcode/contracts/acp-subagent-mcp";
 import { STORAGE_MIGRATION_COMMAND } from "@zcode/shared/sqlite-migrations";
 import { ZCODE_PLUGIN_ID_ENV_KEY } from "@zcode/shared/mcp";
 import { interceptTuiStderr, isTuiInvocation } from "./tui-stderr.js";
@@ -17,6 +18,16 @@ void main();
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  if (argv[0] === ACP_SUBAGENT_MCP_COMMAND) {
+    try {
+      const { runAcpSubagentMcpCommand } = await import("./acp-subagent-mcp.js");
+      process.exitCode = await runAcpSubagentMcpCommand();
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    }
+    return;
+  }
   // 存储模式也可运行在 Host Worker 中，不能修改整个 Host 的进程名称。
   if (argv[0] !== STORAGE_MIGRATION_COMMAND && !argv.includes("--prepare-storage")) {
     // 插件宿主复用 CLI 入口；统一改名会把 MCP 进程误标成 Agent，须在加载插件前按角色命名。

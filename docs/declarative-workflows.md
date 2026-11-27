@@ -1,6 +1,6 @@
 # 声明式工作流（Declarative Workflows）
 
-状态：draft（实现中）
+状态：实现中（GUI 运行与进行中进度收口）
 关联：[dynamic-workflow.md](dynamic-workflow.md)、[dynamic-workflow/authoring.md](dynamic-workflow/authoring.md)、CLI 侧 [workflow-declarative.md](../apps/zcode-cli/docs/design/v2/workflow-declarative.md)
 
 ## 产品规则
@@ -45,13 +45,13 @@ prompt，可选指定**多个技能**和**一个模型**。不指定的步骤继
 
 ```yaml
 description: 代码审查流水线
-whenToUse: 提交前的自动审查与修复   # 可选
+whenToUse: 提交前的自动审查与修复 # 可选
 steps:
-  - name: 审查                      # 可选；缺省显示为"第 N 步"
+  - name: 审查 # 可选；缺省显示为"第 N 步"
     prompt: |
       审查当前 git 改动，输出问题清单。
-    skills: [open-code-review, my-senior-engineering]   # 可选，多选
-    model: anthropic/claude-sonnet-4-5$high             # 可选
+    skills: [open-code-review, my-senior-engineering] # 可选，多选
+    model: anthropic/claude-sonnet-4-5$high # 可选
   - name: 修复
     prompt: 根据上一步的问题清单逐项修复。
 ```
@@ -92,7 +92,12 @@ steps:
   每步 prompt 多行输入、技能多选（来自技能目录）、模型选择（含"默认（跟随主
   agent）"项，来自模型选择器既有组件）。
 - 保存：新建或覆盖；覆盖前展示同名警告（含跨格式遮蔽事实）。
-- 运行：复用既有启动器 `useSavedWorkflowLauncher`；声明式无 args，跳过实参窗直接启动。
+- 运行：复用既有启动器 `useSavedWorkflowLauncher`；声明式无 args，项目档跳过实参窗直接启动，
+  全局档先通过既有启动窗选择「运行于」项目。启动成功后留在工作流 Plus，不自动跳转会话。
+- 进行中进度：卡片读取 `workflows/runs` 的可选 `progress` 摘要，显示当前阶段、
+  `settledSteps/totalSteps`、运行中与失败步数。摘要由 dwf journal 聚合，UI 不重建第二份执行事实。
+- 刷新：存在 pending/running run 时每秒刷新一次；全部终态或离开页面立即停止。点击进度区
+  在 `parentSessionId` 与 `toolCallId` 均在场时打开既有 run 详情，否则只展示摘要。
 - 删除：复用既有 `deleteSavedWorkflow` 命令与确认窗。
 
 遵守 DESIGN.md：深浅主题、国际化、桌面与手机 Web 布局。
@@ -112,4 +117,8 @@ steps:
 7. 原「工作流」中枢隔离：创建声明式工作流后，原中枢列表不出现该声明式档，
    新建入口仍是「通过对话创建」，脚本卡片仍走只读详情；「工作流plus」页签只列
    声明式档，两页签互不串数据。
-7. 手机 Web 上编辑器与启动可用（布局与交互降级符合 DESIGN.md）。
+8. 手机 Web 上编辑器与启动可用（布局与交互降级符合 DESIGN.md）。
+9. 全局声明式工作流运行时先选项目；项目档直接运行。两者启动后均留在 Plus，卡片出现实时进度。
+10. 两步顺序运行中，卡片显示 `1/2`、当前阶段与运行中步数；第二步完成后显示 `2/2`，
+    终态后停止刷新且不再显示活动进度。
+11. 某步失败时显示失败步数与终态；刷新失败不清空已有进度，下一轮继续重试，离开页面停止轮询。

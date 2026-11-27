@@ -3,7 +3,7 @@
 ## 1. 产品规则
 
 - 用户可在主聊天界面把某个会话的「agent 后端」切换为外部 ACP（Agent Client Protocol）agent，
-  例如 `claude-code-acp`、`gemini --experimental-acp`、`opencode acp`。切换粒度为**每会话**：
+  例如 `claude-code-acp`、`gemini --experimental-acp`、`opencode acp`、`codex-acp`、`pi-acp`。切换粒度为**每会话**：
   同一 workspace 内 ZCode 原生会话与 ACP 会话共存，互不影响。
 - ACP 会话是**完整会话后端**，不是「模型供应商」：外部 agent 自带 history、tools、permissions、
   session。ZCode 负责把它的流式输出、工具调用、权限请求、turn 结束翻译进现有会话视图，
@@ -258,6 +258,7 @@ v4 session-mgmt handler ──host.createSessionRecord({agentBackend})──> v4
 admission 同缝（input-admission.ts `resolveSubmittedExecutionState`）：ACP 会话无 ZCode 模型身份
 （`getModel() → ""`），**原生 Selection 在 admission 边界按 `ZCodeApp.agentBackendKind === "acp"`
 统一丢弃，与发送端是否携带无关**：
+
 - 旧发送端不携带 modelSelection：跳过「会话当前模型固定进 canonical intent」路径，
   不要求 provider-qualified。Bug 背景：Qoder ACP 首发在 session 行落盘后曾报
   `Session model must be provider-qualified: `。
@@ -265,9 +266,9 @@ admission 同缝（input-admission.ts `resolveSubmittedExecutionState`）：ACP 
   同样不得进入 preflight——ACP `listModels() → []`，任何显式原生 Selection 都会被
   `resolveModelUnavailableMessage` 判为 modelUnavailable。Bug 背景：UI 首发携带草稿原生选择
   被拒 `modelUnavailable`（「发送失败，请稍后重试」），旧旁路只覆盖 selection 缺席分支。
-intent 不携带 modelSelection（schema optional），prompt-turn admission 按 undefined 放行。
-非 ACP 会话的空模型仍 fail-closed 拒绝（不放宽原生边界）；queue/goal/compact 等依赖
-确定 Selection 的路径对 ACP 保持可读拒绝。回归：`tests/acp/input-admission.test.ts`。
+  intent 不携带 modelSelection（schema optional），prompt-turn admission 按 undefined 放行。
+  非 ACP 会话的空模型仍 fail-closed 拒绝（不放宽原生边界）；queue/goal/compact 等依赖
+  确定 Selection 的路径对 ACP 保持可读拒绝。回归：`tests/acp/input-admission.test.ts`。
 
 ### 12.3 ZCodeApp 方法矩阵
 
@@ -359,7 +360,7 @@ turn 状态、messageId 锚点与持久化副作用。每个 turn：
    resume 重订阅不会重复投影。Bug 背景：Windows 独立 Server Qoder ACP 首发 ack accepted
    且 assistant 文本已落库，但 rowsRange 恒为 2 行（turnHeader completedInterrupted + userInput）。
    回归：tests/acp/facade.test.ts「订阅回放」用例。
-9. **事件账本边界（关键约束）**：facade 发出的每条 SessionEvent 除 sink  fan-out 外，
+9. **事件账本边界（关键约束）**：facade 发出的每条 SessionEvent 除 sink fan-out 外，
    必须同步 `append` 到协议层注入的 `options.eventStore`（`ZCodeAppOptions.eventStore`，
    即 record 的内存事件账本，与 core runtime 同一架构）。原因：gateway 首次订阅触发
    `performHydration` → `loadPersistedEvents` 以 `eventStore.getLatestSequenceNumber()`
@@ -390,13 +391,19 @@ turn 状态、messageId 锚点与持久化副作用。每个 turn：
 ### 13.1 注册表与 command 受控（单一 id 词表）
 
 - shared 目录 `packages/shared/src/acp-agent-catalog.ts`：`ACP_AGENT_CATALOG` =
-  `[{id:"claude-code",displayName:"Claude Code"},{id:"gemini",displayName:"Gemini CLI"},{id:"opencode",displayName:"OpenCode"}]`。
+  `[{id:"claude-code",displayName:"Claude Code"},{id:"gemini",displayName:"Gemini CLI"},{id:"opencode",displayName:"OpenCode"},{id:"kimi",displayName:"Kimi CLI"},{id:"codex",displayName:"Codex CLI"},{id:"pi",displayName:"Pi"}]`。
   displayName 为产品专名不翻译；这是 renderer 与 Host 共享的**唯一 id 词表**。
 - Host 注册表 `packages/services/src/zcode-agent/acpAgentRegistry.ts`：id → `{command,args?}`
-  受控映射（`claude-code-acp` / `gemini --experimental-acp` / `opencode acp`，与 §1 示例一致；opencode 的 ACP 服务是 `acp` 子命令，实测 `opencode --help` 确认）；
+  受控映射（`claude-code-acp` / `gemini --experimental-acp` / `opencode acp` / `kimi acp` /
+  `codex-acp` / `pi-acp`，与 §1 示例一致；opencode 的 ACP 服务是 `acp` 子命令，实测 `opencode --help` 确认）；
   `resolveAcpAgentBackend(id)` → `{kind:"acp",command,args?,displayName}` | undefined。
   **command 只存在于 Host 侧**，renderer 永不接触可执行路径（§4.1 防注入）。
   #6 起注册表 = 内置目录 + 用户注册条目（§14），resolve 变为 async（先查内置表，再读注册文件）。
+- `codex` 对应官方 registry id `codex-acp`，本地命令为 `codex-acp`；`pi` 对应官方
+  registry id `pi-acp`，本地命令为 `pi-acp`。Windows npm 全局 shim 使用 `.cmd`。
+- `pi-acp` 只是适配器，运行时还要求 `@earendil-works/pi-coding-agent` 提供的 `pi`
+  可执行文件；本地适配器或本体任一缺失时，Pi 的 registry npx 启动必须同时提供这两个包，
+  安装/升级也必须同时安装适配器与 Pi 本体，不能只装 `pi-acp` 后把缺失本体错误留给用户。
 - v1 不探测 PATH 可用性：未安装 agent 的 spawn 失败由 facade 以可读连接错误呈现；
   可用性探测为后续增强，不在本阶段引入。#6 的模型探测（§15）顺带验证了连通性，但不改变本条。
 
@@ -472,7 +479,7 @@ desktop dev 环境验收，未在本轮执行。
 - 持久化文件 `~/.zcode/v2/acp-agents.json`（`getAppConfigDir()`），读写归
   `acpAgentRegistry.ts`（Host/services），`atomicWritePrivateTextFile` + `withFileLock`
   （BotsRepo 同模式）。CLI 与 renderer 不直接读写该文件。
-- id 约定：内置 id（claude-code/gemini/opencode）保留，用户条目不得占用；
+- id 约定：内置 id（claude-code/gemini/opencode/kimi/codex/pi）保留，用户条目不得占用；
   用户条目 id = `custom:` + randomUUID，由 Host 生成；保存时重复 id（非自身更新）拒绝。
 - `resolveAcpAgentBackend(id)` 变为 **async**：先查内置表，未命中再读注册文件；
   文件缺失/损坏按空列表处理（损坏 warn，不阻断内置项）。调用点（createSession 信封准备）同步改 await。
@@ -622,11 +629,15 @@ Bug 背景：#6b 的后端选择器与 ACP 模型选择器都只在草稿态渲�
   （与原生 switchModelConfig 语义一致）。会话态不提供「Agent 默认模型」回退项
   （ACP 无 unset 语义；当前为 agent 默认时触发器显示默认文案，选定具体模型后生效）。
 - ACP 会话（草稿态与会话态）都不渲染原生模型控制簇。
+- ACP **已有会话**的后续提交不要求原生 `modelSelection`：composer 只冻结本次 mode，
+  `sendText` 省略原生 Selection，并跳过原生 Start 推荐与 Highspeed 执行材料注入。
+  原生模型目录缺失或 `selectionIssue=selection-missing` 不得禁用发送；ACP 模型仍只由
+  `config.agentBackend.modelId` 与 §16.3 专用切换链路管理。
 
 ### 16.2 协议与 schema（全部 additive）
 
 - `sessionConfigStateSchema` 增 `agentBackend?: {id: string(≤64), name?: string(≤120),
-  modelId?: string(≤256)}`——仅 ACP 会话投影携带；id = Host 注册表 id，
+modelId?: string(≤256)}`——仅 ACP 会话投影携带；id = Host 注册表 id，
   name = displayName，modelId = 生效模型（runtime 真值）。
 - `createSessionRequestedConfigSchema.agentBackend` 与 legacy
   `zcodeSessionCreateParamsSchema.agentBackend` 增 `id?: string(≤64)`：
@@ -675,6 +686,9 @@ Bug 背景：#6b 的后端选择器与 ACP 模型选择器都只在草稿态渲�
 15. **会话态切模型**：会话内打开 ACP 模型选择器 → 列出该后端模型 → 选定 →
     ACK accepted、触发器更新为新模型、entry 持久化 modelId；同值再选 → noop；
     下一轮发送使用新模型；resume 后仍生效。
+16. **会话态后续发送**：ACP 首条成功后继续输入正文 → 发送按钮可用 → ACK accepted 并返回回复；
+    原生 Registry 无有效 Selection 时不得禁用，payload 不携带原生 modelSelection，
+    不触发 Start/Highspeed 原生模型注入。
 
 ## 17. 文件变更摘要投影（AcpFileChanges，ACP 会话可见改了什么）
 
@@ -777,14 +791,14 @@ mode/model，无 thought_level（实测 `set_config_option thinking` 被拒）�
 ### 18.2 协议与 schema（additive）
 
 - adapters：`AcpBridgeEvent` 增 `{kind:"config_options", options: AcpConfigOption[]}`
-  （translator 译 `config_option_update`；剥 _meta、select 组摊平）；`AcpConnection` 增
+  （translator 译 `config_option_update`；剥 \_meta、select 组摊平）；`AcpConnection` 增
   `setSessionConfigOption`。newSession/loadSession 响应的 configOptions 由 runtime 直接
   捕获（回放守卫期间 bridge 事件会被丢弃，响应捕获不受影响）。
 - contracts 增 `SessionEventType.AcpBackendConfigChanged`（`acp_backend_config_changed`），
   payload `{configOptions?: AcpBackendConfigOption[], availableModes?: {id,name}[],
-  modeId?: string, reasoningEffort?: string, thoughtLevel?: string}`——日志自足，冷恢复重放复原。
+modeId?: string, reasoningEffort?: string, thoughtLevel?: string}`——日志自足，冷恢复重放复原。
 - shared `sessionConfigStateSchema.agentBackend` 增可选 `configOptions/availableModes/
-  modeId/reasoningEffort/thoughtLevel`；`switchModelConfig` payload 增可选
+modeId/reasoningEffort/thoughtLevel`；`switchModelConfig` payload 增可选
   `agentBackendThoughtLevel`、`agentBackendMode`（ZCode 词表 id）；
   `createSessionRequestedConfigSchema.agentBackend` 增可选 `reasoningEffort/thoughtLevel/mode`
   （草稿创建期事实）。
@@ -860,21 +874,34 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 
 ### 20.1 产品规则
 
-- 预置启动命令本地缺失时，按 registry 的 npx 分发启动（`npx -y <package>@<registryVer>
-  [args]`；win 用 npx.cmd，adapter 对 .cmd 经 shell 启动）。本地存在则优先本地（不强制下载）。
-- 设置页「ACP 智能体」每行显示：本地版本（agentInfo.version，轻量 initialize 探针，
-  不建会话）或未安装；registry 最新版本徽章；两者不一致或未安装且有升级通道时显示
-  「升级/安装」按钮，经确认对话框展示将执行的命令后由 Host spawn 执行，输出回传 toast。
-- 升级通道：qoder/opencode/kimi 用本地命令的 update/upgrade 子命令；claude-code/gemini
-  用 npm install -g <registry 包>@<registryVer>；自定义条目无升级通道（不显示按钮）。
+- 预置启动命令本地缺失时，按 registry 的 npx 分发启动（`npx -y <package> [args]`，
+  其中 `<package>` 原样使用 registry 值；当前 registry 的分发包已自带 `@版本`，不再重复拼接；
+  win 用 npx.cmd，adapter 对 .cmd 经 shell 启动）。本地存在则优先本地（不强制下载）。
+- 设置页「ACP 智能体」每行的主版本徽章统一显示版本：本地已安装且探测到
+  `localVersion` 时优先显示本地版本；否则显示 `registryVersion`；两者都无时，已安装
+  显示「版本未知」，未安装显示「未安装」。registry 回退不再用「可用」替代版本号。
+- 「最新」徽章仅在本地已安装、探测到 `localVersion`，且 `localVersion` 与
+  `registryVersion` 不一致时显示；同版本只保留主版本徽章，不显示「最新」或「升级」。
+  registry 回退时主徽章已显示 registry 版本，也不重复显示「最新」。
+- 本地已安装且版本不一致，或启动配置缺失但有升级通道时显示「升级/安装」按钮，
+  经确认对话框展示将执行的命令后由 Host spawn 执行，输出回传 toast。
+- 升级通道：qoder/opencode 用本地命令的 update/upgrade 子命令；claude-code/gemini/codex/kimi
+  用 npm install -g <registry 包>@<registryVer>，其中 Kimi 包为 `@moonshot-ai/kimi-code`；
+  pi 用 npm install -g 同时安装 `pi-acp@<registryVer>` 与 `@earendil-works/pi-coding-agent@latest`。
+  Kimi 本地 `kimi upgrade` 是交互式命令，且部分安装布局会拒绝自升级并退出非零，Host 的
+  非交互 spawn 不调用该命令；自定义条目按命令 basename 匹配 registry，命中 qodercli 等
+  已知通道时同样可升级。
+- 升级/安装子进程与 ACP 启动子进程使用同一真实 home 解析；dev 隔离下不得把 qodercli
+  等外部 agent 更新到 devHome，避免注册命令仍指向真实 home 的旧版本。
 - registry 拉取失败回退磁盘缓存（TTL 1h），绝不阻断启动/选择/注册列表；版本徽章缺席不报错。
 - npx 首启需下载包：CLI 探针超时放宽到 90s，Host RPC 120s。
 
 ### 20.2 链路
 
 - services `acpRegistry.ts`：registry 拉取/缓存/解析、PRESET_REGISTRY_ID 映射
-  （claude-code→claude-acp、kimi→kimi-code）、registryNpxLaunch、localCommandExists、
-  compareVersions、upgradeCommandFor。
+  （claude-code→claude-acp、kimi→kimi-code、codex→codex-acp、pi→pi-acp）、
+  registryNpxLaunch（支持 Pi 适配器与本体同时分发）、localCommandExists、compareVersions、
+  upgradeCommandFor。
 - `resolveAcpAgentBackend`：本地缺失 → registry npx 回退；两者皆无 → undefined（上游可读拒绝）。
 - CLI `acp/probeAgentInfo`（initialize only）+ `acp/probeModels` 增 agentName/agentVersion。
 - Host `listAcpAgentVersions` / `upgradeAcpAgent`（IZCodeAgentService 可选方法，generic RPC 自动暴露）。
@@ -883,8 +910,16 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 ### 20.3 验收（续 §18.5）
 
 24. 设置页 ACP 行显示本地版本与 registry 最新版本；Qoder 1.1.87 vs 1.1.92 显示升级按钮。
-25. Claude 预置在本机无适配器时经 registry npx 启动，测试连接/发送链路通（首启含下载）。
+25. Claude 预置在本机无适配器时经 registry npx 启动，版本行显示「可用」和 registry
+    版本，不显示安装按钮；测试连接/发送链路通（首启含下载）。
 26. 升级按钮经确认后执行命令并刷新版本；registry 离线时页面仍可用（仅缺版本徽章）。
+27. 设置页内置列表包含 Codex CLI 与 Pi；Host 分别解析到 `codex-acp` / `pi-acp`，
+    registry id 为 `codex-acp` / `pi-acp`。Pi 的 registry 启动参数同时提供适配器与 Pi 本体，
+    安装/升级命令也覆盖两者；已配置凭据时测试连接与发送链路可用。
+28. OpenCode 本地版本与 registry 版本相同时，只显示主版本，不显示「最新」或「升级」；
+    Codex/Pi 行使用真实 Host registry 解析结果验证，不只依赖 UI fixture。
+29. Kimi 升级使用 `npm install -g @moonshot-ai/kimi-code@<registryVer>`，不再调用会因
+    安装布局不支持而失败的 `kimi upgrade`；在隔离 npm prefix 中验证安装命令与升级后版本。
 
 ## 21. 智能体菜单改名与启停开关
 
@@ -919,3 +954,79 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 27. 设置导航与分区标题为「智能体」；每行 Switch 可切换且持久化（刷新后保持）。
 28. 停用 Kimi 后新建会话后端菜单无 Kimi；已创建 Kimi 会话仍回显后端标识且可继续发送。
 29. 草稿选中停用智能体发送 → 可读拒绝提示启用路径；重新启用后恢复可选。
+
+## 22. ACP 子智能体（所有来源）
+
+### 22.1 产品规则
+
+- 自定义用户/项目、内置和插件子智能体都可选择「原生」或已注册的 ACP 后端；选中 ACP 后继续选择该 agent 的模型。
+- ACP 子智能体真正启动独立 ACP 子会话，ACP 模型完全替代原生 provider/model/reasoning；不再创建原生 `AgentRuntime`。
+- ACP 与原生配置可以并存保存，ACP 在场时执行优先；清除 ACP 后恢复原生配置，避免切换后端丢失原模型选择。
+- ACP 父会话不提供原生 `Agent` 工具；一期仅通过专用 MCP server `zcode_subagents` 开放 `list_subagents` 与同步 `run_subagent`，且只接受 Host 当前快照中已配置 ACP 后端的子智能体。MCP 是受控委派入口，不是绕过：backend、cwd、session、workspace 与 trace 全部由 Host 绑定，客户端不能指定启动命令或原生 child。
+- ACP 父会话的 MCP 委派仅支持同步一次性执行；不开放后台、SendMessage、原生子智能体或递归。ACP child 的 `newSession/loadSession` 始终不注入该 MCP server。child 自身 ACP 权限继续经父会话 broker 返回，委派动作不额外增加父级审批。原生 tools/skills/MCP/maxTurns 不作为 ACP 子会话的安全边界。
+- 远端项目使用目标 Host 的 ACP 注册表；远端「用户」在当前 source-settings 边界不提供 ACP 目录时显示不可用，不回退本机 Host。
+
+### 22.2 配置与持久化
+
+- 共享 `AcpSubagentBackendSelection = { kind: "acp"; backendId; modelId? }`，加入 `SubAgentConfig`、`AgentSummary` 与 strict `agentProfileSchema`。
+- 自定义 Markdown 使用独立 frontmatter `acpAgentId` / `acpModelId`，与现有 `model` / `thoughtLevel` 并存；编辑其他字段不得丢失 ACP 配置。
+- `agents-state.json` additive 增加 `builtInAcpOverrides` / `pluginAgentAcpOverrides`，键沿用现有稳定 agent id；旧文件缺字段按空覆盖。
+- `subagents/readRuntimeConfig` 的 ready 快照增加 Host 已解析的 `acpBackends`（command/args/env/displayName/id），仅走可信 CLI stdio；Core profile 只持有 backendId/modelId，不接触启动命令。停用或无法解析的后端不进入快照，子会话启动时 fail closed。
+
+### 22.3 运行时链路
+
+```text
+父轮固定 AgentProfile(backendId/modelId)
+  -> Core 在原生 off-peak/model/MCP 装配前分支
+  -> neutral AcpChildExecutor（bootstrap 注入）
+  -> Host 快照中的受控 ACP launch config
+  -> AcpSessionRuntime.start
+  -> 持久化 child session / ACP entry
+  -> onSessionReady -> SubagentSpawned
+  -> ACP prompt -> child transcript + parent tool mirror
+  -> TurnComplete/TurnError -> runner 收口与后台通知
+```
+
+- `AcpSessionRuntime` 仍是每个 ACP child 的唯一 owner；runner 继续负责任务 registry、metadata、前后台、停止、SendMessage 与输出文件。
+- ACP 协议没有独立 system prompt 字段，executor 首轮把 `AgentProfile.systemPrompt` 与任务正文组合后发送；runner metadata 与父侧报告仍保留原始任务正文。
+- 权限与 provider headers 经 `deriveChildClientPorts` 路由回父会话，保留 subagent origin；外部 ACP 权限不足时 fail closed，不伪造原生 Explore allowlist。
+- 取消顺序为 `AbortSignal -> ACP cancel -> 等待终态 -> close 兜底`；迟到事件不得进入新执行。
+- active turn 的 SendMessage 明确拒绝；terminal 后按同一 childSessionId 恢复，agent 支持时 `loadSession`，否则复用 ZCode transcript 并新建外部 session。
+- ACP 原文进入 child transcript；父会话只接收既有 subagent 摘要/工具镜像，不复制第二份队列或状态。
+- ACP 父会话新增窄委派链：`createAcpApp` 仅为顶层父会话创建私有 pipe/token broker 与 stdio MCP server → 外部 ACP agent 调用 `list_subagents/run_subagent` → broker 校验 token/session/current turn → `AcpParentSubagentPort` 复用 `createExploreSubagentPort` 与 `AcpChildExecutor` → 同步返回最终报告。每个父 turn 首次调用时固定 Host snapshot；父取消/关闭先取消 active child 并等待 runner 收口，再关闭 broker/runtime。冷恢复不恢复 running child，也不把 MCP server 注入 ACP child。一期不开放 child 侧栏观察、后台任务或 SendMessage。
+- broker 的请求读取与空闲连接等待保持 30 秒；`run_subagent` 的同步 child 执行上限为 30 分钟，避免把首次安装、模型启动或多轮工具 CR 误判为取消。父取消、关闭和 child 自身终态仍优先于该上限。
+- ACP child 的 spawn/initialize/运行错误保留最内层原始 message 并通过 MCP 返回父模型；不得用 `ACP connection closed` 或 `Explore subagent failed` wrapper 覆盖可诊断原因。
+- `createZCodeApp` 是 ACP 会话的统一创建入口；ACP 分支必须在 Provider Registry 门禁之前解析与原生分支相同的默认 `loggerFactory`，并显式传给 `createAcpApp`。Protocol/Desktop/Web 未显式注入时不得因缺 logger 静默跳过 `zcode_subagents` broker；只有 Host 未提供子智能体快照时才不注入，logger 初始化失败必须终止创建并向上冒泡，不得静默降级。
+
+### 22.4 UI
+
+- 所有子智能体行与自定义表单复用 ACP 后端/模型选择器；ACP 模式隐藏原生模型与 reasoning 控件，但保留其草稿值。
+- 内置/插件行即时保存 ACP override；自定义表单随 Markdown 保存。候选、模型探测、启停状态与保存服务必须来自同一 target scope。
+- 后端与模型菜单共用互斥 picker；Radix 的 `(picker, open)` 必须显式映射为 `open ? picker : null`，选中或关闭后不得残留遮罩。
+- 模型探测复用 `useAcpAgentModels`，按 workspace identity + backend id 去重；失败可重试，不把 ACP modelId 编码成原生 ModelSelection。
+
+### 22.5 验收（续 §21.3）
+
+30. 自定义、内置、插件子智能体均能选择 ACP 后端和模型；刷新/冷启动后回显一致。
+31. ACP 子智能体由父 Agent 真实启动，外部 agent 收到 prompt，最终报告/usage/工具镜像回到父会话；无原生 model request。
+32. ACP 与原生配置并存保存；清除 ACP 后恢复原生模型，旧配置与旧 state 文件保持兼容。
+33. 停止、失败、后台完成与 terminal SendMessage 恢复均只产生一个终态；active SendMessage 明确拒绝。
+34. ACP 父会话无原生 Agent 工具；专用 MCP 仅列出/运行 ACP-backed 子智能体，拒绝原生 child、后台、递归与客户端指定 backend/cwd/session；ACP child 不注入 MCP，远端 scope 不回退本机候选。
+35. Qoder ACP 父会话通过 `zcode_subagents` 同步调用 Claude ACP 子智能体完成 CR：真实创建 child、使用所选模型、报告返回父会话；父取消/关闭只产生一个 child 终态，冷恢复不重复启动，权限 origin 保持子智能体。
+36. Protocol 调用方未显式传 `loggerFactory` 时，`createZCodeApp` 创建的 ACP 父会话仍在 `newSession/loadSession` 中注入 `zcode_subagents`；ACP child 继续不注入。
+37. `run_subagent` 超过 30 秒但仍在正常执行时不被 broker 取消；父取消/关闭仍立即取消 child，30 分钟上限到时返回可读超时。
+
+## 23. 后端选择态可辨识（紧凑工具栏悬停）
+
+### 23.1 产品规则
+
+- `V4ComposerBackendSwitch` 的悬停提示直接显示当前后端名称；原生选择显示「ZCode 原生」，ACP 选择显示注册表 `displayName`，目录尚未返回或条目已删除时回退当前 id。
+- 触发器的无障碍名称同时包含操作说明与当前后端名称，不能只暴露通用的「选择会话后端」。
+- 工具栏紧凑态可以隐藏可见文字与下箭头，但不能丢失当前身份；菜单打开时继续抑制悬停提示，避免与下拉内容重叠。
+- 仅改变展示投影：候选过滤、启停门禁、草稿/子智能体配置写入、createSession 提交与既有会话只读标识均不变。
+
+### 23.2 验收（续 §22.5）
+
+36. 新建任务选择内置或自定义 ACP 智能体后，将工具栏收窄到图标态，悬停触发器显示所选智能体名称；切回原生后显示原生名称。
+37. 自定义条目尚未加载或已删除时，悬停提示回退当前 id；停用但已选中的条目仍显示原名称，不因候选过滤退化成空白。
+38. 键盘聚焦触发器时无障碍名称包含当前选择；菜单打开时不显示悬停提示，关闭后恢复，且不改变草稿或子智能体配置。

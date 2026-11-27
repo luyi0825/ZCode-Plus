@@ -2,6 +2,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import {
   createAgentStateId,
   parseSubagentMarkdownSelection,
+  parseSubagentMarkdownAcpSelection,
   formatSubagentMarkdownModel,
   type AgentColor,
   type AgentDiagnostic,
@@ -71,6 +72,7 @@ export function parseSubagentMarkdown(
 
   const source = input.scope === "built-in" ? "built-in" : "user";
   const modelSelection = parseSubagentMarkdownSelection(frontmatter);
+  const agentBackend = parseSubagentMarkdownAcpSelection(frontmatter);
   const color = normalizeEnum(frontmatter.color, VALID_COLORS);
   const permissionMode = normalizeEnum(frontmatter.permissionMode, VALID_PERMISSION_MODES);
   const maxTurns = normalizePositiveInteger(frontmatter.maxTurns);
@@ -89,6 +91,7 @@ export function parseSubagentMarkdown(
       systemPrompt: parsed.body.trim(),
       ...(color ? { color } : {}),
       ...(modelSelection ? { modelSelection } : {}),
+      ...(agentBackend ? { agentBackend } : {}),
       ...(tools ? { tools } : {}),
       ...(disallowedTools ? { disallowedTools } : {}),
       ...(skills ? { skills } : {}),
@@ -118,6 +121,10 @@ export function serializeSubagentMarkdown(config: SubAgentConfig): string {
   if (config.modelSelection) {
     appendScalar(frontmatterLines, "model", formatSubagentMarkdownModel(config.modelSelection));
     appendScalar(frontmatterLines, "thoughtLevel", config.modelSelection.options?.reasoningLevel);
+  }
+  if (config.agentBackend) {
+    appendScalar(frontmatterLines, "acpAgentId", config.agentBackend.backendId);
+    appendScalar(frontmatterLines, "acpModelId", config.agentBackend.modelId);
   }
   appendList(frontmatterLines, "tools", config.tools);
   appendList(frontmatterLines, "disallowedTools", config.disallowedTools);

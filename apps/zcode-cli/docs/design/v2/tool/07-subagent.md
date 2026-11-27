@@ -419,6 +419,16 @@ sync 转 background：
 - ZCode 的触发入口：`subagents.autoBackgroundMs` 定时器，以及立即发送抢占（2026-10-29）。抢占时父 Agent 的 abort 原因是 `InputPreemptionAbortReason`；runner 经调用方传入的 `SubagentRunOptions.inputPreemption` 注册判断函数，executor 与 runner 按同一个结果处理。只有前台等待中（runner 在等 child 完成或转后台请求）才认领：调用 `registry.requestBackground`，成功就不取消 child，runner 立即返回 `async_launched`；启动阶段、收尾阶段（child 已完成、失败或闲置超时，runner 在写结果文件和完成事件）、`modelOverride.background: "deny"`、没有传入接管点的调用方、任务已结束和其他原因的父 abort 照旧取消。
 - 前台等待不论从哪个出口结束（含 child 失败、闲置超时），都先关闭认领、再读 registry、再选分支。前台等待中转后台与 child 完成或失败几乎同时发生时，以 registry 为准：registry 已标为后台就走后台分支，结果经 task-notification 送回（completed 或 failed）。规则见 [turn-steering 前台子代理转后台](../loop/turn-steering.md#前台子代理转后台2026-10-29)。
 
+## ACP 子智能体执行分支
+
+`AgentProfile.agentBackend = { kind: "acp", backendId, modelId? }` 时，runner 继续负责任务生命周期，但 `runExploreAgent` 在原生模型、off-peak、MCP、skills 与工具池装配之前分支到 bootstrap 注入的 `AcpChildExecutor`：
+
+- Core 只传 backendId/modelId、child session/workspace、trace、事件回调、权限 broker 与 AbortSignal；command/args/env 由 Host 的 `subagents/readRuntimeConfig.acpBackends` 解析，Core 不读取注册表。
+- executor 复用 `AcpSessionRuntime`：`start -> 持久化 child/ACP entry -> onSessionReady -> prompt -> TurnComplete/TurnError`。先落盘再发 `SubagentSpawned`，迟到事件按 executionId 丢弃。ACP 无独立 system prompt 字段，首轮发送 `profile.systemPrompt + 任务正文`，runner metadata 保留原始任务正文。
+- 权限和 provider headers 经 `deriveChildClientPorts` 回到父会话；原生 tools/skills/MCP/maxTurns 不构成 ACP child 的工具面或安全边界。
+- 取消必须串联 `AbortSignal -> ACP cancel -> 终态 -> close`；active turn 的 SendMessage 返回明确失败，terminal 后按 childSessionId 恢复，支持时 `loadSession`，否则保留 ZCode transcript 并新建外部 session。
+- ACP 子会话不创建原生 `AgentRuntime`，不注册 `Agent`/`Task`，也不注入父会话的 `zcode_subagents` MCP server。ACP 父会话不提供原生 Agent 工具，但可通过该专用 MCP 的 `list_subagents/run_subagent` 同步委派 ACP-backed 子智能体；一期拒绝原生 child、后台、SendMessage 与递归，backend/cwd/session/workspace/trace 由 Host 绑定。
+
 ## 子上下文隔离
 
 子执行上下文默认隔离所有可变状态：

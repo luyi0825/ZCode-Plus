@@ -3641,6 +3641,16 @@ export const zcodeSavedWorkflowRunStopReasonSchema = z.enum([
   "interrupted",
   "superseded",
 ]);
+export const zcodeSavedWorkflowRunProgressSchema = z
+  .object({
+    totalSteps: z.number().int().nonnegative(),
+    settledSteps: z.number().int().nonnegative(),
+    runningSteps: z.number().int().nonnegative(),
+    failedSteps: z.number().int().nonnegative(),
+    currentPhase: z.string().min(1).max(256).optional(),
+  })
+  .strict();
+export type ZCodeSavedWorkflowRunProgress = z.infer<typeof zcodeSavedWorkflowRunProgressSchema>;
 export const zcodeSavedWorkflowRunSchema = z
   .object({
     runId: nonEmptyString,
@@ -3651,6 +3661,8 @@ export const zcodeSavedWorkflowRunSchema = z
     createdAt: z.number(),
     updatedAt: z.number(),
     spentTokens: z.number(),
+    /** 活动 run 的 journal 进度摘要；终态或老 journal 缺席。 */
+    progress: zcodeSavedWorkflowRunProgressSchema.optional(),
     /** 发起它的会话与 CreateWorkflow 工具调用：有这两个才能从中枢打开实例详情。老行可缺。 */
     parentSessionId: z.string().optional(),
     toolCallId: z.string().optional(),

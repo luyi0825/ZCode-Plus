@@ -7,19 +7,33 @@ import {
   createSessionEvent,
   SessionEventType,
   SESSION_ENTRY_ACP_SESSION,
+  type AcpChildExecutionRequest,
+  type AcpChildExecutor,
   type InputHistoryKind,
   type MessageWithParts,
+  type SessionEvent,
   type SessionId,
   type SupportedLocale,
   type TraceContext,
   type TurnId,
 } from "@zcode/contracts";
 import type { ResumeSessionResult, TurnResult } from "@zcode/core";
+import { createInMemorySessionEventStore } from "@zcode/adapters/storage";
 import { loadSessionTranscriptFromStore } from "../../session-transcript.js";
 import type { PromptInput, SendInputOptions, ZCodeApp, ZCodeAppOptions } from "../types.js";
-import { AcpUnsupportedCommandError, type AcpPersistedSessionState } from "./contract.js";
+import {
+  AcpUnsupportedCommandError,
+  type AcpAgentBackendConfig,
+  type AcpPersistedSessionState,
+  type AcpParentSubagentPort,
+} from "./contract.js";
 import { createAcpRuntimeShim } from "./runtime-shim.js";
 import { AcpSessionRuntime } from "./session-runtime.js";
+import { createAcpParentSubagentPort } from "./subagent-parent-port.js";
+import {
+  createAcpSubagentMcpBroker,
+  type AcpSubagentMcpBroker,
+} from "./subagent-mcp-broker.js";
 
 function normalizePromptText(input: PromptInput): string {
   return typeof input === "string" ? input : input.text;
@@ -38,6 +52,111 @@ function slugify(value: string): string {
   return slug || "session";
 }
 
+export function createAcpChildExecutor(options: {
+  resolveBackend: (backendId: string) => AcpAgentBackendConfig | undefined;
+  version: string;
+  sessionStore?: ZCodeAppOptions["sessionStore"];
+  eventStore?: ZCodeAppOptions["eventStore"];
+  permissionBroker?: ZCodeAppOptions["permissionBroker"];
+  loggerFactory?: ZCodeAppOptions["loggerFactory"];
+}): AcpChildExecutor {
+  return {
+    async run(request: AcpChildExecutionRequest) {
+      request.signal?.throwIfAborted();
+      const resolved = options.resolveBackend(request.backendId);
+      if (!resolved) {
+        throw new Error(`ACP 子智能体后端「${request.backendId}」不可用或已停用。`);
+      }
+      const systemPrompt = request.systemPrompt?.trim();
+      const promptText = systemPrompt ? `${systemPrompt}\n\n${request.prompt}` : request.prompt;
+      let resumeState: AcpPersistedSessionState | undefined;
+      if (request.resumeFromStore && options.sessionStore?.sessionEntries) {
+        const entries = await options.sessionStore.sessionEntries({ sessionID: request.sessionId });
+        resumeState = entries.find((entry) => entry.type === SESSION_ENTRY_ACP_SESSION)
+          ?.data as AcpPersistedSessionState | undefined;
+      }
+      const logger = options.loggerFactory?.createLogger("zcode.acp.subagent");
+      const runtime = new AcpSessionRuntime({
+        sessionId: request.sessionId,
+        cwd: request.workingDirectory,
+        workspacePath: request.workspaceRoot,
+        ...(request.workspaceIdentity ? { workspaceIdentity: request.workspaceIdentity } : {}),
+        config: { ...resolved, ...(request.modelId ? { modelId: request.modelId } : {}) },
+        traceContext: request.traceContext,
+        version: options.version,
+        parentSessionId: request.parentSessionId,
+        ...(request.signal ? { signal: request.signal } : {}),
+        ...(options.sessionStore ? { sessionStore: options.sessionStore } : {}),
+        ...(options.eventStore ? { eventStore: options.eventStore } : {}),
+        ...(request.permissionBroker ? { permissionBroker: request.permissionBroker } : {}),
+        ...(resumeState ? { resumeState } : {}),
+        ...(logger
+          ? {
+              logger: {
+                warn: (message: string, context?: Record<string, unknown>) =>
+                  logger.warn(message, context),
+                error: (message: string, context?: Record<string, unknown>) =>
+                  logger.error(message, undefined, context),
+              },
+            }
+          : {}),
+      });
+      const events: SessionEvent[] = [];
+      const unsubscribe = runtime.subscribeEvents({
+        onSessionEvent: (event) => {
+          events.push(event);
+          request.reportActivity?.();
+          request.onEvent?.(event);
+        },
+      });
+      let closePromise: Promise<void> | undefined;
+      const closeRuntime = () => (closePromise ??= runtime.close());
+      const cancel = () => {
+        runtime.cancel();
+        void closeRuntime().catch((error: unknown) => {
+          logger?.warn("ACP child close after abort failed", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      };
+      request.signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        await runtime.start();
+        await runtime.ensureSessionPersisted(promptText);
+        await request.onSessionReady?.();
+        const started = await runtime.sendInput(promptText, {
+          traceContext: request.traceContext,
+        });
+        const result = await started.completion;
+        const terminal = events.findLast(
+          (event) =>
+            event.turnId === started.turnId &&
+            (event.type === SessionEventType.TurnComplete ||
+              event.type === SessionEventType.TurnError),
+        );
+        if (!terminal || terminal.type !== SessionEventType.TurnComplete) {
+          const payload = terminal?.payload as { error?: { message?: string } } | undefined;
+          throw new Error(payload?.error?.message ?? "ACP 子智能体未返回终态。");
+        }
+        const completion = terminal.payload as { resultType?: string; tokenCount?: number };
+        if (completion.resultType === "cancelled") {
+          throw new Error("ACP 子智能体已取消。");
+        }
+        return {
+          response: result.response,
+          traceId: result.traceId,
+          events,
+          ...(typeof completion.tokenCount === "number" ? { totalTokens: completion.tokenCount } : {}),
+        };
+      } finally {
+        request.signal?.removeEventListener("abort", cancel);
+        unsubscribe();
+        await closeRuntime();
+      }
+    },
+  };
+}
+
 export async function createAcpApp(options: ZCodeAppOptions): Promise<ZCodeApp> {
   const config = options.agentBackend;
   if (!config || config.kind !== "acp") {
@@ -52,6 +171,7 @@ export async function createAcpApp(options: ZCodeAppOptions): Promise<ZCodeApp> 
   const workspacePath = options.runtimeConfig?.workspacePath ?? cwd;
   const workspaceIdentity = options.runtimeConfig?.memory?.workspaceIdentity?.trim();
   const sessionStore = options.sessionStore;
+  const runtimeEventStore = options.eventStore ?? createInMemorySessionEventStore();
   const logger = options.loggerFactory?.createLogger("zcode.acp");
 
   // 冷恢复：读取持久化的外部会话映射（§12.5）；command 仍来自 Host 受控配置。
@@ -62,32 +182,84 @@ export async function createAcpApp(options: ZCodeAppOptions): Promise<ZCodeApp> 
     if (entry) resumeState = entry.data as AcpPersistedSessionState;
   }
 
-  const runtime = new AcpSessionRuntime({
-    sessionId,
-    cwd,
-    workspacePath,
-    ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    config,
-    traceContext,
-    version: options.version ?? "0.0.0",
-    ...(sessionStore ? { sessionStore } : {}),
-    ...(options.eventStore ? { eventStore: options.eventStore } : {}),
-    ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
-    ...(resumeState ? { resumeState } : {}),
-    // contracts Logger.error 签名是 (message, error?, context?)，facade 结构类型是
-    // (message, context?)；在唯一边界适配，避免把 Error 位误传成 context。
-    ...(logger
-      ? {
-          logger: {
-            warn: (message: string, context?: Record<string, unknown>) =>
-              logger.warn(message, context),
-            error: (message: string, context?: Record<string, unknown>) =>
-              logger.error(message, undefined, context),
-          },
-        }
-      : {}),
-  });
-  await runtime.start();
+  let runtime!: AcpSessionRuntime;
+  let parentSubagentPort: AcpParentSubagentPort | undefined;
+  let subagentBroker: AcpSubagentMcpBroker | undefined;
+  try {
+    if (options.readSubagentRuntimeConfig && options.loggerFactory && logger) {
+      const acpBackends = new Map<string, AcpAgentBackendConfig>();
+      const acpChildExecutor = createAcpChildExecutor({
+        resolveBackend: (backendId) => acpBackends.get(backendId),
+        version: options.version ?? "0.0.0",
+        ...(sessionStore ? { sessionStore } : {}),
+        eventStore: runtimeEventStore,
+        ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
+        loggerFactory: options.loggerFactory,
+      });
+      parentSubagentPort = createAcpParentSubagentPort({
+        sessionId,
+        traceContext,
+        workingDirectory: cwd,
+        workspaceRoot: workspacePath,
+        workspaceIdentity,
+        outputRootDir: options.runtimeConfig?.subagents?.outputRootDir,
+        readSubagentRuntimeConfig: options.readSubagentRuntimeConfig,
+        acpChildExecutor,
+        acpBackends,
+        eventStore: runtimeEventStore,
+        ...(sessionStore ? { sessionStore } : {}),
+        ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
+        loggerFactory: options.loggerFactory,
+        getCurrentTurnId: () => runtime.currentTurnId,
+        appendParentEvent: (event, eventTraceContext) =>
+          runtime.appendParentEvent(event, eventTraceContext),
+        ...(options.eventSink
+          ? { onChildEvent: (event: SessionEvent) => options.eventSink?.onSessionEvent(event) }
+          : {}),
+      });
+      subagentBroker = createAcpSubagentMcpBroker({
+        port: parentSubagentPort,
+        sessionId,
+        cwd,
+        logger,
+      });
+      await subagentBroker.ready;
+    }
+
+    runtime = new AcpSessionRuntime({
+      sessionId,
+      cwd,
+      workspacePath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      config,
+      traceContext,
+      version: options.version ?? "0.0.0",
+      ...(sessionStore ? { sessionStore } : {}),
+      eventStore: runtimeEventStore,
+      ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
+      ...(resumeState ? { resumeState } : {}),
+      ...(subagentBroker ? { mcpServers: [subagentBroker.mcpServer] } : {}),
+      cancelActiveSubagents: () => subagentBroker?.cancelActive(),
+      // contracts Logger.error 签名是 (message, error?, context?)，facade 结构类型是
+      // (message, context?)；在唯一边界适配，避免把 Error 位误传成 context。
+      ...(logger
+        ? {
+            logger: {
+              warn: (message: string, context?: Record<string, unknown>) =>
+                logger.warn(message, context),
+              error: (message: string, context?: Record<string, unknown>) =>
+                logger.error(message, undefined, context),
+            },
+          }
+        : {}),
+    });
+    await runtime.start();
+  } catch (error) {
+    await parentSubagentPort?.close().catch(() => undefined);
+    await subagentBroker?.close().catch(() => undefined);
+    await (runtime as AcpSessionRuntime | undefined)?.close().catch(() => undefined);
+    throw error;
+  }
 
   let customTitle: string | undefined;
   const setCustomSessionTitle = async (input: {
@@ -147,7 +319,17 @@ export async function createAcpApp(options: ZCodeAppOptions): Promise<ZCodeApp> 
     setAgentBackendModel: (modelId: string) => runtime.switchModel(modelId),
     setAgentBackendThoughtLevel: (value: string) => runtime.switchThoughtLevel(value),
     setAgentBackendMode: (zcodeMode: string) => runtime.setZCodeMode(zcodeMode),
-    close: () => runtime.close(),
+    close: async () => {
+      try {
+        await parentSubagentPort?.close();
+      } finally {
+        try {
+          await subagentBroker?.close();
+        } finally {
+          await runtime.close();
+        }
+      }
+    },
     getMode: () => "build" as const,
     // ACP agent 自管模型；空串表示无 ZCode 模型身份（admission 见 §12.2）。
     getModel: () => "",
@@ -229,6 +411,7 @@ export async function createAcpApp(options: ZCodeAppOptions): Promise<ZCodeApp> 
     lockQueueItemEdit: reject("editQueueItem"),
     markQueueItemPromoting: reject("queue"),
     onMcpAppConnectionInvalidated: reject("mcp"),
+    reconnectMcpAppConnection: reject("mcp"),
     readBackgroundBashOutput: reject("backgroundTask"),
     readMcpResource: reject("mcp"),
     readMcpResourceForUi: reject("mcp"),

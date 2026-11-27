@@ -35,12 +35,20 @@ export interface AcpAgentBackendConfig {
   id?: string;
 }
 
-const ACP_AGENT_LAUNCH: Record<string, { command: string; args?: string[] }> = {
+const ACP_AGENT_LAUNCH: Record<
+  string,
+  { command: string; args?: string[]; requiredCommands?: readonly string[] }
+> = {
   "claude-code": { command: "claude-code-acp" },
   gemini: { command: "gemini", args: ["--experimental-acp"] },
   opencode: { command: "opencode", args: ["acp"] },
   // Windows npm 全局 shim 为 .cmd，adapter 对其经 shell 启动；其余平台裸命令。
   kimi: { command: process.platform === "win32" ? "kimi.cmd" : "kimi", args: ["acp"] },
+  codex: { command: process.platform === "win32" ? "codex-acp.cmd" : "codex-acp" },
+  pi: {
+    command: process.platform === "win32" ? "pi-acp.cmd" : "pi-acp",
+    requiredCommands: [process.platform === "win32" ? "pi.cmd" : "pi"],
+  },
 };
 
 const ACP_AGENTS_FILE = "acp-agents.json";
@@ -58,12 +66,15 @@ async function readAgentsUnlocked(path: string): Promise<AcpCustomAgent[]> {
   return parsed.agents;
 }
 
-async function readFileUnlocked(path: string): Promise<{ agents: AcpCustomAgent[]; disabledAgentIds: string[] }> {
+async function readFileUnlocked(
+  path: string,
+): Promise<{ agents: AcpCustomAgent[]; disabledAgentIds: string[] }> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(path, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { agents: [], disabledAgentIds: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { agents: [], disabledAgentIds: [] };
     throw error;
   }
   const parsed = acpAgentsFileSchema.safeParse(raw);
@@ -163,10 +174,24 @@ export async function resolveAcpAgentBackend(
     if (!entry) return undefined;
     // 本地命令缺失时按官方 registry 的 npx 分发启动（§20，OpenIdea/Zed 同源）；
     // Claude 适配器本机未安装即走此路径，不再静默 ENOENT。
-    if (!localCommandExists(launch.command)) {
+    const missingCommand =
+      !localCommandExists(launch.command) ||
+      launch.requiredCommands?.some((command) => !localCommandExists(command));
+    if (missingCommand) {
       const registry = await getAcpRegistry();
       const registryAgent = registryAgentForPreset(registry, id);
-      const npx = registryAgent ? registryNpxLaunch(registryAgent) : undefined;
+      // Pi 适配器依赖独立发布的 pi 本体；registry 分发必须同时提供两者，避免只下载适配器后 ENOENT。
+      const npx = registryAgent
+        ? registryNpxLaunch(
+            registryAgent,
+            id === "pi"
+              ? {
+                  executable: "pi-acp",
+                  additionalPackages: ["@earendil-works/pi-coding-agent@latest"],
+                }
+              : undefined,
+          )
+        : undefined;
       if (npx) {
         return {
           kind: "acp",

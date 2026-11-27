@@ -3,6 +3,7 @@ export {
   type AcpAgentBackendConfig,
   type AcpFacadeEventSink,
   type AcpPersistedSessionState,
+  type AcpParentSubagentPort,
 } from "./contract.js";
 export { createAcpApp } from "./app.js";
 export {

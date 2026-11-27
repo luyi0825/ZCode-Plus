@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ZCodeAcpProbeModelsResult } from "@zcode/shared";
 import { useZCodeAgentService } from "@/hooks/useZCodeAgentService.js";
+import type { AcpModelService } from "./contract.js";
 
 export type AcpModelInfo = ZCodeAcpProbeModelsResult["models"][number];
 
@@ -37,8 +38,10 @@ export function useAcpAgentModels(
   workspacePath: string,
   workspaceIdentity: string | undefined,
   agentBackendId: string | undefined,
+  agentServiceOverride?: AcpModelService,
 ): UseAcpAgentModelsResult {
-  const agentService = useZCodeAgentService(workspacePath, null, workspaceIdentity);
+  const routedAgentService = useZCodeAgentService(workspacePath, null, workspaceIdentity);
+  const agentService = agentServiceOverride ?? routedAgentService;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const key = agentBackendId ? acpModelsCacheKey(workspaceKey, agentBackendId) : null;
   const [retryToken, setRetryToken] = useState(0);

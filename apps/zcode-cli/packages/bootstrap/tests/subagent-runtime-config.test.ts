@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
-import { createAgentStateId, type SubagentRuntimeConfig } from "@zcode/shared";
+import {
+  createAgentStateId,
+  subagentRuntimeStateSchema,
+  type SubagentRuntimeConfig,
+} from "@zcode/shared";
 import type { ModelRequest } from "@zcode/contracts";
 import { createNodeLoggerFactory } from "@zcode/adapters/logging";
 import { parseRuntimeSubagentConfig } from "../src/runtime-subagents/index.js";
@@ -53,6 +57,47 @@ describe("runtime subagent source parsing", () => {
       },
     });
     expect(deleted.profiles).toEqual([]);
+  });
+  it("keeps ACP overrides additive and parses ACP frontmatter without dropping native model", () => {
+    const state = subagentRuntimeStateSchema.parse({
+      disabledAgentIds: [],
+      builtInModelSelectionOverrides: {},
+      pluginAgentModelSelectionOverrides: {},
+      builtInAcpOverrides: {
+        Explore: { kind: "acp", backendId: "claude-code", modelId: "haiku" },
+      },
+      pluginAgentAcpOverrides: {
+        "plugin:fixture@market:reviewer": { kind: "acp", backendId: "qoder" },
+      },
+    });
+    expect(state.builtInAcpOverrides?.Explore).toEqual({
+      kind: "acp",
+      backendId: "claude-code",
+      modelId: "haiku",
+    });
+    const parsed = parseRuntimeSubagentConfig({
+      documents: [
+        {
+          path: "/user/reviewer.md",
+          source: "user",
+          content:
+            "---\nname: reviewer\ndescription: Review\nmodel: custom-openai/reviewer-model\nthoughtLevel: high\nacpAgentId: qoder\nacpModelId: qoder-model\n---\nPrompt",
+        },
+      ],
+      state,
+    });
+    expect(parsed.profiles[0]).toMatchObject({
+      modelSelection: {
+        providerId: "custom-openai",
+        modelId: "reviewer-model",
+        options: { reasoningLevel: "high" },
+      },
+      agentBackend: { kind: "acp", backendId: "qoder", modelId: "qoder-model" },
+    });
+    expect(parsed.pluginAgentAcpOverrides["plugin:fixture@market:reviewer"]).toEqual({
+      kind: "acp",
+      backendId: "qoder",
+    });
   });
 });
 

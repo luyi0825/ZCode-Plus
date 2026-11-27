@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createInMemorySessionEventStore,
+  createSessionId,
   SessionEventType,
   type AcpFileChangesPayload,
   type MessagePart,
@@ -9,10 +10,12 @@ import {
   type SessionEntryInfo,
   type SessionId,
   type SessionStorePort,
+  type LoggerFactory,
 } from "@zcode/contracts";
 import type { PermissionBrokerPort } from "@zcode/contracts";
 import type { SessionEvent } from "@zcode/contracts";
-import { createAcpApp } from "../../src/app/acp/app.js";
+import { createAcpApp, createAcpChildExecutor } from "../../src/app/acp/app.js";
+import { createZCodeApp } from "../../src/app/create-app.js";
 import { AcpUnsupportedCommandError } from "../../src/app/acp/contract.js";
 import type { ZCodeAppOptions } from "../../src/app/types.js";
 
@@ -84,6 +87,20 @@ const denyBroker: PermissionBrokerPort = {
   requestPermission: async () => ({ decision: "deny", reason: "用户拒绝" }),
 };
 
+const loggerFactory: LoggerFactory = {
+  createLogger: () => ({
+    debug() {},
+    info() {},
+    warn() {},
+    error() {},
+    child() {
+      return this;
+    },
+  }),
+  withContext: () => loggerFactory,
+  setLevel() {},
+};
+
 async function collectTurn(app: Awaited<ReturnType<typeof createAcpApp>>) {
   const events: SessionEvent[] = [];
   app.runtime.subscribeEvents({ onSessionEvent: (event) => events.push(event) });
@@ -130,6 +147,236 @@ describe("createAcpApp 全链路（spawn 测试 agent）", () => {
     } finally {
       await app.close?.();
     }
+  });
+
+  it("ACP child executor 持久化后回报 ready，并按所选模型运行与恢复", async () => {
+    const memory = createMemoryStore();
+    const eventStore = createInMemorySessionEventStore();
+    const sessionId = "sess_acp_child_executor" as SessionId;
+    const traceContext = { traceId: crypto.randomUUID(), sessionId };
+    const requestPermission = vi.fn<PermissionBrokerPort["requestPermission"]>(async () => ({
+      decision: "allow",
+    }));
+    const permissionBroker: PermissionBrokerPort = { requestPermission };
+    const config = {
+      kind: "acp" as const,
+      id: "fixture",
+      displayName: "Fixture",
+      command: process.execPath,
+      args: [fixturePath],
+      env: { ACP_TEST_MODELS: "1" },
+    };
+    const executor = createAcpChildExecutor({
+      resolveBackend: (backendId) => (backendId === "fixture" ? config : undefined),
+      version: "0.0.0",
+      sessionStore: memory.store,
+      eventStore,
+      permissionBroker,
+    });
+    let ready = false;
+    const first = await executor.run({
+      agentId: "agent-child",
+      executionId: "execution-1",
+      agentType: "reviewer",
+      backendId: "fixture",
+      modelId: "model-b",
+      sessionId,
+      parentSessionId: createSessionId("sess_acp_parent"),
+      systemPrompt: "ACP system instructions",
+      prompt: "child prompt",
+      workingDirectory: process.cwd(),
+      workspaceRoot: process.cwd(),
+      traceContext,
+      permissionBroker,
+      onSessionReady: async () => {
+        expect(memory.sessions.has(sessionId)).toBe(true);
+        expect(memory.entries.some((entry) => entry.type === "runtime/acp_session")).toBe(true);
+        ready = true;
+      },
+    });
+    expect(ready).toBe(true);
+    expect(first.response).toContain("ACP system instructions\n\nchild prompt");
+    expect(first.response).toContain("[model=model-b]");
+    expect(first.events.at(-1)?.type).toBe(SessionEventType.TurnComplete);
+    expect(first.events.map((event) => event.type)).toContain(SessionEventType.PermissionRequested);
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+    expect(await memory.store.messages({ sessionID: sessionId })).toHaveLength(2);
+
+    const resumed = await executor.run({
+      agentId: "agent-child",
+      executionId: "execution-2",
+      agentType: "reviewer",
+      backendId: "fixture",
+      modelId: "model-b",
+      sessionId,
+      parentSessionId: createSessionId("sess_acp_parent"),
+      prompt: "resume prompt",
+      workingDirectory: process.cwd(),
+      workspaceRoot: process.cwd(),
+      traceContext,
+      permissionBroker,
+      resumeFromStore: true,
+    });
+    expect(resumed.response).toContain("echo: resume prompt");
+    expect(resumed.response).not.toContain("REPLAYED_HISTORY");
+    expect(resumed.events.at(-1)?.type).toBe(SessionEventType.TurnComplete);
+  });
+
+  it("Protocol ACP 父会话补默认 loggerFactory 后 new/load 注入受控 MCP，ACP child 不注入", async () => {
+    const memory = createMemoryStore();
+    const sessionId = createSessionId("sess_acp_parent_mcp");
+    const readSubagentRuntimeConfig = async () => ({
+      kind: "ready" as const,
+      profiles: [
+        {
+          name: "reviewer",
+          description: "Reviewer",
+          source: "user" as const,
+          systemPrompt: "Review.",
+          agentBackend: { kind: "acp" as const, backendId: "fixture", modelId: "model-b" },
+        },
+      ],
+      builtInModelSelectionOverrides: {},
+      pluginAgentModelSelectionOverrides: {},
+      builtInAcpOverrides: {},
+      pluginAgentAcpOverrides: {},
+      acpBackends: {
+        fixture: {
+          kind: "acp" as const,
+          id: "fixture",
+          command: process.execPath,
+          args: [fixturePath],
+          env: { ACP_TEST_MODELS: "1" },
+        },
+      },
+    });
+    const parentOptions = {
+      ...baseOptions(memory.store, allowBroker),
+      sessionId,
+      agentBackend: {
+        kind: "acp" as const,
+        command: process.execPath,
+        args: [fixturePath],
+        env: { ACP_TEST_REQUIRE_MCP: "zcode_subagents" },
+      },
+      readSubagentRuntimeConfig,
+    } as ZCodeAppOptions;
+    const parent = await createZCodeApp(parentOptions);
+    try {
+      const started = await parent.sendInput("parent turn");
+      if (started.kind !== "started_turn") throw new Error("unreachable");
+      await started.completion;
+    } finally {
+      await parent.close?.();
+    }
+
+    const resumed = await createZCodeApp({ ...parentOptions, resume: true });
+    try {
+      expect(resumed.sessionId).toBe(sessionId);
+    } finally {
+      await resumed.close?.();
+    }
+
+    const executor = createAcpChildExecutor({
+      resolveBackend: () => ({
+        kind: "acp",
+        id: "fixture",
+        command: process.execPath,
+        args: [fixturePath],
+        env: { ACP_TEST_FORBID_MCP: "1" },
+      }),
+      version: "0.0.0",
+      sessionStore: memory.store,
+      eventStore: createInMemorySessionEventStore(),
+      permissionBroker: allowBroker,
+    });
+    const child = await executor.run({
+      agentId: "agent-child-no-mcp",
+      agentType: "reviewer",
+      backendId: "fixture",
+      sessionId: createSessionId("sess_acp_child_no_mcp"),
+      parentSessionId: sessionId,
+      prompt: "child turn",
+      workingDirectory: process.cwd(),
+      workspaceRoot: process.cwd(),
+      traceContext: { traceId: crypto.randomUUID(), sessionId },
+    });
+    expect(child.response).toContain("child turn");
+  });
+
+  it("ACP child 启动失败保留 spawn 原始错误，不被连接关闭错误覆盖", async () => {
+    const memory = createMemoryStore();
+    const executor = createAcpChildExecutor({
+      resolveBackend: () => ({
+        kind: "acp",
+        id: "missing",
+        command: "definitely-missing-acp-command",
+        displayName: "Missing",
+      }),
+      version: "0.0.0",
+      sessionStore: memory.store,
+      eventStore: createInMemorySessionEventStore(),
+    });
+    await expect(
+      executor.run({
+        agentId: "agent-child-missing",
+        agentType: "reviewer",
+        backendId: "missing",
+        sessionId: createSessionId("sess_acp_child_missing"),
+        parentSessionId: createSessionId("sess_acp_parent_missing"),
+        prompt: "child turn",
+        workingDirectory: process.cwd(),
+        workspaceRoot: process.cwd(),
+        traceContext: {
+          traceId: crypto.randomUUID(),
+          sessionId: createSessionId("sess_acp_parent_missing"),
+        },
+      }),
+    ).rejects.toThrow(/spawn definitely-missing-acp-command ENOENT/u);
+  });
+
+  it("ACP child 初始化期间取消会关闭启动中的连接", async () => {
+    const memory = createMemoryStore();
+    const controller = new AbortController();
+    const executor = createAcpChildExecutor({
+      resolveBackend: () => ({
+        kind: "acp",
+        id: "fixture",
+        command: process.execPath,
+        args: [fixturePath],
+        env: { ACP_TEST_INIT_DELAY_MS: "1000" },
+      }),
+      version: "0.0.0",
+      sessionStore: memory.store,
+      eventStore: createInMemorySessionEventStore(),
+      permissionBroker: allowBroker,
+    });
+    const running = executor.run({
+      agentId: "agent-child-cancel-start",
+      agentType: "reviewer",
+      backendId: "fixture",
+      sessionId: createSessionId("sess_acp_child_cancel_start"),
+      parentSessionId: createSessionId("sess_acp_parent_cancel_start"),
+      prompt: "child turn",
+      workingDirectory: process.cwd(),
+      workspaceRoot: process.cwd(),
+      traceContext: {
+        traceId: crypto.randomUUID(),
+        sessionId: createSessionId("sess_acp_parent_cancel_start"),
+      },
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    const outcome = await Promise.race([
+      running.then(
+        () => "completed",
+        () => "rejected",
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 500)),
+    ]);
+    await running.catch(() => undefined);
+    expect(outcome).toBe("rejected");
   });
 
   it("draft admission：ensureSessionPersistedForExternalActivity 先落 session 行与 ACP entry（session_input 外键前置）", async () => {

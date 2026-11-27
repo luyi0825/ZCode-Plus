@@ -11,6 +11,7 @@ import {
   TID_WORKFLOW_PLUS_GROUP,
   resolveWorkspaceKey,
   type ZCodeSavedWorkflowEntry,
+  type ZCodeSavedWorkflowRun,
 } from "@zcode/shared";
 import { testId } from "@zcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
@@ -22,16 +23,25 @@ import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js"
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
-import { GLOBAL_SAVED_WORKFLOW_TARGET } from "@/settings/saved-workflows/globalWorkflowGroupHelpers.js";
-import type { SavedWorkflowGroupState } from "@/settings/saved-workflows/savedWorkflowContract.js";
-import { useSavedWorkflowsDirectoryWatch } from "@/settings/saved-workflows/useSavedWorkflowsDirectoryWatch.js";
 import {
-  useSavedWorkflowLauncher,
-  type SavedWorkflowLaunchTarget,
-} from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
+  findProjectByCwd,
+  GLOBAL_SAVED_WORKFLOW_TARGET,
+} from "@/settings/saved-workflows/globalWorkflowGroupHelpers.js";
+import { SavedWorkflowLaunchDialog } from "@/settings/saved-workflows/SavedWorkflowLaunchDialog.js";
+import { activeRunByWorkflowName } from "@/settings/saved-workflows/savedWorkflowRunHistory.js";
+import type {
+  SavedWorkflowGroupState,
+  SavedWorkflowsOpenRunParams,
+} from "@/settings/saved-workflows/savedWorkflowContract.js";
+import { useSavedWorkflowsDirectoryWatch } from "@/settings/saved-workflows/useSavedWorkflowsDirectoryWatch.js";
+import { useSavedWorkflowLauncher } from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
 import { useSavedWorkflowProjectTargets } from "@/settings/saved-workflows/useSavedWorkflowProjectTargets.js";
 import type { SavedWorkflowEditTarget } from "@/settings/saved-workflows/workflowPlusContract.js";
-import { selectDeclarativeWorkflowState, useSavedWorkflowStore } from "@/store/savedWorkflowStore.js";
+import { WorkflowPlusProgress } from "@/settings/saved-workflows/WorkflowPlusProgress.js";
+import {
+  selectDeclarativeWorkflowState,
+  useSavedWorkflowStore,
+} from "@/store/savedWorkflowStore.js";
 
 interface WorkflowPlusGroupProps {
   scope: "project" | "global";
@@ -41,7 +51,9 @@ interface WorkflowPlusGroupProps {
   refreshSeq: number;
   onStateChange: (key: string, state: SavedWorkflowGroupState) => void;
   onOpenEdit: (target: SavedWorkflowEditTarget) => void;
-  onNavigateToLaunchedRun?: (target: SavedWorkflowLaunchTarget, sessionId: string) => void;
+  projects: readonly AutomationWorkspaceOption[];
+  activeProjectKey: string | null;
+  onOpenWorkflowRun?: (params: SavedWorkflowsOpenRunParams) => void;
 }
 
 /** 全局组没有项目坐标，给目标 hook 一个空壳（产出的 project target 不会被用到）。 */
@@ -54,7 +66,9 @@ export function WorkflowPlusGroup({
   refreshSeq,
   onStateChange,
   onOpenEdit,
-  onNavigateToLaunchedRun,
+  projects,
+  activeProjectKey,
+  onOpenWorkflowRun,
 }: WorkflowPlusGroupProps) {
   const { intl } = useZCodeIntl();
   const requestConfirmation = useConfirmDialog();
@@ -79,15 +93,14 @@ export function WorkflowPlusGroup({
     [project?.workspaceIdentity, project?.workspacePath, scope],
   );
 
-  const { target: projectRpcTarget, launchTarget } = useSavedWorkflowProjectTargets(
-    project ?? NO_PROJECT,
-    resolution.remoteSessionId,
-  );
+  const { target: projectRpcTarget, launchTarget: projectLaunchTarget } =
+    useSavedWorkflowProjectTargets(project ?? NO_PROJECT, resolution.remoteSessionId);
   const target = scope === "global" ? GLOBAL_SAVED_WORKFLOW_TARGET : projectRpcTarget;
 
   const state = useSavedWorkflowStore((store) => selectDeclarativeWorkflowState(store, target));
   const load = useSavedWorkflowStore((store) => store.load);
   const [busyName, setBusyName] = useState<string | null>(null);
+  const [launchEntry, setLaunchEntry] = useState<ZCodeSavedWorkflowEntry | null>(null);
 
   const refresh = useCallback(
     async (options: { bypassCache?: boolean } = {}) => {
@@ -122,18 +135,78 @@ export function WorkflowPlusGroup({
     onStateChange(workspaceKey, { loaded: state.loaded, empty, count });
   }, [count, empty, onStateChange, state.loaded, workspaceKey]);
 
-  const launcher = useSavedWorkflowLauncher({ agentService, onNavigate: onNavigateToLaunchedRun });
+  const launcher = useSavedWorkflowLauncher({ agentService });
+  const activeRuns = useMemo(() => activeRunByWorkflowName(state.runs), [state.runs]);
+  const hasLiveRuns = state.runs.some(
+    (run) => run.status === "pending" || run.status === "running",
+  );
 
-  // 声明式档没有 args：跳过实参窗直接启动；失败以 toast 提示。
-  const handleRun = useCallback(
-    (entry: ZCodeSavedWorkflowEntry) => {
-      void launcher.launch(launchTarget, { name: entry.name, scope, args: {} }).then((result) => {
-        if (!result.ok) {
+  useEffect(() => {
+    if (!hasLiveRuns) return;
+    const timer = window.setInterval(() => void refresh(), 1_000);
+    return () => window.clearInterval(timer);
+  }, [hasLiveRuns, refresh]);
+
+  const launchWorkflow = useCallback(
+    async (entry: ZCodeSavedWorkflowEntry, target?: AutomationWorkspaceOption) => {
+      const resolvedTarget = target ?? (scope === "project" ? projectLaunchTarget : undefined);
+      if (!resolvedTarget?.workspacePath) return false;
+      const result = await launcher.launch(
+        {
+          projectId: resolvedTarget.projectId,
+          hostId: resolvedTarget.hostId,
+          workspacePath: resolvedTarget.workspacePath,
+          ...(resolvedTarget.workspaceIdentity
+            ? { workspaceIdentity: resolvedTarget.workspaceIdentity }
+            : {}),
+          ...(resolvedTarget.remoteSessionId
+            ? { remoteSessionId: resolvedTarget.remoteSessionId }
+            : {}),
+        },
+        { name: entry.name, scope, args: {} },
+      );
+      if (!result.ok) {
+        if (scope === "project") {
           toast(intl.formatMessage({ id: `workflows.hub.launch.error.${result.error.reason}` }));
         }
+        return false;
+      }
+      setLaunchEntry(null);
+      await refresh({ bypassCache: true });
+      return true;
+    },
+    [intl, launcher, projectLaunchTarget, refresh, scope],
+  );
+
+  const handleRun = useCallback(
+    (entry: ZCodeSavedWorkflowEntry) => {
+      if (scope === "global") {
+        launcher.clearError();
+        setLaunchEntry(entry);
+        return;
+      }
+      void launchWorkflow(entry);
+    },
+    [launcher, launchWorkflow, scope],
+  );
+
+  const handleOpenProgress = useCallback(
+    (run: ZCodeSavedWorkflowRun) => {
+      if (!onOpenWorkflowRun || !run.parentSessionId || !run.toolCallId) return;
+      const runProject = scope === "project" ? project : findProjectByCwd(projects, run.cwd);
+      if (!runProject?.workspacePath) return;
+      onOpenWorkflowRun({
+        sessionId: run.parentSessionId,
+        runId: run.runId,
+        toolCallId: run.toolCallId,
+        workflowName: run.name ?? "",
+        workspacePath: runProject.workspacePath,
+        ...(runProject.workspaceIdentity
+          ? { workspaceIdentity: runProject.workspaceIdentity }
+          : {}),
       });
     },
-    [intl, launchTarget, launcher, scope],
+    [onOpenWorkflowRun, project, projects, scope],
   );
 
   const handleDelete = useCallback(
@@ -198,76 +271,122 @@ export function WorkflowPlusGroup({
     scope === "global"
       ? intl.formatMessage({ id: "workflows.plus.globalGroup" })
       : (project?.label ?? workspaceKey);
+  const launchDialog =
+    scope === "global" ? (
+      <SavedWorkflowLaunchDialog
+        entry={launchEntry}
+        scope="global"
+        projectLabel={intl.formatMessage({ id: "workflows.hub.global.title" })}
+        targets={projects}
+        defaultTargetKey={activeProjectKey}
+        pending={launcher.pending}
+        error={launcher.error}
+        onOpenChange={(open) => {
+          if (!open) setLaunchEntry(null);
+        }}
+        onSubmit={(entry, _args, target) => void launchWorkflow(entry, target)}
+      />
+    ) : null;
 
   return (
-    <section
-      data-testid={testId(TID_WORKFLOW_PLUS_GROUP, workspaceKey)}
-      className="flex flex-col gap-3"
-    >
-      <div className="flex items-center gap-2">
-        <h3 className="text-ui-base font-medium leading-5 text-foreground-subtle">{groupLabel}</h3>
-        {isCurrent ? (
-          <span className="rounded-sm border border-border px-1.5 py-0.5 text-ui-sm leading-none text-foreground-subtlest">
-            {intl.formatMessage({ id: "workflows.plus.current" })}
-          </span>
-        ) : null}
-        <span className="font-normal text-foreground-subtlest">{count}</span>
-      </div>
-      <div className="flex flex-col gap-2">
-        {state.entries.map((entry) => (
-          <div
-            key={entry.name}
-            data-testid={testId(TID_WORKFLOW_PLUS_CARD, entry.name)}
-            className="flex items-center justify-between gap-3 rounded-xl border border-card-border bg-background px-4 py-3"
-          >
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="truncate font-mono text-ui-base text-foreground">{entry.name}</span>
-              <span className="truncate text-ui-sm text-foreground-subtlest">
-                {entry.description}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid={testId(TID_WORKFLOW_PLUS_CARD_EDIT, entry.name)}
-                onClick={() => handleEdit(entry)}
+    <>
+      {launchDialog}
+      <section
+        data-testid={testId(TID_WORKFLOW_PLUS_GROUP, workspaceKey)}
+        className="flex flex-col gap-3"
+      >
+        <div className="flex items-center gap-2">
+          <h3 className="text-ui-base font-medium leading-5 text-foreground-subtle">
+            {groupLabel}
+          </h3>
+          {isCurrent ? (
+            <span className="rounded-sm border border-border px-1.5 py-0.5 text-ui-sm leading-none text-foreground-subtlest">
+              {intl.formatMessage({ id: "workflows.plus.current" })}
+            </span>
+          ) : null}
+          <span className="font-normal text-foreground-subtlest">{count}</span>
+        </div>
+        <div className="flex flex-col gap-2">
+          {state.entries.map((entry) => {
+            const run = activeRuns.get(entry.name);
+            const runProject =
+              run === undefined
+                ? null
+                : scope === "project"
+                  ? project
+                  : findProjectByCwd(projects, run.cwd);
+            const canOpenProgress = Boolean(
+              onOpenWorkflowRun &&
+              run?.parentSessionId &&
+              run.toolCallId &&
+              runProject?.workspacePath,
+            );
+            return (
+              <div
+                key={entry.name}
+                data-testid={testId(TID_WORKFLOW_PLUS_CARD, entry.name)}
+                className="flex flex-col items-stretch justify-between gap-3 rounded-xl border border-card-border bg-background px-4 py-3 sm:flex-row sm:items-center"
               >
-                <Pencil className="size-3.5" aria-hidden="true" />
-                {intl.formatMessage({ id: "workflows.hub.card.edit" })}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid={testId(TID_WORKFLOW_PLUS_CARD_RUN, entry.name)}
-                disabled={launcher.pending}
-                onClick={() => handleRun(entry)}
-              >
-                <Play className="size-3.5" aria-hidden="true" />
-                {intl.formatMessage({ id: "workflows.hub.card.run" })}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={cn("text-destructive hover:text-destructive")}
-                data-testid={testId(TID_WORKFLOW_PLUS_CARD_DELETE, entry.name)}
-                disabled={busyName === entry.name}
-                onClick={() => void handleDelete(entry)}
-              >
-                {busyName === entry.name ? (
-                  <Spinner className="size-3.5" />
-                ) : (
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                )}
-                {intl.formatMessage({ id: "workflows.hub.card.delete" })}
-              </Button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate font-mono text-ui-base text-foreground">
+                    {entry.name}
+                  </span>
+                  <span className="truncate text-ui-sm text-foreground-subtlest">
+                    {entry.description}
+                  </span>
+                  {run ? (
+                    <WorkflowPlusProgress
+                      entryName={entry.name}
+                      run={run}
+                      canOpen={canOpenProgress}
+                      onOpen={() => handleOpenProgress(run)}
+                    />
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid={testId(TID_WORKFLOW_PLUS_CARD_EDIT, entry.name)}
+                    onClick={() => handleEdit(entry)}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                    {intl.formatMessage({ id: "workflows.hub.card.edit" })}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid={testId(TID_WORKFLOW_PLUS_CARD_RUN, entry.name)}
+                    disabled={launcher.pending}
+                    onClick={() => handleRun(entry)}
+                  >
+                    <Play className="size-3.5" aria-hidden="true" />
+                    {intl.formatMessage({ id: "workflows.hub.card.run" })}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={cn("text-destructive hover:text-destructive")}
+                    data-testid={testId(TID_WORKFLOW_PLUS_CARD_DELETE, entry.name)}
+                    disabled={busyName === entry.name}
+                    onClick={() => void handleDelete(entry)}
+                  >
+                    {busyName === entry.name ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    )}
+                    {intl.formatMessage({ id: "workflows.hub.card.delete" })}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </>
   );
 }

@@ -18,8 +18,10 @@ import { useSavedWorkflowProjectOptions } from "@/project-sidebar/useSavedWorkfl
 import { AutomationRefreshIcon } from "@/settings/AutomationDesignPrimitives.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import { SavedWorkflowEditor } from "@/settings/saved-workflows/SavedWorkflowEditor.js";
-import type { SavedWorkflowGroupState } from "@/settings/saved-workflows/savedWorkflowContract.js";
-import type { SavedWorkflowLaunchTarget } from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
+import type {
+  SavedWorkflowGroupState,
+  SavedWorkflowsOpenRunParams,
+} from "@/settings/saved-workflows/savedWorkflowContract.js";
 import type { SavedWorkflowEditTarget } from "@/settings/saved-workflows/workflowPlusContract.js";
 import { WorkflowPlusGroup } from "@/settings/saved-workflows/WorkflowPlusGroup.js";
 
@@ -28,7 +30,7 @@ interface WorkflowPlusSectionProps {
   header?: ReactNode;
   workspacePath?: string | null;
   workspaceIdentity?: string;
-  onNavigateToLaunchedRun?: (target: SavedWorkflowLaunchTarget, sessionId: string) => void;
+  onOpenWorkflowRun?: (params: SavedWorkflowsOpenRunParams) => void;
 }
 
 type WorkflowPlusView = { mode: "list" } | ({ mode: "edit" } & SavedWorkflowEditTarget);
@@ -39,7 +41,7 @@ export function WorkflowPlusSection({
   header,
   workspacePath,
   workspaceIdentity,
-  onNavigateToLaunchedRun,
+  onOpenWorkflowRun,
 }: WorkflowPlusSectionProps) {
   const { intl } = useZCodeIntl();
   const projects = useSavedWorkflowProjectOptions();
@@ -131,14 +133,17 @@ export function WorkflowPlusSection({
           })
         ]?.loaded,
     );
-  const totalCount = projects.reduce((sum, project) => {
-    const key = resolveWorkspaceKey({
-      workspacePath: project.workspacePath,
-      ...(project.workspaceIdentity ? { workspaceIdentity: project.workspaceIdentity } : {}),
-    });
-    const entry = readiness[key];
-    return sum + (entry?.loaded ? entry.count : 0);
-  }, globalReady?.loaded ? globalReady.count : 0);
+  const totalCount = projects.reduce(
+    (sum, project) => {
+      const key = resolveWorkspaceKey({
+        workspacePath: project.workspacePath,
+        ...(project.workspaceIdentity ? { workspaceIdentity: project.workspaceIdentity } : {}),
+      });
+      const entry = readiness[key];
+      return sum + (entry?.loaded ? entry.count : 0);
+    },
+    globalReady?.loaded ? globalReady.count : 0,
+  );
   // 空态：已有任一组加载完成且声明式总数为 0 即显示（不必等所有项目都加载完，
   // 远程 / 未就绪项目不该卡住空态）；某组随后加载出声明式档时总数 > 0，空态自然隐藏。
   const showEmpty = anyLoaded && totalCount === 0;
@@ -197,7 +202,9 @@ export function WorkflowPlusSection({
           refreshSeq={refreshSeq}
           onStateChange={handleStateChange}
           onOpenEdit={(target) => setView({ mode: "edit", ...target })}
-          onNavigateToLaunchedRun={onNavigateToLaunchedRun}
+          projects={projects}
+          activeProjectKey={activeKey}
+          onOpenWorkflowRun={onOpenWorkflowRun}
         />
 
         {projects.map((project) => {
@@ -214,7 +221,9 @@ export function WorkflowPlusSection({
               refreshSeq={refreshSeq}
               onStateChange={handleStateChange}
               onOpenEdit={(target) => setView({ mode: "edit", ...target })}
-              onNavigateToLaunchedRun={onNavigateToLaunchedRun}
+              projects={projects}
+              activeProjectKey={activeKey}
+              onOpenWorkflowRun={onOpenWorkflowRun}
             />
           );
         })}
@@ -233,12 +242,7 @@ export function WorkflowPlusSection({
                   {intl.formatMessage({ id: "workflows.plus.empty.hint" })}
                 </p>
               </div>
-              <Button
-                type="button"
-                size="lg"
-                data-icon="inline-start"
-                onClick={handleCreate}
-              >
+              <Button type="button" size="lg" data-icon="inline-start" onClick={handleCreate}>
                 <Plus className="size-4" aria-hidden="true" />
                 {intl.formatMessage({ id: "workflows.hub.create" })}
               </Button>

@@ -4407,6 +4407,7 @@ const enUS: Record<string, string> = {
   "settings.acp.builtinGroup": "Built-in",
   "settings.acp.customGroup": "Custom",
   "settings.acp.builtinBadge": "Built-in",
+  "settings.acp.available": "Available",
   "settings.acp.versionUnknown": "Unknown version",
   "settings.acp.notInstalled": "Not installed",
   "settings.acp.registryVersion": "Latest {version}",
@@ -5843,6 +5844,9 @@ const enUS: Record<string, string> = {
   "settings.subagents.form.description.label": "Description",
   "settings.subagents.form.description.placeholder": "Short description shown to the model",
   "settings.subagents.form.model.label": "Model",
+  "settings.subagents.acp.unavailable": "ACP agent catalog is unavailable for this device scope.",
+  "settings.subagents.acp.toolsManaged":
+    "Tools for an ACP subagent are managed by the external agent.",
   "settings.subagents.form.permissionMode.label": "Permission mode",
   "settings.subagents.form.maxTurns.label": "Max turns",
   "settings.subagents.form.maxTurns.placeholder": "Inherit",

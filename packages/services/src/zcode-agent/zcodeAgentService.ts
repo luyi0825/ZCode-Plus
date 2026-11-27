@@ -6,6 +6,7 @@ import {
   type V4SessionDeletionPreviewBatchItem,
 } from "@zcode/shared/zcode-protocol-v4";
 import { sessionLifecycleSnapshotSchema, type SessionLifecycleSnapshot } from "@zcode/shared";
+import { resolveExternalAgentHomeEnv } from "@zcode/shared";
 import { credentialCipherRequestSchema } from "@zcode/shared";
 import {
   executeCredentialCipherRequest,
@@ -8216,10 +8217,16 @@ export function createZCodeAgentService(
         localCommand,
       );
       if (!upgrade) throw new Error("该 ACP agent 没有可用的升级通道。");
+      // dev 隔离 home 会让 qodercli update 装到 devHome；升级必须与 ACP spawn 一样还原真实 home。
       const result = spawnSync(upgrade.command, upgrade.args, {
         encoding: "utf8",
         timeout: 300_000,
         windowsHide: true,
+        env: {
+          ...process.env,
+          ...resolveExternalAgentHomeEnv(process.env),
+          ...resolved?.env,
+        },
         shell: /\.(cmd|bat)$/i.test(upgrade.command),
       });
       const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();

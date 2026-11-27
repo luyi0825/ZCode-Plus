@@ -92,10 +92,14 @@ export {
   acpCustomAgentSchema,
   acpCustomAgentSaveInputSchema,
   acpAgentsFileSchema,
+  acpSubagentBackendSelectionSchema,
+  acpResolvedBackendSchema,
   type AcpAgentCatalogEntry,
   type AcpCustomAgent,
   type AcpCustomAgentSaveInput,
   type AcpAgentsFile,
+  type AcpSubagentBackendSelection,
+  type AcpResolvedBackend,
 } from "./acp-agent-catalog.js";
 export {
   ZCODE_ENV,
@@ -384,6 +388,7 @@ export * from "./coding-plan-reset.js";
 export * from "./highspeed.js";
 export {
   parseSubagentMarkdownSelection,
+  parseSubagentMarkdownAcpSelection,
   formatSubagentMarkdownModel,
 } from "./subagent-markdown-selection.js";
 export * from "./memoryDiagnostics.js";

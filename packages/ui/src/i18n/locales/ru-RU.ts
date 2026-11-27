@@ -4045,6 +4045,7 @@ const ruRU: Record<string, string> = {
   "settings.acp.builtinGroup": "Встроенные",
   "settings.acp.customGroup": "Пользовательские",
   "settings.acp.builtinBadge": "Встроенный",
+  "settings.acp.available": "Доступно",
   "settings.acp.add": "Зарегистрировать агента",
   "settings.acp.edit": "Изменить",
   "settings.acp.delete": "Удалить",

@@ -85,7 +85,11 @@ return result2;
   遮蔽事实。只写 declarative 格式；不允许覆盖异格式同名文件（报 target_exists）。
 - `workflows/updateMeta`：declarative kind 时读 YAML、仅替换
   description/whenToUse、保留 steps 重写。
-- `workflows/delete|runs|move|save|forRun` 不变（save/forRun 仅产出脚本档）。
+- `workflows/delete|move|save|forRun` 不变（save/forRun 仅产出脚本档）。
+- `workflows/runs`：run 行新增可选 `progress`：
+  `{ totalSteps, settledSteps, runningSteps, failedSteps, currentPhase? }`。仅 pending/running
+  行聚合，字段由 journal 的 `run-launched.phaseNames`、节点状态计数与最后一条 `phase-entered`
+  生成；老 journal 无该能力时字段缺席，UI 退化为状态词。
 
 改动文件：`packages/shared/src/zcode-protocol/index.ts`（方法名 + schema）→
 `bootstrap/src/zcode-protocol/saved-workflows.ts`（新 op）+ `server.ts`（case）→
@@ -112,6 +116,8 @@ CLI 回归（`pnpm --dir apps/zcode-cli` 对应包入口）：
 - store：双格式 list / 同名遮蔽 / exists / shadowing / move。
 - 启动：declarative 编译注入 skillPort 正文；未知技能拒绝且零 submit；
   模型 9011 拒绝路径不变。
+- 进度：journal `getRunProgressSummary` 返回阶段总数、节点结算/运行/失败计数与当前阶段；
+  `workflows/runs` 只为活动 run 附带摘要，终态与不支持该读面的 journal 不带字段。
 
 GUI 验收场景见根 spec。验证矩阵：根 `pnpm typecheck` / `pnpm lint` +
 CLI typecheck / lint / 受影响包测试。

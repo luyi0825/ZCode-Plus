@@ -4,7 +4,7 @@
 // handlers.onEvent；权限经 handlers.onRequestPermission 往返。
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
-import { ZCODE_REAL_HOME_ENV } from "@zcode/shared";
+import { resolveExternalAgentHomeEnv } from "@zcode/shared";
 import {
   ClientSideConnection,
   PROTOCOL_VERSION,
@@ -28,15 +28,6 @@ const CLIENT_INFO: Implementation = { name: "zcode", version: "0.1.0" };
 // dev 独立 home 会把 HOME/USERPROFILE 指向隔离目录，但外部 agent（qodercli 等）的登录态
 // 与配置在真实用户 home 下；spawn 时必须还原，否则 ACP agent 读不到凭据而鉴权失败。
 // 未隔离运行（无 ZCODE_REAL_HOME）时保持继承 env 不变。见 docs/dev-storage-isolation.md。
-function resolveAcpAgentHomeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const realHome = env[ZCODE_REAL_HOME_ENV]?.trim();
-  if (!realHome) {
-    return {};
-  }
-  return process.platform === "win32"
-    ? { HOME: realHome, USERPROFILE: realHome }
-    : { HOME: realHome };
-}
 
 /** 提供哪些 fs/terminal 端口就 advertise 哪些能力（initialize 协商）。 */
 function buildClientCapabilities(handlers: AcpBridgeHandlers): ClientCapabilities {
@@ -137,7 +128,7 @@ export function createAcpClient(
 ): AcpConnection {
   const child = spawn(config.command, config.args ?? [], {
     cwd: config.cwd,
-    env: { ...process.env, ...resolveAcpAgentHomeEnv(process.env), ...config.env },
+    env: { ...process.env, ...resolveExternalAgentHomeEnv(process.env), ...config.env },
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
     // Windows 的 npm 全局 shim 是 .cmd/.bat，Node 要求经 shell 启动（CVE 修复后的强制约束）；
@@ -156,9 +147,10 @@ export function createAcpClient(
   const connection = createAcpConnection(stream, handlers);
   let closing = false;
   let closePromise: Promise<void> | undefined;
+  let spawnError: Error | undefined;
   const fail = (error: Error) => {
     if (closing) return;
-    handlers.onError?.(error);
+    handlers.onError?.(spawnError ?? error);
     closePromise ??= doClose();
     void closePromise;
   };
@@ -169,7 +161,10 @@ export function createAcpClient(
     if (child.pid !== undefined) child.kill();
     await exited;
   };
-  child.once("error", (error) => fail(error));
+  child.once("error", (error) => {
+    spawnError = error;
+    fail(error);
+  });
   child.once("exit", (code, signal) => {
     if (!closing) fail(new Error(`ACP agent exited unexpectedly (code=${code}, signal=${signal})`));
   });
@@ -180,7 +175,13 @@ export function createAcpClient(
     get agentInfo() {
       return connection.agentInfo;
     },
-    initialize: () => connection.initialize(),
+    async initialize() {
+      try {
+        return await connection.initialize();
+      } catch (error) {
+        throw spawnError ?? error;
+      }
+    },
     newSession: (params) => connection.newSession(params),
     loadSession: (params) => connection.loadSession(params),
     prompt: (params) => connection.prompt(params),

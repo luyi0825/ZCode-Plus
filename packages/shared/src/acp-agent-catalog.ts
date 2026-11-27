@@ -13,6 +13,8 @@ export const ACP_AGENT_CATALOG: readonly AcpAgentCatalogEntry[] = [
   { id: "gemini", displayName: "Gemini CLI" },
   { id: "opencode", displayName: "OpenCode" },
   { id: "kimi", displayName: "Kimi CLI" },
+  { id: "codex", displayName: "Codex CLI" },
+  { id: "pi", displayName: "Pi" },
 ];
 
 /**
@@ -73,3 +75,26 @@ export const acpAgentsFileSchema = z.object({
   disabledAgentIds: z.array(z.string().min(1).max(128)).max(256).optional(),
 });
 export type AcpAgentsFile = z.infer<typeof acpAgentsFileSchema>;
+
+/** 子智能体持久化的 ACP 选择；renderer/Core 只持有注册表 id 与模型 id。 */
+export const acpSubagentBackendSelectionSchema = z
+  .object({
+    kind: z.literal("acp"),
+    backendId: z.string().min(1).max(128),
+    modelId: z.string().min(1).max(256).optional(),
+  })
+  .strict();
+export type AcpSubagentBackendSelection = z.infer<typeof acpSubagentBackendSelectionSchema>;
+
+/** Host -> CLI stdio 的受控 ACP 启动配置，不进入 renderer 或 Core profile。 */
+export const acpResolvedBackendSchema = z
+  .object({
+    kind: z.literal("acp"),
+    command: z.string().min(1).max(512),
+    args: z.array(z.string().max(512)).max(64).optional(),
+    env: z.record(z.string().min(1).max(256), z.string().max(4096)).optional(),
+    displayName: z.string().min(1).max(120),
+    id: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+export type AcpResolvedBackend = z.infer<typeof acpResolvedBackendSchema>;

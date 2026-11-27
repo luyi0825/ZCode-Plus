@@ -116,13 +116,15 @@ export async function writeOfficialPluginRuntimeManifest(
   );
 }
 
-export function officialPluginHostPrefixArgs(): string[] | undefined {
-  if (isSeaRuntime()) return [ZCODE_PLUGIN_HOST_COMMAND];
+export function officialPluginHostPrefixArgs(
+  command: string = ZCODE_PLUGIN_HOST_COMMAND,
+): string[] | undefined {
+  if (isSeaRuntime()) return [command];
 
   const entrypoint = process.argv[1];
   if (!entrypoint) return undefined;
 
-  return [...process.execArgv, resolve(entrypoint), ZCODE_PLUGIN_HOST_COMMAND];
+  return [...process.execArgv, resolve(entrypoint), command];
 }
 
 function isSeaRuntime(): boolean {

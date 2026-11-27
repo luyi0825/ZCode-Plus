@@ -1,4 +1,5 @@
 import { decodeCustomModelValue, encodeCustomModelValue } from "./custom-model-value.js";
+import { acpSubagentBackendSelectionSchema } from "./acp-agent-catalog.js";
 import {
   migrateLegacyModelProviderId,
   migrateLegacyOfficialGlmModelId,
@@ -29,6 +30,20 @@ export function parseSubagentMarkdownSelection(
   const reasoningLevel =
     typeof frontmatter.thoughtLevel === "string" ? frontmatter.thoughtLevel.trim() : "";
   return reasoningLevel ? { ...selection, options: { reasoningLevel } } : selection;
+}
+
+export function parseSubagentMarkdownAcpSelection(
+  frontmatter: Record<string, unknown>,
+): import("./acp-agent-catalog.js").AcpSubagentBackendSelection | undefined {
+  const backendId = typeof frontmatter.acpAgentId === "string" ? frontmatter.acpAgentId.trim() : "";
+  if (!backendId) return undefined;
+  const modelId = typeof frontmatter.acpModelId === "string" ? frontmatter.acpModelId.trim() : "";
+  const parsed = acpSubagentBackendSelectionSchema.safeParse({
+    kind: "acp",
+    backendId,
+    ...(modelId ? { modelId } : {}),
+  });
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** 普通 ID 保持可读；分隔符或 custom: 前缀会与解析格式冲突，须用既有编码无损保存。 */

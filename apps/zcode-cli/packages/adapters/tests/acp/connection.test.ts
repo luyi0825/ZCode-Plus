@@ -275,8 +275,10 @@ describe("createAcpClient（spawn 真实进程）", () => {
     );
     // spawn error 是异步事件；主动 close 会抑制后续错误上报，所以先等错误到达。
     await errored.promise;
+    await expect(connection.initialize()).rejects.toThrow(/spawn zcode-acp-nonexistent-agent ENOENT/u);
     await connection.close();
     expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toMatch(/spawn zcode-acp-nonexistent-agent ENOENT/u);
   });
 
   it("dev 隔离 home 下 spawn 还原真实 home（ZCODE_REAL_HOME）", async () => {

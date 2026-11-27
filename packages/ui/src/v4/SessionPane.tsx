@@ -184,6 +184,7 @@ import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
+  createAcpComposerSubmissionConfig,
   createComposerSubmissionConfig,
   resolveSessionModelUnavailable,
   type ComposerSubmissionConfig,
@@ -610,8 +611,21 @@ export function useSessionPaneLease(sessionId: string | null, layer: object) {
 function createSubmissionConfigReader(
   draftConfigRef: ReturnType<typeof useDraftConfigControl>["draftConfigRef"],
   modelSelectionView: Parameters<typeof createComposerSubmissionConfig>[1],
+  snapshotRef: { current: ConversationSnapshot | null },
+  sessionIdRef: { current: string | null },
 ) {
-  return () => createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
+  return () => {
+    const sessionId = sessionIdRef.current;
+    const snapshot = snapshotRef.current;
+    if (
+      sessionId !== null &&
+      snapshot?.sessionId === sessionId &&
+      snapshot.config.agentBackend?.id
+    ) {
+      return createAcpComposerSubmissionConfig(draftConfigRef.current);
+    }
+    return createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
+  };
 }
 
 function createDraftConfigReader(
@@ -2053,13 +2067,23 @@ export function SessionPane({
   }, [draftConfigRef, modelSelectionView?.revision, sessionId, workspaceIdentity, workspacePath]);
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView);
   const createSubmissionFromComposer = useMemo(
-    () => createSubmissionConfigReader(draftConfigRef, modelSelectionView),
+    () =>
+      createSubmissionConfigReader(draftConfigRef, modelSelectionView, snapshotRef, sessionIdRef),
     [draftConfigRef, modelSelectionView],
   );
-  const composerSubmissionReady = useMemo(
-    () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
-    [draftConfig, modelSelectionView],
-  );
+  const composerSubmissionReady = useMemo(() => {
+    const submission =
+      sessionId !== null && snapshot?.sessionId === sessionId && snapshot.config.agentBackend?.id
+        ? createAcpComposerSubmissionConfig(draftConfig)
+        : createComposerSubmissionConfig(draftConfig, modelSelectionView);
+    return submission !== null;
+  }, [
+    draftConfig,
+    modelSelectionView,
+    sessionId,
+    snapshot?.config.agentBackend?.id,
+    snapshot?.sessionId,
+  ]);
   // 会话常驻模型已不在 Registry（套餐到期 / 切账号）时，View 只给出 selectionIssue、draftConfig 没有模型，
   // 提交门禁会静默禁用发送；这里把同一个 selectionIssue 派生成一条可关闭的横幅，告诉用户去重选模型。
   const [dismissedModelUnavailableKey, setDismissedModelUnavailableKey] = useState<string | null>(
@@ -2279,16 +2303,22 @@ export function SessionPane({
       // 加速轮 payload 的 modelSelection 会被执行材料覆盖为隐藏加速 Provider；Recent 记录的是
       // 用户在 Composer 的原始选择（新任务草稿的模型种子），加速轮必须由调用方传入发送前
       // 冻结的 submission（spec §5.1）。接纳写入另有加速身份兜底拦截。
-      const recentSubmission = recentSubmissionOverride ?? submission;
+      const recentSubmission =
+        recentSubmissionOverride ?? (submission?.modelSelection ? submission : undefined);
       // 发送时固定组织归属；同 cwd 可属于多个项目，切页和迟到 ACK 不得改写目标。
       let recentScope =
         creationProjectId === undefined
           ? newTaskComposerScope
           : { ...newTaskComposerScope, projectId: creationProjectId };
       // 在异步查询归属前冻结选择与发起顺序，避免慢查询把早发命令排成最新。
-      const recentReceipt = recentSubmission
-        ? prepareComposerRecentReceipt(recentScope, recentSubmission)
-        : undefined;
+      const recentModelSelection = recentSubmission?.modelSelection;
+      const recentReceipt =
+        recentSubmission && recentModelSelection
+          ? prepareComposerRecentReceipt(recentScope, {
+              modelSelection: recentModelSelection,
+              mode: recentSubmission.mode,
+            })
+          : undefined;
       if (recentSubmission && sessionId && targetSessionId) {
         recentScope = await resolveRecentScope(targetSessionId);
       }
@@ -2298,7 +2328,7 @@ export function SessionPane({
           ? readPendingTaskDraft(recentScope)
           : null;
       const acceptSelection =
-        submission && (sessionId === null || targetSessionId === sessionId)
+        submission?.modelSelection && (sessionId === null || targetSessionId === sessionId)
           ? captureAcceptedModelSelection(submission.modelSelection)
           : undefined;
       const envelope = createCommandEnvelope({
@@ -3759,7 +3789,7 @@ export function SessionPane({
         case "compact":
           type = "compact";
           // 旧命令丢掉 Composer 选择，摘要因此沿用旧会话模型；固定本次提交，后续改选不回写。
-          if (!submission) return false;
+          if (!submission?.modelSelection) return false;
           payload = { modelSelection: submission.modelSelection };
           break;
         case "sendGoalCommand":
@@ -4066,7 +4096,10 @@ export function SessionPane({
         return "confirmationRequired" as const;
       }
       // slash 命令优先：已有 session 直接消费；draft 首发 /goal 复用同一个预热会话。
-      if (slashCommand === null || slashCommand.kind === "sendGoalCommand") {
+      if (
+        submission.modelSelection &&
+        (slashCommand === null || slashCommand.kind === "sendGoalCommand")
+      ) {
         const original = submission.modelSelection;
         const chosen = await recommendStartPlan(original);
         if (!chosen) return "blocked" as const;
@@ -4087,7 +4120,7 @@ export function SessionPane({
         const projectId = useZCodeSessionStore
           .getState()
           .getWorkspaceState(workspacePath, workspaceIdentity).draftProjectId;
-        if (!service || !projectId) return "blocked" as const;
+        if (!service || !projectId || !submission.modelSelection) return "blocked" as const;
         if (slashCommand !== null) {
           toast(intl.formatMessage({ id: "git.managedWorktree.error.slash-unsupported" }));
           return "blocked" as const;
@@ -4201,11 +4234,13 @@ export function SessionPane({
       // admission 写出后的失败或 transport error 不能证明 CLI 没有执行；保留原 binding
       // 的 pending 生命周期，交给 Composer 保留输入，禁止自动换会话/command 重发。
       // 附件 ref 已在 composer 预传状态机中收口。
-      const highspeed = await prepareHighspeedSendContext(
-        targetSessionId,
-        prepareHighspeedTurn,
-        submission.modelSelection,
-      );
+      const highspeed: HighspeedSendContext = submission.modelSelection
+        ? await prepareHighspeedSendContext(
+            targetSessionId,
+            prepareHighspeedTurn,
+            submission.modelSelection,
+          )
+        : { override: {} };
       const ack = await dispatchSubmissionCommand(
         "sendText",
         {
@@ -4241,7 +4276,7 @@ export function SessionPane({
         undefined,
         undefined,
         // Recent 记录加速前的 Composer 原始选择，不用被覆盖的 payload Selection。
-        submission,
+        submission.modelSelection ? submission : undefined,
       );
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired" as const;
@@ -6580,17 +6615,7 @@ export function SessionPane({
         sessionId ? handleSelectSessionAgentBackendThoughtLevel : undefined
       }
       onSelectAgentBackendMode={acpBackendSupported ? handleDraftSelectAgentBackendMode : undefined}
-      onSelectSessionAgentBackendMode={
-        sessionId ? handleSelectSessionAgentBackendMode : undefined
-      }
-      onOpenRunningBackgroundWorks={
-        sessionId && runningBackgroundWorkCount > 0 ? handleOpenRunningBackgroundWorks : undefined
-      }
-      backgroundWorkOpenTarget={soleRunningWorkflowRunTarget ? "workflow-run" : "panel"}
-      // 父轮结束后 subagents.running 的目录投影可能短暂落后于仍为 running 的
-      // backgroundWorks；Composer 若直接读目录会提前隐藏 Agent 入口。这里复用状态面板按
-      // childSessionId 精确回退后的计数，让两个入口共享同一份运行态真值。
-      runningSubagentCount={runningAgentCount}
+      onSelectSessionAgentBackendMode={sessionId ? handleSelectSessionAgentBackendMode : undefined}
       onRecoverCustomModelSelection={handleRecoverCustomModelSelection}
       onSendCompressionCommand={handleSendCompressionCommand}
       modelGuide={modelGuide}

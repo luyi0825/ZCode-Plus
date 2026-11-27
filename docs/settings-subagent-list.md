@@ -37,6 +37,8 @@ device offline       -> no services (fail-closed notice)       -> no read, no wr
   is; its reasoning effort is kept and the control shows "Reasoning effort unavailable", not a
   loading spinner. A remote project still reads the model catalog of that project's Host. The page never
   borrows the catalog of the base Host or of another device.
+- ACP backend/model choices follow the same target authority. A remote User without an ACP
+  service shows the catalog as unavailable; a remote Project uses that Host's ACP registry.
 - A User mutation refreshes already loaded subagent contexts belonging to that service
   authority. Workspace mutations refresh only the matching workspace identity. A stale
   response from a previous target must not overwrite the current projection; a late home

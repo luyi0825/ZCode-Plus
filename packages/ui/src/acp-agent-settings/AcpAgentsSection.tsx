@@ -262,126 +262,137 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
   const renderAgentRow = (entry: { id: string; displayName: string }, custom?: AcpCustomAgent) => {
     const info = versions?.find((row) => row.id === entry.id);
     const enabled = info?.enabled ?? true;
+    const available = info?.installed === true || info?.launchSource === "registry";
     const upgradeable =
       info?.upgradeCommand != null &&
-      (!info.installed ||
-        (info.localVersion != null &&
+      (!available ||
+        (info.installed &&
+          info.localVersion != null &&
           info.registryVersion != null &&
           info.localVersion !== info.registryVersion));
+    const displayVersion =
+      (info?.installed ? info.localVersion : undefined) ?? info?.registryVersion;
     return (
-    <div
-      key={entry.id}
-      className="flex items-center gap-3 px-3 py-2.5"
-      data-testid="acp-agent-row"
-      data-agent-id={entry.id}
-    >
-      <Switch
-        checked={enabled}
-        disabled={togglingId !== null || !agentService.setAcpAgentEnabled}
-        data-testid="acp-agent-enabled-switch"
-        aria-label={intl.formatMessage({ id: "settings.acp.toggleAria" }, { name: entry.displayName })}
-        onCheckedChange={(checked) => void handleToggleEnabled(entry.id, checked)}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-ui-base font-medium text-foreground">
-            {entry.displayName}
-          </span>
-          {custom ? null : (
-            <Badge variant="secondary">
-              {intl.formatMessage({ id: "settings.acp.builtinBadge" })}
-            </Badge>
+      <div
+        key={entry.id}
+        className="flex items-center gap-3 px-3 py-2.5"
+        data-testid="acp-agent-row"
+        data-agent-id={entry.id}
+      >
+        <Switch
+          checked={enabled}
+          disabled={togglingId !== null || !agentService.setAcpAgentEnabled}
+          data-testid="acp-agent-enabled-switch"
+          aria-label={intl.formatMessage(
+            { id: "settings.acp.toggleAria" },
+            { name: entry.displayName },
           )}
-          {info ? (
-            <Badge variant="outline" data-testid="acp-agent-version">
-              {info.installed
-                ? (info.localVersion ?? intl.formatMessage({ id: "settings.acp.versionUnknown" }))
-                : intl.formatMessage({ id: "settings.acp.notInstalled" })}
-            </Badge>
-          ) : null}
-          {info?.registryVersion ? (
-            <Badge variant="outline" data-testid="acp-agent-registry-version">
-              {intl.formatMessage(
-                { id: "settings.acp.registryVersion" },
-                { version: info.registryVersion },
-              )}
-            </Badge>
-          ) : null}
+          onCheckedChange={(checked) => void handleToggleEnabled(entry.id, checked)}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-ui-base font-medium text-foreground">
+              {entry.displayName}
+            </span>
+            {custom ? null : (
+              <Badge variant="secondary">
+                {intl.formatMessage({ id: "settings.acp.builtinBadge" })}
+              </Badge>
+            )}
+            {info ? (
+              <Badge variant="outline" data-testid="acp-agent-version">
+                {displayVersion ??
+                  (info.installed
+                    ? intl.formatMessage({ id: "settings.acp.versionUnknown" })
+                    : intl.formatMessage({ id: "settings.acp.notInstalled" }))}
+              </Badge>
+            ) : null}
+            {info?.installed &&
+            info.localVersion != null &&
+            info.registryVersion != null &&
+            info.localVersion !== info.registryVersion ? (
+              <Badge variant="outline" data-testid="acp-agent-registry-version">
+                {intl.formatMessage(
+                  { id: "settings.acp.registryVersion" },
+                  { version: info.registryVersion },
+                )}
+              </Badge>
+            ) : null}
+          </div>
+          <div className="truncate font-mono text-ui-sm text-foreground-subtle">
+            {custom ? [custom.command, ...(custom.args ?? [])].join(" ") : entry.id}
+          </div>
         </div>
-        <div className="truncate font-mono text-ui-sm text-foreground-subtle">
-          {custom ? [custom.command, ...(custom.args ?? [])].join(" ") : entry.id}
-        </div>
-      </div>
-      {upgradeable ? (
+        {upgradeable ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="acp-agent-upgrade"
+            disabled={upgradingId !== null}
+            onClick={() => void handleUpgrade(info!)}
+          >
+            {upgradingId === entry.id ? (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
+            ) : (
+              <ArrowUpCircle data-icon="inline-start" aria-hidden="true" />
+            )}
+            {intl.formatMessage({
+              id: info?.installed ? "settings.acp.upgrade" : "settings.acp.install",
+            })}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"
           size="sm"
-          data-testid="acp-agent-upgrade"
-          disabled={upgradingId !== null}
-          onClick={() => void handleUpgrade(info!)}
+          data-testid="acp-agent-test"
+          disabled={testDisabled || testingId !== null}
+          onClick={() => void handleTest(entry.id)}
         >
-          {upgradingId === entry.id ? (
+          {testingId === entry.id ? (
             <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
           ) : (
-            <ArrowUpCircle data-icon="inline-start" aria-hidden="true" />
+            <PlugZap data-icon="inline-start" aria-hidden="true" />
           )}
-          {intl.formatMessage({
-            id: info?.installed ? "settings.acp.upgrade" : "settings.acp.install",
-          })}
+          {intl.formatMessage({ id: "settings.acp.test" })}
         </Button>
-      ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        data-testid="acp-agent-test"
-        disabled={testDisabled || testingId !== null}
-        onClick={() => void handleTest(entry.id)}
-      >
-        {testingId === entry.id ? (
-          <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
-        ) : (
-          <PlugZap data-icon="inline-start" aria-hidden="true" />
-        )}
-        {intl.formatMessage({ id: "settings.acp.test" })}
-      </Button>
-      {custom ? (
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            data-testid="acp-agent-edit"
-            aria-label={intl.formatMessage({ id: "settings.acp.edit" })}
-            onClick={() => {
-              setFormError(null);
-              setForm({
-                editingId: custom.id,
-                displayName: custom.displayName,
-                command: custom.command,
-                argsText: (custom.args ?? []).join("\n"),
-                envText: Object.entries(custom.env ?? {})
-                  .map(([key, value]) => `${key}=${value}`)
-                  .join("\n"),
-              });
-            }}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            data-testid="acp-agent-delete"
-            aria-label={intl.formatMessage({ id: "settings.acp.delete" })}
-            onClick={() => void handleDelete(custom)}
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
-        </>
-      ) : null}
-    </div>
+        {custom ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-testid="acp-agent-edit"
+              aria-label={intl.formatMessage({ id: "settings.acp.edit" })}
+              onClick={() => {
+                setFormError(null);
+                setForm({
+                  editingId: custom.id,
+                  displayName: custom.displayName,
+                  command: custom.command,
+                  argsText: (custom.args ?? []).join("\n"),
+                  envText: Object.entries(custom.env ?? {})
+                    .map(([key, value]) => `${key}=${value}`)
+                    .join("\n"),
+                });
+              }}
+            >
+              <Pencil aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-testid="acp-agent-delete"
+              aria-label={intl.formatMessage({ id: "settings.acp.delete" })}
+              onClick={() => void handleDelete(custom)}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </>
+        ) : null}
+      </div>
     );
   };
 

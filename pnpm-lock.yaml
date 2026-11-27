@@ -443,6 +443,9 @@ importers:
 
   apps/zcode-cli/packages/cli:
     dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.0.0
+        version: 2.0.0
       '@napi-rs/keyring':
         specifier: 2.1.2
         version: 2.1.2

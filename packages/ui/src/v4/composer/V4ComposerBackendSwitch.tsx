@@ -19,6 +19,7 @@ import { useZCodeAgentService } from "@/hooks/useZCodeAgentService.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import type { IZCodeAgentService } from "@zcode/services";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
 
 const NATIVE_BACKEND_VALUE = "native";
@@ -32,19 +33,24 @@ const NATIVE_BACKEND_VALUE = "native";
 function V4ComposerBackendSwitchImpl({
   agentBackendId,
   disabled,
+  agentService: agentServiceOverride,
+  returnFocusSelector = `[data-testid="${TID_V4_COMPOSER_INPUT}"]`,
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSelectAgentBackend,
 }: {
   agentBackendId: string | undefined;
   disabled: boolean;
+  agentService?: Pick<IZCodeAgentService, "listCustomAcpAgents" | "listAcpAgentDisabledIds">;
+  returnFocusSelector?: string | null;
   activeConfigPicker: V4ComposerConfigPicker | null;
   onConfigPickerOpenChange: (picker: V4ComposerConfigPicker, open: boolean) => void;
   onSelectAgentBackend: (agentBackendId: string | undefined) => void;
 }) {
   const { intl } = useZCodeIntl();
   // 注册表是 Host 全局事实（~/.zcode/v2/acp-agents.json），用全局服务读取，不依赖具体 workspace。
-  const agentService = useZCodeAgentService();
+  const routedAgentService = useZCodeAgentService();
+  const agentService = agentServiceOverride ?? routedAgentService;
   const [customAgents, setCustomAgents] = useState<AcpCustomAgent[]>([]);
   const [disabledIds, setDisabledIds] = useState<string[]>([]);
   const pickerOpen = activeConfigPicker === "agentBackend";
@@ -88,6 +94,9 @@ function V4ComposerBackendSwitchImpl({
   const nativeLabel = intl.formatMessage({
     id: "chat.toolbar.agentBackend.native",
   });
+  const selectLabel = intl.formatMessage({
+    id: "chat.toolbar.agentBackend.label",
+  });
   const label = agentBackendId
     ? (allEntries.find((entry) => entry.id === agentBackendId)?.displayName ?? agentBackendId)
     : nativeLabel;
@@ -96,10 +105,7 @@ function V4ComposerBackendSwitchImpl({
       open={pickerOpen}
       onOpenChange={(open) => onConfigPickerOpenChange("agentBackend", open)}
     >
-      <ControlHintTooltip
-        title={intl.formatMessage({ id: "chat.toolbar.agentBackend.label" })}
-        open={pickerOpen ? false : undefined}
-      >
+      <ControlHintTooltip title={label} open={pickerOpen ? false : undefined}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -107,9 +113,7 @@ function V4ComposerBackendSwitchImpl({
             disabled={disabled}
             data-testid={TID_CHAT_AGENT_BACKEND_SELECT_TRIGGER}
             data-composer-collapse-priority="1"
-            aria-label={intl.formatMessage({
-              id: "chat.toolbar.agentBackend.label",
-            })}
+            aria-label={`${selectLabel}: ${label}`}
             className="group/backend h-7 gap-1 rounded-lg px-2 text-ui-base text-foreground-subtle data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0"
           >
             <BotIcon className="size-4" />
@@ -126,10 +130,8 @@ function V4ComposerBackendSwitchImpl({
         className="w-56"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (!isCoarseTouchDevice())
-            document
-              .querySelector<HTMLElement>(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`)
-              ?.focus();
+          if (returnFocusSelector !== null && !isCoarseTouchDevice())
+            document.querySelector<HTMLElement>(returnFocusSelector)?.focus();
         }}
       >
         <DropdownMenuRadioGroup

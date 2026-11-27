@@ -1,5 +1,8 @@
 import { parseAgentFrontmatter, splitMarkdownFrontmatter } from "./subagent-profile-frontmatter.js";
-import { parseSubagentMarkdownSelection } from "./subagent-markdown-selection.js";
+import {
+  parseSubagentMarkdownSelection,
+  parseSubagentMarkdownAcpSelection,
+} from "./subagent-markdown-selection.js";
 import type { AgentPermissionMode } from "./subagents-types.js";
 import type {
   AgentProfile,
@@ -57,6 +60,7 @@ export function parseAgentProfileFromMarkdown(input: {
   }
 
   const modelSelection = parseSubagentMarkdownSelection(frontmatter);
+  const agentBackend = parseSubagentMarkdownAcpSelection(frontmatter);
   const color = normalizeColor(scalarString(frontmatter.color));
   const parsedPermissionMode = normalizePermissionMode(scalarString(frontmatter.permissionMode));
   // 修复原因：项目级 subagent markdown 属于仓库输入，不能通过 frontmatter 把
@@ -92,6 +96,7 @@ export function parseAgentProfileFromMarkdown(input: {
       systemPrompt: parsed.body.trim(),
       ...(input.path ? { path: input.path } : {}),
       ...(modelSelection ? { modelSelection } : {}),
+      ...(agentBackend ? { agentBackend } : {}),
       ...(color ? { color } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(maxTurns ? { maxTurns } : {}),

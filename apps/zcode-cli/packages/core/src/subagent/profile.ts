@@ -3,7 +3,7 @@ import { GENERAL_PURPOSE_AGENT_TYPE, buildGeneralPurposeSystemPrompt } from "./g
 import { EXPLORE_AGENT_TYPE } from "./explore.js";
 import { formatExploreAllowedToolsForAgentDescription } from "./explore-tools.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
-import type { ModelSelection, AgentProfile } from "@zcode/shared";
+import type { ModelSelection, AgentProfile, AcpSubagentBackendSelection } from "@zcode/shared";
 export { parseAgentProfileFromMarkdown } from "@zcode/shared";
 export type {
   AgentProfile,
@@ -19,9 +19,12 @@ export const DEFAULT_SUBAGENT_TYPE = GENERAL_PURPOSE_AGENT_TYPE;
 export type BuiltInSubagentModelSelectionOverrides = Partial<
   Record<typeof DEFAULT_SUBAGENT_TYPE | typeof EXPLORE_AGENT_TYPE, ModelSelection>
 >;
+export type BuiltInSubagentAcpOverrides = Partial<
+  Record<typeof DEFAULT_SUBAGENT_TYPE | typeof EXPLORE_AGENT_TYPE, AcpSubagentBackendSelection>
+>;
 
 export function createBuiltInExploreAgentProfile(
-  options: { modelSelection?: ModelSelection } = {},
+  options: { modelSelection?: ModelSelection; agentBackend?: AcpSubagentBackendSelection } = {},
 ): AgentProfile {
   return {
     name: EXPLORE_AGENT_TYPE,
@@ -30,6 +33,7 @@ export function createBuiltInExploreAgentProfile(
     color: "cyan",
     injectAgentsMd: false,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.agentBackend ? { agentBackend: options.agentBackend } : {}),
     source: "built-in",
     systemPrompt: "",
     tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
@@ -47,20 +51,24 @@ export function normalizeAgentProfiles(
   profiles: readonly AgentProfile[],
   options: {
     builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
+    builtInAcpOverrides?: BuiltInSubagentAcpOverrides;
   } = {},
 ): AgentProfile[] {
   const overrides = options.builtInModelSelectionOverrides ?? {};
+  const acpOverrides = options.builtInAcpOverrides ?? {};
   const active = new Map<string, AgentProfile>();
   active.set(
     DEFAULT_SUBAGENT_TYPE,
     createBuiltInGeneralPurposeAgentProfile({
       modelSelection: overrides[DEFAULT_SUBAGENT_TYPE],
+      agentBackend: acpOverrides[DEFAULT_SUBAGENT_TYPE],
     }),
   );
   active.set(
     EXPLORE_AGENT_TYPE,
     createBuiltInExploreAgentProfile({
       modelSelection: overrides[EXPLORE_AGENT_TYPE],
+      agentBackend: acpOverrides[EXPLORE_AGENT_TYPE],
     }),
   );
   for (const profile of profiles) {
@@ -70,7 +78,7 @@ export function normalizeAgentProfiles(
 }
 
 export function createBuiltInGeneralPurposeAgentProfile(
-  options: { modelSelection?: ModelSelection } = {},
+  options: { modelSelection?: ModelSelection; agentBackend?: AcpSubagentBackendSelection } = {},
 ): AgentProfile {
   return {
     name: DEFAULT_SUBAGENT_TYPE,
@@ -80,6 +88,7 @@ export function createBuiltInGeneralPurposeAgentProfile(
     color: "blue",
     injectAgentsMd: true,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.agentBackend ? { agentBackend: options.agentBackend } : {}),
     source: "built-in",
     systemPrompt: buildGeneralPurposeSystemPrompt(),
     tools: ["*"],

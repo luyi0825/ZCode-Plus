@@ -242,6 +242,15 @@ Settings CRUD 使用独立的无 provider-request E2E 验证保存产物，不�
 
 Settings 保存与清空覆盖由 UI/service 单测覆盖。SHR01-SHR03 的真实 Desktop E2E 验证已有 session 的下一轮 spawn、失败 child 恢复及同轮保持旧配置，见 [配置刷新验收](./subagent-runtime-refresh.md)。
 
+## ACP 子智能体覆盖
+
+- 所有来源的子智能体都新增 `agentBackend: { kind: "acp", backendId, modelId? }`；ACP 在场时替代原生 ModelSelection 执行，但原生 model/thoughtLevel 可继续保留供切回。
+- 自定义用户/项目 Markdown 使用 `acpAgentId` / `acpModelId`；内置/插件使用 `agents-state.json` 的 `builtInAcpOverrides` / `pluginAgentAcpOverrides`。旧文件缺字段按空覆盖，不做破坏性迁移。
+- 行内控件与自定义表单都先选后端，再按后端显示 ACP 模型或原生模型/reasoning；ACP 模式不读取原生目录作为门禁。
+- Host 在 `subagents/readRuntimeConfig` 中把 backendId 解析为受控 launch config；Core 只消费 ID/modelId，bootstrap 的 `AcpChildExecutor` 复用 `AcpSessionRuntime`。
+- 原生 tools/skills/MCP/maxTurns 不应用到 ACP child；权限请求经父会话 broker，active SendMessage 拒绝，terminal 恢复沿用 childSessionId。
+- ACP 父会话继续不提供 Agent；ACP child 禁止嵌套 ZCode subagent。远端 User 无 ACP 服务时不可用，远端 Project 使用目标 Host。
+
 ## 验收
 
 - Settings 中内置 agent 有模型控件。
@@ -260,3 +269,6 @@ Settings 保存与清空覆盖由 UI/service 单测覆盖。SHR01-SHR03 的真�
 - runtime child request 使用覆盖模型及该模型对应的 provider options。
 - provider-visible `Agent` input 不包含 `model`，历史版本额外传入该字段时不会改变 child 模型。
 - `Explore` child tools 与覆盖模型能力一致。
+- 自定义、内置、插件子智能体均可保存并回显 ACP backend/model；ACP 与原生配置并存，清除 ACP 恢复原生。
+- ACP child 真实使用外部 agent 与所选模型；父请求不产生原生 model request，child 事件/usage/工具镜像可回收。
+- 停止、失败、后台完成、terminal SendMessage 恢复与冷启动保持同一 childSessionId；active SendMessage 明确拒绝。

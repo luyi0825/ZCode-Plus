@@ -9,6 +9,9 @@ import { Writable, Readable } from "node:stream";
 const PROTOCOL_VERSION = 1;
 const MODELS_ENABLED = process.env.ACP_TEST_MODELS === "1";
 const NO_THOUGHT = process.env.ACP_TEST_NO_THOUGHT === "1";
+const REQUIRED_MCP = process.env.ACP_TEST_REQUIRE_MCP;
+const FORBID_MCP = process.env.ACP_TEST_FORBID_MCP === "1";
+const INIT_DELAY_MS = Number(process.env.ACP_TEST_INIT_DELAY_MS ?? 0);
 const AVAILABLE_MODELS = [
   { modelId: "model-a", name: "Model A" },
   { modelId: "model-b", name: "Model B", description: "Second model" },
@@ -72,16 +75,28 @@ function modesState(sessionId) {
   };
 }
 
+function assertMcpServers(params) {
+  const names = (params.mcpServers ?? []).map((server) => server.name);
+  if (REQUIRED_MCP && !names.includes(REQUIRED_MCP)) {
+    throw new Error(`Missing required MCP server: ${REQUIRED_MCP}`);
+  }
+  if (FORBID_MCP && names.length > 0) throw new Error("ACP child must not receive MCP servers");
+}
+
 conn = new AgentSideConnection(
-  (agent) => ({
+  () => ({
     async initialize() {
+      if (INIT_DELAY_MS > 0) {
+        await new Promise((resolve) => setTimeout(resolve, INIT_DELAY_MS));
+      }
       return {
         protocolVersion: PROTOCOL_VERSION,
         agentCapabilities: { loadSession: true },
         agentInfo: { name: "acp-test-agent", version: "0.0.0" },
       };
     },
-    async newSession() {
+    async newSession(params) {
+      assertMcpServers(params);
       sessionCounter += 1;
       // pid 前缀保证多进程（共存测试）外部 id 不碰撞，同真实 agent 行为。
       const sessionId = `acp-test-${process.pid}-${sessionCounter}`;
@@ -94,6 +109,7 @@ conn = new AgentSideConnection(
       };
     },
     async loadSession(params) {
+      assertMcpServers(params);
       // 历史回放：facade 在 replaying 期间必须丢弃，不得产生重复投影行。
       await conn.sessionUpdate({
         sessionId: params.sessionId,

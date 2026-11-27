@@ -5,6 +5,14 @@
  */
 type ComposerConfigPicker = import("@/v4/composer/configPickerState.js").V4ComposerConfigPicker;
 
+export interface AcpModelService {
+  listAcpAgentModels?: (params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    agentBackendId: string;
+  }) => Promise<import("@zcode/shared").ZCodeAcpProbeModelsResult>;
+}
+
 export interface V4ComposerAcpModelSelectProps {
   /** 当前草稿工作区路径；模型探测需要工作区 cwd。 */
   workspacePath: string;
@@ -15,6 +23,7 @@ export interface V4ComposerAcpModelSelectProps {
   /** 草稿选中的模型 id；undefined 表示「Agent 默认模型」（不携带 modelId）。 */
   agentBackendModelId: string | undefined;
   disabled: boolean;
+  agentService?: AcpModelService;
   /** composer 配置选择器互斥态；本入口复用 "model" 槽位。 */
   activeConfigPicker: ComposerConfigPicker | null;
   onConfigPickerOpenChange: (picker: ComposerConfigPicker, open: boolean) => void;

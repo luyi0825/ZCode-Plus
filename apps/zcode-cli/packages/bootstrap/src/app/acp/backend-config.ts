@@ -1,6 +1,7 @@
 // ACP 后端配置状态机（docs/acp-agent-backend.md §18/§19）：configOptions/modes/模型回退/
 // 思考程度/模式映射的唯一所有者。runtime 持有连接与 turn 生命周期，这里只持有配置事实
 // 与切换协议往返；经 ports 复用 runtime 的连接工厂/事件 sink/持久化，不另建投影通道。
+import type { McpServer } from "@agentclientprotocol/sdk";
 import {
   createSessionEvent,
   SessionEventType,
@@ -21,6 +22,7 @@ export interface AcpBackendConfigPorts {
   traceId: TraceId;
   cwd: string;
   baseArgs: readonly string[] | undefined;
+  mcpServers?: readonly McpServer[];
   isBusy(): boolean;
   setReplaying(value: boolean): void;
   createConnection(args?: string[]): AcpConnection;
@@ -267,7 +269,7 @@ export class AcpBackendConfig {
         loaded = await next.loadSession({
           sessionId: acpSessionId,
           cwd: this.ports.cwd,
-          mcpServers: [],
+          mcpServers: [...(this.ports.mcpServers ?? [])],
         });
       } finally {
         this.ports.setReplaying(false);

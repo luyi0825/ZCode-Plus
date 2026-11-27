@@ -54,6 +54,8 @@ import {
   type MessageId,
 } from "@zcode/contracts";
 import { isRemoteWorkspaceIdentity, resolveZCodeRuntimeEnv } from "@zcode/shared";
+import type { SubagentRuntimeConfig } from "@zcode/shared";
+import type { AcpAgentBackendConfig } from "./acp/contract.js";
 import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
@@ -181,11 +183,13 @@ function decodePromptAttachmentDataUrl(
 }
 
 export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp> {
+  // ACP 分支早于原生初始化，Protocol 未显式传 logger 时必须在此补齐，否则子智能体 MCP 会被静默关闭。
+  const loggerFactory = options.loggerFactory ?? createNodeLoggerFactory({ env: options.env });
   // ACP 会话后端（docs/acp-agent-backend.md §12.1）：外部 agent 自管模型与执行，
   // 不需要 Provider Registry/原生 Core loop；必须在 Registry 门禁之前分支。
   if (options.agentBackend?.kind === "acp") {
     const { createAcpApp } = await import("./acp/app.js");
-    return createAcpApp(options);
+    return createAcpApp({ ...options, loggerFactory });
   }
   if (!options?.providerRegistry) {
     throw new Error("createZCodeApp requires a Provider Registry");
@@ -217,7 +221,6 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     }),
     options,
   );
-  const loggerFactory = options.loggerFactory ?? createNodeLoggerFactory({ env: options.env });
   const logger = loggerFactory.createLogger("zcode").child({
     ...traceContextToLogContext(traceContext),
     module: "bootstrap",
@@ -268,6 +271,15 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       signal: new AbortController().signal,
       traceContext,
     });
+    const acpBackends = new Map<string, AcpAgentBackendConfig>();
+    const updateAcpBackends = (snapshot: SubagentRuntimeConfig | undefined) => {
+      acpBackends.clear();
+      if (snapshot?.kind !== "ready") return;
+      for (const [backendId, config] of Object.entries(snapshot.acpBackends ?? {})) {
+        acpBackends.set(backendId, config);
+      }
+    };
+    updateAcpBackends(hostSubagentSnapshot);
     const zcodeSubagentProfileOutcome = hostSubagentSnapshot
       ? subagentProfilesFromSnapshot(hostSubagentSnapshot)
       : await loadZCodeAgentProfiles({
@@ -299,6 +311,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
               reservedProfileNames: zcodeSubagentProfiles.map((profile) => profile.name),
               modelSelectionOverrides:
                 zcodeSubagentProfileOutcome.pluginAgentModelSelectionOverrides,
+              acpOverrides: zcodeSubagentProfileOutcome.pluginAgentAcpOverrides,
             },
             pluginTemplates,
           ).profiles;
@@ -449,6 +462,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       pluginRuntimeFeatures,
       builtInSubagentModelSelectionOverrides:
         zcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
+      builtInSubagentAcpOverrides: zcodeSubagentProfileOutcome.builtInAcpOverrides,
       subagentOutputRootDir: getSubagentOutputRootDir(cliStorageRoot),
       subagentProfiles,
       storageRoot,
@@ -1005,12 +1019,25 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       registry: options.providerRegistry,
       currentSelection: () => getRuntime().getSessionModelSelection(),
     });
+    const runtimeEventStore = options.eventStore ?? createInMemorySessionEventStore();
+    const { createAcpChildExecutor } = await import("./acp/app.js");
+    const acpChildExecutor = options.readSubagentRuntimeConfig
+      ? createAcpChildExecutor({
+          resolveBackend: (backendId) => acpBackends.get(backendId),
+          version: options.version ?? "0.0.0",
+          ...(sessionStore ? { sessionStore } : {}),
+          ...(runtimeEventStore ? { eventStore: runtimeEventStore } : {}),
+          ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
+          ...(options.loggerFactory ? { loggerFactory: options.loggerFactory } : {}),
+        })
+      : undefined;
     runtime = new AgentRuntime(sessionId, runtimeConfig, {
       mcpConfigurationSource,
       ...(options.readSubagentRuntimeConfig
         ? {
             loadAgentDefinitions: async (input) => {
               const snapshot = await options.readSubagentRuntimeConfig!(input);
+              updateAcpBackends(snapshot);
               const parsed = subagentProfilesFromSnapshot(snapshot);
               const pluginProfiles =
                 snapshot.kind === "built-in-fallback"
@@ -1021,6 +1048,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                         plugins: pluginOutcome.plugins,
                         reservedProfileNames: parsed.profiles.map((profile) => profile.name),
                         modelSelectionOverrides: parsed.pluginAgentModelSelectionOverrides,
+                        acpOverrides: parsed.pluginAgentAcpOverrides,
                       },
                       pluginTemplates,
                     ).profiles;
@@ -1036,6 +1064,10 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                       ...parsed.builtInModelSelectionOverrides,
                       ...options.runtimeConfig?.subagents?.builtInModelSelectionOverrides,
                     },
+                    builtInAcpOverrides: {
+                      ...parsed.builtInAcpOverrides,
+                      ...options.runtimeConfig?.subagents?.builtInAcpOverrides,
+                    },
                   },
                 ),
               };
@@ -1048,7 +1080,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       // 主代理的 subagent 不是 observer：和 workflow run 一样排队、看冷却，同一父会话共用一条队列。
       subagentModelRequestAdmission: (parentSessionId) =>
         workflowConcurrencyGovernor.sessionSubagents(parentSessionId),
-      eventStore: options.eventStore ?? createInMemorySessionEventStore(),
+      eventStore: runtimeEventStore,
       sessionStore,
       sessionMailboxPort,
       logger,
@@ -1083,6 +1115,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       isRemoteWorkspace: () =>
         isRemoteWorkspaceIdentity(runtimeConfig.memory?.workspaceIdentity ?? ""),
       permissionBroker: options.permissionBroker,
+      acpChildExecutor,
       permissionService,
       workflowPort: scriptWorkflowFacade.workflowPort,
       dynamicWorkflowRunPort,

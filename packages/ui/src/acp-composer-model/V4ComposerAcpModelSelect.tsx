@@ -36,6 +36,7 @@ function V4ComposerAcpModelSelectImpl({
   agentBackendId,
   agentBackendModelId,
   disabled,
+  agentService,
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSelectAgentBackendModel,
@@ -46,6 +47,7 @@ function V4ComposerAcpModelSelectImpl({
     workspacePath,
     workspaceIdentity,
     agentBackendId,
+    agentService,
   );
   const pickerOpen = activeConfigPicker === "model";
   const defaultLabel = intl.formatMessage({

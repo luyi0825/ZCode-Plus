@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSessionId, type ModelSelection } from "@zcode/contracts";
+import {
+  createSessionId,
+  type AcpChildExecutionRequest,
+  type ModelSelection,
+} from "@zcode/contracts";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
@@ -121,4 +125,72 @@ describe("Subagent 有效选择到实际执行", () => {
       executeTurnSpy.mockRestore();
     },
   );
+
+  it("ACP profile 走独立 executor，不创建原生 child model", async () => {
+    let mainCalls = 0;
+    const generateText = vi.fn(async () => {
+      if (++mainCalls === 1) {
+        return {
+          finishReason: "tool-calls" as const,
+          text: "",
+          usage: {},
+          toolCalls: [
+            {
+              id: "call_acp_child",
+              name: "Agent",
+              input: {
+                description: "ACP review",
+                prompt: "Review with ACP",
+                subagent_type: "acp-reviewer",
+              },
+            },
+          ],
+        };
+      }
+      return { finishReason: "stop" as const, text: "done", usage: {} };
+    });
+    const runAcpChild = vi.fn(async (request: AcpChildExecutionRequest) => {
+      await request.onSessionReady?.();
+      return {
+        response: "acp child done",
+        traceId: request.traceContext.traceId,
+        events: [],
+      };
+    });
+    const runtime = createTestAgentRuntime(
+      createSessionId("acp-child-branch"),
+      {
+        mode: "yolo",
+        workingDirectory: "/workspace/project",
+        modelSelection: parent,
+        subagents: {
+          profiles: [
+            {
+              name: "acp-reviewer",
+              description: "Review with ACP",
+              source: "user",
+              systemPrompt: "Review carefully.",
+              agentBackend: { kind: "acp", backendId: "claude-code", modelId: "haiku" },
+            },
+          ],
+        },
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        acpChildExecutor: { run: runAcpChild },
+        modelFactory: createTestModelFactory({ generateText }),
+      },
+    );
+    await runtime.executeTurn("Run the ACP reviewer.");
+    expect(runAcpChild).toHaveBeenCalledTimes(1);
+    expect(runAcpChild).toHaveBeenCalledWith(
+      expect.objectContaining({
+        backendId: "claude-code",
+        modelId: "haiku",
+        agentType: "acp-reviewer",
+        prompt: "Review with ACP",
+      }),
+    );
+    expect(generateText).toHaveBeenCalledTimes(2);
+  });
 });

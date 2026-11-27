@@ -256,6 +256,60 @@ describe("workflows/* protocol methods", () => {
     }
   });
 
+  it("runs：活动行附带 journal 进度，终态行与无进度能力时不带字段", async () => {
+    const progressCalls: string[] = [];
+    const journal = {
+      countNodesByStatus: () => ({ completed: 0, failed: 0, running: 0 }),
+      getRunRow: () => undefined,
+      listRecentLogEvents: () => [],
+      listRuns: () => [
+        {
+          runId: "run_live",
+          name: "pipeline",
+          status: "running",
+          spentTokens: 10,
+          timeCreated: 1,
+          timeUpdated: 2,
+          caps: { maxConcurrency: 1 },
+        },
+        {
+          runId: "run_done",
+          name: "pipeline",
+          status: "completed",
+          spentTokens: 20,
+          timeCreated: 3,
+          timeUpdated: 4,
+          caps: { maxConcurrency: 1 },
+        },
+      ],
+      getRunProgressSummary: (runId: string) => {
+        progressCalls.push(runId);
+        return {
+          totalSteps: 2,
+          settledSteps: 1,
+          runningSteps: 1,
+          failedSteps: 0,
+          currentPhase: "修复",
+        };
+      },
+    };
+    const result = await listSavedWorkflowRunsOp(
+      contextWith({ workflowJournalStore: () => journal }),
+      { workspace: workspace(), limit: 5 },
+    );
+
+    expect(progressCalls).toEqual(["run_live"]);
+    expect(result.runs[0]?.progress).toEqual({
+      totalSteps: 2,
+      settledSteps: 1,
+      runningSteps: 1,
+      failedSteps: 0,
+      currentPhase: "修复",
+    });
+    expect(result.runs[1]).not.toHaveProperty("progress");
+    expect(() => zcodeWorkflowsRunsResultSchema.parse(result)).not.toThrow();
+  });
+
   it("runs：journal 缺席回空页；有 journal 时按 cwd + name 下推、多取一条判 truncated、行带归属字段", async () => {
     expect(
       await listSavedWorkflowRunsOp(contextWith(undefined), { workspace: workspace(), limit: 5 }),

@@ -157,6 +157,40 @@ Review carefully.`,
     });
   });
 
+  it("preserves ACP backend/model alongside the dormant native selection", () => {
+    const result = parseAgentProfileFromMarkdown({
+      source: "user",
+      content: `---
+name: reviewer
+description: Review changes
+model: custom-openai/reviewer-model
+thoughtLevel: high
+acpAgentId: claude-code
+acpModelId: haiku
+---
+Review carefully.`,
+    });
+    expect(result.profile).toMatchObject({
+      modelSelection: {
+        providerId: "custom-openai",
+        modelId: "reviewer-model",
+        options: { reasoningLevel: "high" },
+      },
+      agentBackend: { kind: "acp", backendId: "claude-code", modelId: "haiku" },
+    });
+
+    const profiles = normalizeAgentProfiles([], {
+      builtInAcpOverrides: {
+        Explore: { kind: "acp", backendId: "qoder", modelId: "qoder-model" },
+      },
+    });
+    expect(profiles.find((profile) => profile.name === "Explore")?.agentBackend).toEqual({
+      kind: "acp",
+      backendId: "qoder",
+      modelId: "qoder-model",
+    });
+  });
+
   it("accepts only server-name lists for mcpServers", () => {
     const invalidFrontmatterValues = [
       "mcpServers: local-tools",

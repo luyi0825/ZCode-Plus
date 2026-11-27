@@ -29,6 +29,8 @@ export const PRESET_REGISTRY_ID: Readonly<Record<string, string>> = {
   kimi: "kimi-code",
   opencode: "opencode",
   qoder: "qoder",
+  codex: "codex-acp",
+  pi: "pi-acp",
 };
 
 /** 命令 basename → registry id：自定义注册条目按命令名匹配 registry（§20）。 */
@@ -39,6 +41,8 @@ const COMMAND_REGISTRY_ID: Readonly<Record<string, string>> = {
   "claude-agent-acp": "claude-acp",
   opencode: "opencode",
   gemini: "gemini",
+  "codex-acp": "codex-acp",
+  "pi-acp": "pi-acp",
 };
 
 export function registryIdForCommand(command: string | undefined): string | undefined {
@@ -140,11 +144,23 @@ export function registryAgentForPreset(
 /** registry npx 分发 → 启动命令（win 的 npm shim 为 .cmd，adapter 对其经 shell 启动）。 */
 export function registryNpxLaunch(
   agent: AcpRegistryAgent,
+  options: { executable?: string; additionalPackages?: readonly string[] } = {},
 ): { command: string; args: string[] } | undefined {
   if (!agent.npx) return undefined;
+  const packages = [agent.npx.package, ...(options.additionalPackages ?? [])];
+  if (packages.length > 1 && !options.executable) return undefined;
+  const args =
+    packages.length === 1
+      ? ["-y", agent.npx.package, ...(agent.npx.args ?? [])]
+      : [
+          "-y",
+          ...packages.flatMap((packageSpec) => ["-p", packageSpec]),
+          options.executable!,
+          ...(agent.npx.args ?? []),
+        ];
   return {
     command: process.platform === "win32" ? "npx.cmd" : "npx",
-    args: ["-y", `${agent.npx.package}@${agent.version}`, ...(agent.npx.args ?? [])],
+    args,
   };
 }
 
@@ -186,7 +202,12 @@ export function upgradeCommandFor(
       return localCommand ? { command: localCommand, args: ["update"] } : undefined;
     case "kimi":
     case "kimi-code":
-      return localCommand ? { command: localCommand, args: ["upgrade"] } : undefined;
+      return registryVersion
+        ? {
+            command: NPM_COMMAND,
+            args: ["install", "-g", `@moonshot-ai/kimi-code@${registryVersion}`],
+          }
+        : undefined;
     case "opencode":
       return localCommand ? { command: localCommand, args: ["upgrade"] } : undefined;
     case "claude-code":
@@ -200,6 +221,27 @@ export function upgradeCommandFor(
     case "gemini":
       return registryVersion
         ? { command: NPM_COMMAND, args: ["install", "-g", `@google/gemini-cli@${registryVersion}`] }
+        : undefined;
+    case "codex":
+    case "codex-acp":
+      return registryVersion
+        ? {
+            command: NPM_COMMAND,
+            args: ["install", "-g", `@agentclientprotocol/codex-acp@${registryVersion}`],
+          }
+        : undefined;
+    case "pi":
+    case "pi-acp":
+      return registryVersion
+        ? {
+            command: NPM_COMMAND,
+            args: [
+              "install",
+              "-g",
+              `pi-acp@${registryVersion}`,
+              "@earendil-works/pi-coding-agent@latest",
+            ],
+          }
         : undefined;
     default:
       return undefined;

@@ -87,6 +87,7 @@ export const TID_WORKFLOW_PLUS_CARD = "workflow-plus-card";
 export const TID_WORKFLOW_PLUS_CARD_EDIT = "workflow-plus-card-edit";
 export const TID_WORKFLOW_PLUS_CARD_RUN = "workflow-plus-card-run";
 export const TID_WORKFLOW_PLUS_CARD_DELETE = "workflow-plus-card-delete";
+export const TID_WORKFLOW_PLUS_CARD_PROGRESS = "workflow-plus-card-progress";
 export const TID_WORKFLOW_PLUS_EMPTY = "workflow-plus-empty";
 
 // 动态工作流模式设置行与中枢跳转（docs/dynamic-workflow/launch.md「The user's choice」）。

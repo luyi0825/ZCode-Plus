@@ -54,3 +54,15 @@ export interface AcpFacadeEventSink {
   onEvent(event: SessionEvent): void;
   onBusyChanged?(busy: boolean): void;
 }
+
+export interface AcpParentSubagentPort {
+  list(): Promise<Array<{ name: string; description: string }>>;
+  run(input: {
+    requestId: string;
+    agentType: string;
+    prompt: string;
+    signal: AbortSignal;
+  }): Promise<string>;
+  cancelActive(): void;
+  close(): Promise<void>;
+}

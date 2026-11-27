@@ -50,6 +50,7 @@ import { artifactsOf } from "../app/dynamic-workflow-run-observation.js";
 import {
   resolveDynamicWorkflowJournalStore,
   supportsRunIntrospection,
+  supportsRunProgress,
 } from "../app/dynamic-workflow-run-service.js";
 import { parseParams, type ZCodeProtocolAgentServerContext } from "./server-types.js";
 
@@ -260,6 +261,14 @@ export async function listSavedWorkflowRunsOp(
   // 产物汇总：每行一次 `listArtifactRows`（journal 的持久家），只在能力在场时做——缺席即
   // 整字段缺席，中枢的 chips 就不画。**只对这一页的行**取数，所以代价与页大小同阶（≤ 50）。
   const artifactsByRun = savedWorkflowRunArtifacts(journal, page);
+  const progressJournal = supportsRunProgress(journal) ? journal : undefined;
+  const progressByRun = new Map<string, NonNullable<ZCodeSavedWorkflowRun["progress"]>>();
+  if (progressJournal) {
+    for (const row of page) {
+      if (row.status !== "pending" && row.status !== "running") continue;
+      progressByRun.set(row.runId, progressJournal.getRunProgressSummary(row.runId));
+    }
+  }
   const runs: ZCodeSavedWorkflowRun[] = page.map((row) => ({
     runId: row.runId,
     ...(row.name === undefined ? {} : { name: row.name }),
@@ -268,6 +277,9 @@ export async function listSavedWorkflowRunsOp(
     createdAt: row.timeCreated,
     updatedAt: row.timeUpdated,
     spentTokens: row.spentTokens,
+    ...(progressByRun.get(row.runId) === undefined
+      ? {}
+      : { progress: progressByRun.get(row.runId)! }),
     ...(row.parentSessionId === undefined ? {} : { parentSessionId: row.parentSessionId }),
     ...(row.toolCallId === undefined ? {} : { toolCallId: row.toolCallId }),
     ...(row.args === undefined ? {} : { args: row.args }),

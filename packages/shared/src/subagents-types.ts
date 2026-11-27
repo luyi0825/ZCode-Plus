@@ -1,4 +1,5 @@
 import type { ZCodeProvider } from "./zcode-task-types-core.js";
+import type { AcpSubagentBackendSelection } from "./acp-agent-catalog.js";
 import { modelSelectionSchema, type ModelSelection } from "./model-selection.js";
 
 export type AgentScope = "built-in" | "workspace" | "user";
@@ -12,6 +13,11 @@ export type BuiltInSubagentModelSelectionOverrides = Partial<
 >;
 
 export type PluginSubagentModelSelectionOverrides = Readonly<Record<string, ModelSelection>>;
+
+export type BuiltInSubagentAcpOverrides = Partial<
+  Record<BuiltInSubagentName, AcpSubagentBackendSelection>
+>;
+export type PluginSubagentAcpOverrides = Readonly<Record<string, AcpSubagentBackendSelection>>;
 
 /** 正式 reader 只接受结构化覆盖，不在读取时解释旧双 map 或重新匹配 Provider。 */
 export function parsePluginSubagentModelSelectionOverrides(
@@ -55,6 +61,9 @@ export interface AgentSummary {
   modelSelection?: ModelSelection;
   defaultModelSelection?: ModelSelection;
   modelSelectionOverride?: ModelSelection;
+  agentBackend?: AcpSubagentBackendSelection;
+  defaultAgentBackend?: AcpSubagentBackendSelection;
+  agentBackendOverride?: AcpSubagentBackendSelection;
   tools?: string[];
   disallowedTools?: string[];
   injectAgentsMd?: boolean;
@@ -100,6 +109,7 @@ export interface SubAgentConfig {
   systemPrompt: string;
   color?: AgentColor;
   modelSelection?: ModelSelection;
+  agentBackend?: AcpSubagentBackendSelection;
   tools?: string[];
   disallowedTools?: string[];
   injectAgentsMd?: boolean;
@@ -144,6 +154,16 @@ export interface BuiltInSubagentModelOverrideParams {
 export interface PluginSubagentModelOverrideParams {
   agentId: string;
   modelSelection?: ModelSelection;
+}
+
+export interface BuiltInSubagentAcpOverrideParams {
+  agentName: BuiltInSubagentName;
+  agentBackend?: AcpSubagentBackendSelection;
+}
+
+export interface PluginSubagentAcpOverrideParams {
+  agentId: string;
+  agentBackend?: AcpSubagentBackendSelection;
 }
 
 /**
