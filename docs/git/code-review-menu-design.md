@@ -226,6 +226,23 @@ WorkspaceHeader / ConversationStatusPanel
 
 **范围计数必须在确认前可见**：项目级选项右侧的「3 个仓库 · 2 个有变更」是用户判断这次评审范围的唯一依据，不能等跑完才知道扫了多大。没有变更的仓库不计入命中数，但仍计入总数——分母是「项目里有几个仓库」，用户需要知道自己项目是什么规模。
 
+### 4.2 实现状态：UI 切片 v0（2026-11-28）
+
+第一批 UI 已落地，覆盖「入口出现 + 发起评审跑通」，其余仍是设计稿：
+
+| 已实现 | 位置 |
+| --- | --- |
+| Git 胶囊新增「Git 中心」下拉（变更 / 评审 / 仓库三组） | `packages/ui/src/GitActionMenu.tsx`，主按钮行为保持不变 |
+| 评审对象选择器（作用域 × 变更来源 + 项目范围计数预览） | `packages/ui/src/git-action-menu/ReviewTargetDialog.tsx` |
+| 发起编排：resolve 计划 → 组装输入 → `createSession(firstInput)` 后台会话 | `packages/ui/src/git-action-menu/useReviewSessionLauncher.ts` |
+| `reviewScopeService` 暴露到 renderer（仅桌面 base attachment） | `packages/services/src/accessor.ts`、`packages/client/src/remoteServiceAccess.ts` |
+
+与设计的已知偏差（后续切片收回）：
+
+- **菜单只放已实现能力的项**：协作组（发布评论 / 创建 PR / 打开 PR）与「评审当前 PR / 评审其他 PR / 修复选中问题 / 评审历史」未进菜单，待 PR 上下文检测、Review 侧栏与评论发布落地后按 §4 补齐；「暂存所选 / 丢弃所选」等文件级动作待文件选中上下文。
+- **只读强制只有 prompt 一道防线**（shortcut）：v4 `createSession` 命令 payload 不支持 `toolDenylist`，Bash 只读策略也需会话创建编排层下发；`REVIEW_SYSTEM_PROMPT` 已并入评审输入首条消息，工具面收口等 §6.4 编排层落地。
+- **评审会话 cwd 固定为发起时的活动 workspace**：项目级多仓库评审的发现项路径归一（§6.4）依赖 Host 编排，本轮输入自包含各仓库 diff 文本与工作区路径。
+
 ## 5. 数据模型
 
 新增 `packages/shared/src/pull-request/`（index.ts，与 `git.ts` 平级目录；按架构门禁登记为受管模块 `pull-request-shared`）：

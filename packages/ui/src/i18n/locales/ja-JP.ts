@@ -2129,6 +2129,35 @@ const jaJP: Record<string, string> = {
     "コミットメッセージを入力（UI プレースホルダーのみ。実際の git commit はまだ実行されません）",
   "git.actionMenu.trigger": "コミットまたはプッシュ",
   "git.actionMenu.trigger.ariaLabel": "コミットまたはプッシュ",
+  "git.actionMenu.center.ariaLabel": "Git センターメニュー",
+  "git.actionMenu.center.groupChanges": "変更",
+  "git.actionMenu.center.groupReview": "レビュー",
+  "git.actionMenu.center.groupRepo": "リポジトリ",
+  "git.actionMenu.center.viewChanges": "ワークスペースの変更を表示",
+  "git.actionMenu.center.viewBranchDiff": "ブランチの差分を表示",
+  "git.actionMenu.center.startReview": "コードレビューを開始…",
+  "git.actionMenu.center.reviewProject": "プロジェクト全体をレビュー…",
+  "git.actionMenu.center.pushBranch": "現在のブランチをプッシュ",
+  "git.actionMenu.review.dialog.title": "コードレビューを開始",
+  "git.actionMenu.review.dialog.description":
+    "レビュー範囲と変更ソースを選択すると、バックグラウンドで読み取り専用のレビューセッションを作成します。",
+  "git.actionMenu.review.dialog.scopeLabel": "レビュー範囲",
+  "git.actionMenu.review.dialog.scopeRepo": "現在のリポジトリ",
+  "git.actionMenu.review.dialog.scopeProjectUnavailable":
+    "プロジェクト全体（現在のワークスペースはどのプロジェクトにも属していません）",
+  "git.actionMenu.review.dialog.projectCount":
+    "{repoCount} リポジトリ · 変更あり {withChanges}",
+  "git.actionMenu.review.dialog.previewFailed": "プロジェクト範囲の確認に失敗しました：{error}",
+  "git.actionMenu.review.dialog.sourceLabel": "変更ソース",
+  "git.actionMenu.review.source.unstaged": "未ステージの変更",
+  "git.actionMenu.review.source.staged": "ステージ済みの変更",
+  "git.actionMenu.review.source.branch": "ブランチ差分",
+  "git.actionMenu.review.dialog.confirm": "レビュー開始",
+  "git.actionMenu.review.toast.launched":
+    "レビューを開始しました。タスクリストから進行状況を確認できます",
+  "git.actionMenu.review.toast.noChanges":
+    "選択した範囲に変更がないため、レビューセッションを作成しませんでした",
+  "git.actionMenu.review.toast.failed": "レビューの開始に失敗しました：{error}",
   "git.actionMenu.push": "プッシュ",
   "git.actionMenu.commitDialog.title": "変更をコミット",
   "git.actionMenu.commitDialog.description":

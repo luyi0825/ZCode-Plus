@@ -1558,6 +1558,7 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
                   gitSummary={gitSummary}
                   activeTaskChangeSummary={props.activeTaskChangeSummary ?? null}
                   onRefreshGit={onRefreshGit}
+                  onOpenGitReview={onOpenGitReview}
                   triggerLayout="status-row"
                 />
               ) : null}

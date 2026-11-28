@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type {
+  GitChangeSourceId,
   GitCommitMessageConversationContext,
   GitIdentity,
   GitRepositorySummary,
@@ -26,6 +27,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { toast } from "@/components/ui/toast.js";
@@ -40,11 +49,14 @@ import {
   canUseGitActionMenu,
   canPushGitBranch,
   resolveGitActionMenuPrimaryAction,
-} from "@/git-action-menu/display.js";
-import {
+  resolveLocalProjectForWorkspace,
   filterCommitPreviewFilesByCurrentSession,
   getCurrentSessionFilePaths,
-} from "@/git-action-menu/currentSessionFileScope.js";
+  ReviewTargetDialog,
+  useReviewSessionLauncher,
+  type ReviewLaunchRequest,
+  type ReviewTargetScopeKind,
+} from "@/git-action-menu/index.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
@@ -55,10 +67,13 @@ import {
   AlertCircleIcon,
   ArrowUpFromLine,
   CheckIcon,
+  ChevronDown,
   CloudUploadIcon,
+  FileDiffIcon,
   GitBranchIcon,
   GitCommitIcon,
   LoaderCircle,
+  ScanSearchIcon,
   SparklesIcon,
 } from "lucide-react";
 
@@ -69,6 +84,8 @@ interface GitActionMenuProps {
   activeTaskChangeSummary?: ZCodeTaskChangeSummary | null;
   commitMessageConversationContext?: GitCommitMessageConversationContext | null;
   onRefreshGit: () => void;
+  /** 打开 Git pane 的变更视图；缺省时「查看变更」菜单项禁用。 */
+  onOpenGitReview?: (sourceId?: GitChangeSourceId) => void;
   className?: string;
   triggerIconOnly?: boolean;
   triggerLayout?: "header" | "status-row";
@@ -826,11 +843,12 @@ export function GitActionMenu({
   activeTaskChangeSummary = null,
   commitMessageConversationContext = null,
   onRefreshGit,
+  onOpenGitReview,
   className,
   triggerIconOnly = false,
   triggerLayout = "header",
 }: GitActionMenuProps) {
-  const { gitService } = useServices();
+  const { gitService, projectService, reviewScopeService, zcodeAgentService } = useServices();
   const { intl, locale } = useZCodeIntl();
   const [commitDialogOpen, setCommitDialogOpen] = useState(false);
   const [commitDialogLoading, setCommitDialogLoading] = useState(false);
@@ -842,6 +860,85 @@ export function GitActionMenu({
   const [pushDialogOpen, setPushDialogOpen] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [mutationPending, setMutationPending] = useState(false);
+  // ── Git 中心菜单：评审对象选择与发起（docs/git/code-review-menu-design.md §4、§8.1）──
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const [reviewDialogInitialScope, setReviewDialogInitialScope] = useState<
+    ReviewTargetScopeKind
+  >("repo");
+  // 当前 workspace 所属本地项目；解析失败 / 远程 workspace 记 null，「评审整个项目…」置灰。
+  const [reviewProject, setReviewProject] = useState<{
+    hostId: string;
+    projectId: string;
+    name: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const resolveReviewProject = async () => {
+      if (!projectService) {
+        setReviewProject(null);
+        return;
+      }
+      try {
+        const projects = await projectService.readProjects();
+        if (cancelled) {
+          return;
+        }
+        setReviewProject(resolveLocalProjectForWorkspace(projects, workspacePath));
+      } catch (error: unknown) {
+        logger.warn("[GitActionMenu] 解析 workspace 所属项目失败", {
+          workspacePath,
+          error: getErrorMessage(error),
+        });
+        if (!cancelled) {
+          setReviewProject(null);
+        }
+      }
+    };
+    void resolveReviewProject();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectService, workspacePath]);
+
+  const reviewLauncher = useReviewSessionLauncher({
+    reviewScopeService,
+    agentService: zcodeAgentService,
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
+
+  const handleReviewConfirm = useCallback(
+    async (request: ReviewLaunchRequest) => {
+      const result = await reviewLauncher.launch(request);
+      if (result.ok) {
+        toast(intl.formatMessage({ id: "git.actionMenu.review.toast.launched" }));
+        return;
+      }
+      if (result.code === "review_no_changes") {
+        // SCOPE-08 零变更不空跑：明确告知，不产生空会话。
+        toast(intl.formatMessage({ id: "git.actionMenu.review.toast.noChanges" }));
+        return;
+      }
+      logger.warn("[GitActionMenu] 评审发起失败", {
+        workspacePath,
+        code: result.code,
+        message: result.message,
+      });
+      toast(
+        intl.formatMessage(
+          { id: "git.actionMenu.review.toast.failed" },
+          { error: result.message ?? result.code },
+        ),
+      );
+    },
+    [intl, reviewLauncher, workspacePath],
+  );
+
+  const openReviewDialog = useCallback((scopeKind: ReviewTargetScopeKind) => {
+    setReviewDialogInitialScope(scopeKind);
+    setReviewDialogOpen(true);
+  }, []);
 
   const actionAvailable = canUseGitActionMenu(gitSummary);
   const currentBranchLabel = useMemo(
@@ -1312,7 +1409,7 @@ export function GitActionMenu({
           // transition-all 会把 scrollbar-color 等非合成属性也启动动画，
           // 进而触发整页 UpdateLayoutTree；Git 入口只需要颜色反馈，不动画尺寸和滚动条属性。
           "flex h-7 items-center overflow-hidden rounded-lg border border-border bg-input transition-colors hover:border-border-hover @max-[560px]/workspace-header:w-7 @max-[560px]/workspace-header:justify-center",
-          triggerIconOnly && "w-7 justify-center",
+          triggerIconOnly && "w-14 justify-center",
           isStatusRowTrigger &&
             "h-8 w-full justify-start rounded-lg border-0 bg-transparent hover:border-transparent hover:bg-hover @max-[560px]/workspace-header:w-full @max-[560px]/workspace-header:justify-start",
           className,
@@ -1330,8 +1427,9 @@ export function GitActionMenu({
           className={cn(
             "h-7 rounded-lg border-0 gap-1 px-1.5 @max-[560px]/workspace-header:w-7 @max-[560px]/workspace-header:px-0 @max-[560px]/workspace-header:[&>span]:hidden",
             triggerIconOnly && "w-7 px-0 [&>span]:hidden",
+            // status-row 里主按钮让出 chevron 的位置，整行仍是同一 Git 胶囊。
             isStatusRowTrigger &&
-              "h-8 min-w-0 w-full justify-start gap-2 px-2 text-left text-ui-base hover:bg-transparent hover:text-foreground @max-[560px]/workspace-header:w-auto @max-[560px]/workspace-header:[&>span]:inline",
+              "h-8 min-w-0 flex-1 justify-start gap-2 px-2 text-left text-ui-base hover:bg-transparent hover:text-foreground @max-[560px]/workspace-header:w-auto @max-[560px]/workspace-header:[&>span]:inline",
           )}
           onClick={isStatusRowTrigger && !triggerIconOnly ? undefined : handlePrimaryAction}
         >
@@ -1347,6 +1445,78 @@ export function GitActionMenu({
             {intl.formatMessage({ id: "git.actionMenu.trigger" })}
           </span>
         </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              data-testid="git-action-center-trigger"
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={!actionAvailable}
+              aria-label={intl.formatMessage({ id: "git.actionMenu.center.ariaLabel" })}
+              className="h-7 w-6 shrink-0 rounded-lg border-0 px-0 text-foreground-subtle hover:text-foreground"
+              onClick={(event) => {
+                // status-row 里整行点击是主按钮动作；chevron 点击不得冒泡成 commit/push。
+                event.stopPropagation();
+              }}
+            >
+              <ChevronDown className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuLabel>
+              {intl.formatMessage({ id: "git.actionMenu.center.groupChanges" })}
+            </DropdownMenuLabel>
+            <DropdownMenuItem
+              disabled={!onOpenGitReview}
+              onSelect={() => onOpenGitReview?.()}
+            >
+              <FileDiffIcon className="size-4" />
+              {intl.formatMessage({ id: "git.actionMenu.center.viewChanges" })}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!onOpenGitReview}
+              onSelect={() => onOpenGitReview?.("branch")}
+            >
+              <GitBranchIcon className="size-4" />
+              {intl.formatMessage({ id: "git.actionMenu.center.viewBranchDiff" })}
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>
+              {intl.formatMessage({ id: "git.actionMenu.center.groupReview" })}
+            </DropdownMenuLabel>
+            <DropdownMenuItem
+              disabled={reviewLauncher.pending || !reviewScopeService}
+              onSelect={() => openReviewDialog("repo")}
+            >
+              <ScanSearchIcon className="size-4" />
+              {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={reviewLauncher.pending || !reviewScopeService || !reviewProject}
+              onSelect={() => openReviewDialog("project")}
+            >
+              <ScanSearchIcon className="size-4" />
+              {intl.formatMessage({ id: "git.actionMenu.center.reviewProject" })}
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>
+              {intl.formatMessage({ id: "git.actionMenu.center.groupRepo" })}
+            </DropdownMenuLabel>
+            <DropdownMenuItem
+              disabled={!pushEnabled}
+              onSelect={() => {
+                openPushDialog();
+              }}
+            >
+              <CloudUploadIcon className="size-4" />
+              {intl.formatMessage({ id: "git.actionMenu.center.pushBranch" })}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <GitCommitDialog
@@ -1398,6 +1568,18 @@ export function GitActionMenu({
         onSubmit={() => {
           void handlePushSubmit();
         }}
+      />
+
+      <ReviewTargetDialog
+        open={reviewDialogOpen}
+        initialScopeKind={reviewDialogInitialScope}
+        workspacePath={workspacePath}
+        project={reviewProject}
+        reviewScopeService={reviewScopeService}
+        onConfirm={(request) => {
+          void handleReviewConfirm(request);
+        }}
+        onOpenChange={setReviewDialogOpen}
       />
     </>
   );

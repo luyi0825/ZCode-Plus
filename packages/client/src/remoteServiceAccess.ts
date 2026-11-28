@@ -5,6 +5,7 @@ import {
   IMediaPreviewService,
   IGitService,
   IGitCheckpointService,
+  IReviewScopeService,
   ISystemService,
   ITerminalService,
   ISettingService,
@@ -79,6 +80,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly mediaPreviewService: IMediaPreviewService;
   readonly gitService: IGitService;
   readonly gitCheckpointService: IGitCheckpointService;
+  /** 仅桌面 base attachment 提供（评审菜单 v1 只做本地工作区）；远程/手机 scope 必须按可选消费。 */
+  readonly reviewScopeService?: IReviewScopeService;
   readonly systemService: ISystemService;
   readonly terminalService: ITerminalService;
   readonly settingService: ISettingService;
@@ -150,6 +153,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
       deviceSyncStateService?: boolean;
       extensionsService?: boolean;
       managedWorktreeService?: boolean;
+      reviewScopeService?: boolean;
       windowProjectDirectory?: boolean;
     } = {},
   ) {
@@ -221,6 +225,12 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.managedWorktreeService = options.managedWorktreeService
       ? ProxyChannel.toService<IManagedWorktreeService>(
           channelClient.getChannel(IManagedWorktreeService.channelName),
+        )
+      : undefined;
+    // 评审 v1 只做本地工作区（设计文档 §2.2 非目标排除远程）；仅桌面 base attachment 注册。
+    this.reviewScopeService = options.reviewScopeService
+      ? ProxyChannel.toService<IReviewScopeService>(
+          channelClient.getChannel(IReviewScopeService.channelName),
         )
       : undefined;
     this.zcodeSessionService = ProxyChannel.toService<IZCodeSessionService>(

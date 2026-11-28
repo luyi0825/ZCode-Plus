@@ -1,0 +1,35 @@
+/**
+ * git-action-menu 对外契约：Git 顶部操作胶囊的展示决策与评审发起面
+ * （docs/git/code-review-menu-design.md §4）。调用方要想正确调用就必须知道的一切
+ * 都写在这里；其余对外不可见。
+ *
+ * 类型源定义在本文件（contract 层）；模块外服务依赖也经本文件收口，
+ * 模块内 ui 层不直接 import @zcode/services。
+ *
+ * TODO(git-action-menu): 一个意图一个方法，不超过 8 个。
+ */
+import type { ReviewScope } from "@zcode/shared";
+
+/** 主按钮动作：有可提交变更走 commit，否则可推送走 push，两者皆无时主按钮禁用。 */
+export type GitActionMenuPrimaryActionId = "commit" | "push";
+
+/** 选择器的默认作用域入口；「发起代码评审」落 repo，「评审整个项目…」落 project。 */
+export type ReviewTargetScopeKind = "repo" | "project";
+
+/** 评审对象选择器的输出：作用域 × 变更来源（§4.1）。 */
+export interface ReviewLaunchRequest {
+  /** repo 作用域带发起 workspace 的路径；project 作用域带项目坐标。 */
+  scope: ReviewScope;
+  /** 与 GitDiffTextSourceId 同域；PR 来源等评审计划层支持后再扩展。 */
+  sourceId: "unstaged" | "staged" | "branch-comparison";
+}
+
+/** 项目 root 形状；项目归属匹配的输入（经 contract 收口，ui 层不直接依赖 services 类型）。 */
+export type { ProjectRoot, VirtualProject } from "@zcode/services";
+
+// 评审服务面：类型与纯函数经 contract 层从 @zcode/services 转出。
+export {
+  IReviewScopeService,
+  REVIEW_SYSTEM_PROMPT,
+  buildReviewSessionInput,
+} from "@zcode/services";

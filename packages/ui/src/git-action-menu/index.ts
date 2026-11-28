@@ -1,0 +1,22 @@
+/**
+ * git-action-menu 公开入口（docs/git/code-review-menu-design.md §4）。
+ * Git 顶部操作胶囊的展示决策、会话文件过滤、评审对象选择与发起编排。
+ * 模块外一律从这里引用；模块内文件不直接对外。
+ */
+export {
+  canPushGitBranch,
+  canRenderGitActionMenu,
+  canUseGitActionMenu,
+  resolveGitActionMenuPrimaryAction,
+  resolveLocalProjectForWorkspace,
+} from "./display.js";
+export {
+  filterCommitPreviewFilesByCurrentSession,
+  getCurrentSessionFilePaths,
+} from "./currentSessionFileScope.js";
+export { ReviewTargetDialog } from "./ReviewTargetDialog.js";
+export {
+  useReviewSessionLauncher,
+  type ReviewLaunchResult,
+} from "./useReviewSessionLauncher.js";
+export type { ReviewLaunchRequest, ReviewTargetScopeKind } from "./contract.js";

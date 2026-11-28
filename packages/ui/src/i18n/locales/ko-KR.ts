@@ -2067,6 +2067,35 @@ const koKR: Record<string, string> = {
     "커밋 메시지 입력(UI 자리 표시자 전용, 아직 실제 git commit은 실행되지 않음)",
   "git.actionMenu.trigger": "커밋 또는 푸시",
   "git.actionMenu.trigger.ariaLabel": "커밋 또는 푸시",
+  "git.actionMenu.center.ariaLabel": "Git 센터 메뉴",
+  "git.actionMenu.center.groupChanges": "변경",
+  "git.actionMenu.center.groupReview": "리뷰",
+  "git.actionMenu.center.groupRepo": "저장소",
+  "git.actionMenu.center.viewChanges": "워크스페이스 변경 사항 보기",
+  "git.actionMenu.center.viewBranchDiff": "브랜치 차이 보기",
+  "git.actionMenu.center.startReview": "코드 리뷰 시작…",
+  "git.actionMenu.center.reviewProject": "프로젝트 전체 리뷰…",
+  "git.actionMenu.center.pushBranch": "현재 브랜치 푸시",
+  "git.actionMenu.review.dialog.title": "코드 리뷰 시작",
+  "git.actionMenu.review.dialog.description":
+    "리뷰 범위와 변경 소스를 선택하면 백그라운드에서 읽기 전용 리뷰 세션이 생성됩니다.",
+  "git.actionMenu.review.dialog.scopeLabel": "리뷰 범위",
+  "git.actionMenu.review.dialog.scopeRepo": "현재 저장소",
+  "git.actionMenu.review.dialog.scopeProjectUnavailable":
+    "프로젝트 전체(현재 워크스페이스는 어떤 프로젝트에도 속하지 않음)",
+  "git.actionMenu.review.dialog.projectCount":
+    "저장소 {repoCount}개 · 변경 있음 {withChanges}개",
+  "git.actionMenu.review.dialog.previewFailed": "프로젝트 범위 확인 실패: {error}",
+  "git.actionMenu.review.dialog.sourceLabel": "변경 소스",
+  "git.actionMenu.review.source.unstaged": "스테이지되지 않은 변경",
+  "git.actionMenu.review.source.staged": "스테이지된 변경",
+  "git.actionMenu.review.source.branch": "브랜치 차이",
+  "git.actionMenu.review.dialog.confirm": "리뷰 시작",
+  "git.actionMenu.review.toast.launched":
+    "리뷰가 시작되었습니다. 작업 목록에서 진행 상황을 확인하세요",
+  "git.actionMenu.review.toast.noChanges":
+    "선택한 범위에 변경 사항이 없어 리뷰 세션을 만들지 않았습니다",
+  "git.actionMenu.review.toast.failed": "리뷰 시작 실패: {error}",
   "git.actionMenu.push": "푸시",
   "git.actionMenu.commitDialog.title": "변경 사항 커밋",
   "git.actionMenu.commitDialog.description":

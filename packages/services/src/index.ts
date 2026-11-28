@@ -65,6 +65,12 @@ export type { MediaPreviewPreparation } from "./media-preview/mediaPreview.js";
 export { IGitService } from "./git/git.js";
 export { IGitCheckpointService } from "./git/gitCheckpoint.js";
 
+// Review scope service（评审菜单 §6.3）—— descriptor 与类型 browser-safe；工厂在 node 入口。
+export { IReviewScopeService } from "./review/reviewScope.js";
+export type { ReviewScopePreview } from "./review/reviewScope.js";
+// 评审会话输入组装（§6.4）纯函数：UI 发起评审时拼 firstInput。
+export { REVIEW_SYSTEM_PROMPT, buildReviewSessionInput } from "./review/reviewPrompt.js";
+
 // System service — ISystemService is both a type (interface) and value (descriptor)
 export { ISystemService } from "./system/system.js";
 

@@ -347,6 +347,8 @@ function initializeBusinessRoot(port: MessagePort): void {
     managedWorktreeService: true,
     // 扩展门面只在桌面本机 Host 注册（docs/plugins/extension-host.md）。
     extensionsService: true,
+    // 评审作用域服务只在桌面本机 Host 注册（评审菜单 v1 只做本地工作区）。
+    reviewScopeService: true,
   });
   baseServicesForRemoteSessions = services;
   registerBaseWorkspaceServices(services);

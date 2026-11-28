@@ -2153,6 +2153,21 @@ modules:
     layers:
       contract: .
     owner: desktop
+  # git-action-menu：由 architecture:adopt 登记
+  - id: git-action-menu
+    roots:
+      - packages/ui/src/git-action-menu
+    managed: true
+    requires:
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/git-action-menu/index.ts
+      - packages/ui/src/git-action-menu/contract.ts
+    layers:
+      contract: contract.ts
+      ui: .
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。

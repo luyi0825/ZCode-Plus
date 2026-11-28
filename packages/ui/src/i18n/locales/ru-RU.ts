@@ -2105,6 +2105,35 @@ const ruRU: Record<string, string> = {
     "Введите сообщение коммита (только заглушка UI, реальный git commit пока не выполняется)",
   "git.actionMenu.trigger": "Коммит или push",
   "git.actionMenu.trigger.ariaLabel": "Коммит или push",
+  "git.actionMenu.center.ariaLabel": "Меню Git-центра",
+  "git.actionMenu.center.groupChanges": "Изменения",
+  "git.actionMenu.center.groupReview": "Ревью",
+  "git.actionMenu.center.groupRepo": "Репозиторий",
+  "git.actionMenu.center.viewChanges": "Показать изменения рабочего пространства",
+  "git.actionMenu.center.viewBranchDiff": "Показать разницу веток",
+  "git.actionMenu.center.startReview": "Запустить ревью кода…",
+  "git.actionMenu.center.reviewProject": "Проверить весь проект…",
+  "git.actionMenu.center.pushBranch": "Отправить текущую ветку",
+  "git.actionMenu.review.dialog.title": "Запустить ревью кода",
+  "git.actionMenu.review.dialog.description":
+    "Выберите область и источник изменений; в фоне будет создана сессия ревью только для чтения.",
+  "git.actionMenu.review.dialog.scopeLabel": "Область",
+  "git.actionMenu.review.dialog.scopeRepo": "Текущий репозиторий",
+  "git.actionMenu.review.dialog.scopeProjectUnavailable":
+    "Весь проект (текущее рабочее пространство не входит ни в один проект)",
+  "git.actionMenu.review.dialog.projectCount":
+    "Репозиториев: {repoCount} · с изменениями: {withChanges}",
+  "git.actionMenu.review.dialog.previewFailed": "Не удалось проверить область проекта: {error}",
+  "git.actionMenu.review.dialog.sourceLabel": "Источник изменений",
+  "git.actionMenu.review.source.unstaged": "Непроиндексированные изменения",
+  "git.actionMenu.review.source.staged": "Проиндексированные изменения",
+  "git.actionMenu.review.source.branch": "Разница веток",
+  "git.actionMenu.review.dialog.confirm": "Начать ревью",
+  "git.actionMenu.review.toast.launched":
+    "Ревью запущено; ход выполнения смотрите в списке задач",
+  "git.actionMenu.review.toast.noChanges":
+    "В выбранной области нет изменений; сессия ревью не создана",
+  "git.actionMenu.review.toast.failed": "Не удалось запустить ревью: {error}",
   "git.actionMenu.push": "Отправить (push)",
   "git.actionMenu.commitDialog.title": "Закоммитить изменения",
   "git.actionMenu.commitDialog.description":

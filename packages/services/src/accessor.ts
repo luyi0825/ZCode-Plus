@@ -15,6 +15,7 @@ import type { ICloudContentService } from "#src/cloud-content/cloudContent.js";
 import type { IMarketingTouchService } from "#src/marketing-touch/marketingTouch.js";
 import type { IGitService } from "./git/git.js";
 import type { IGitCheckpointService } from "./git/gitCheckpoint.js";
+import type { IReviewScopeService } from "./review/reviewScope.js";
 import type { ISystemService } from "./system/system.js";
 import type { ITerminalService } from "./terminal/terminal.js";
 import type { ISettingService } from "./setting/setting.js";
@@ -77,6 +78,8 @@ export interface IServiceAccessor {
   readonly marketingTouchService?: IMarketingTouchService;
   readonly gitService: IGitService;
   readonly gitCheckpointService: IGitCheckpointService;
+  /** 评审作用域解析（评审菜单 §6.3）；仅本地本机 Host 注册，远程/手机不提供（评审 v1 只做本地工作区）。 */
+  readonly reviewScopeService?: IReviewScopeService;
   readonly systemService: ISystemService;
   readonly terminalService: ITerminalService;
   readonly settingService: ISettingService;
