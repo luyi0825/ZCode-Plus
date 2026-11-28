@@ -8,12 +8,7 @@
 // 视图与 MCP App 页面的 DOM、MCP server 写的调用记录。
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import {
-  TID_AUTOMATIONS_OPEN,
-  TID_NAV_PRIMARY_ITEM,
-  TID_WORKSPACE_FILE_TREE_ROW,
-  testId,
-} from "@zcode/shared/test-ids";
+import { TID_NAV_PRIMARY_ITEM, TID_WORKSPACE_FILE_TREE_ROW, testId } from "@zcode/shared/test-ids";
 import { DEFAULT_WORKSPACE, clearAppData, getE2EAppDataPaths } from "#e2e/helpers/desktop-app";
 import { restartIntoWorkspacePreservingProfile } from "#e2e/helpers/model-provider-restart-runtime";
 import {
@@ -33,7 +28,6 @@ import {
 } from "#e2e/helpers/v4-conversation";
 import {
   capturePluginManualReview,
-  openPluginSettings,
   requirePluginManualReview,
   setPluginPresentation,
 } from "#e2e/helpers/plugin-management-lifecycle";
@@ -163,10 +157,13 @@ async function clickNavItem(itemId: string): Promise<void> {
   expect(clicked).toBe(true);
 }
 
-/** 当前主视图：侧栏「插件市场」按钮已移除（2026-11-28），商店主视图以 plugin-store-root 渲染为准。 */
+/** 左侧主导航的「插件市场」按钮是否选中：用来确认导航条目没有切换主视图。 */
 async function readMainView(): Promise<{ pluginStore: boolean; automations: boolean }> {
   return browser.execute(() => ({
-    pluginStore: document.querySelector('[data-testid="plugin-store-root"]') !== null,
+    pluginStore:
+      document
+        .querySelector('[data-testid="plugin-store-sidebar-open"]')
+        ?.getAttribute("aria-pressed") === "true",
     automations:
       document
         .querySelector('[data-testid="automations-open"], [data-testid="sidebar-automations-open"]')
@@ -344,7 +341,7 @@ describe("PLM-EXT-P2B 插件入口：主导航与文件查看器", () => {
       "the window host should read the static table",
     );
 
-    // (a) 两个导航条目都在「自动化」之后（侧栏插件市场按钮已移除），按标题排序；深浅主题、中英文截图。
+    // (a) 两个导航条目都在「插件市场」之后，按标题排序；深浅主题、中英文截图。
     const zhItems = await waitForNavItems(
       (items) =>
         items.some((item) => item.id === NAV_VIEW_ITEM) &&
@@ -355,20 +352,14 @@ describe("PLM-EXT-P2B 插件入口：主导航与文件查看器", () => {
     expect(zhItems.find((item) => item.id === NAV_VIEW_ITEM)?.text).toContain("E2E 导航视图");
     expect(zhItems.find((item) => item.id === NAV_SURFACE_ITEM)?.text).toContain("E2E MCP 面板");
     expect(zhItems.map((item) => item.id)).toEqual(await expectedNavOrder(zhItems, "zh-CN"));
-    evidence.navAfterAutomations = await browser.execute(
-      (itemTestId, anchorTestId) => {
-        const anchor = document.querySelector(`[data-testid="${anchorTestId}"]`);
-        const first = document.querySelector(`[data-testid="${itemTestId}"]`);
-        return Boolean(
-          anchor &&
-            first &&
-            anchor.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING,
-        );
-      },
-      TID_NAV_PRIMARY_ITEM,
-      TID_AUTOMATIONS_OPEN,
-    );
-    expect(evidence.navAfterAutomations).toBe(true);
+    evidence.navAfterPluginStore = await browser.execute((itemTestId) => {
+      const store = document.querySelector('[data-testid="plugin-store-sidebar-open"]');
+      const first = document.querySelector(`[data-testid="${itemTestId}"]`);
+      return Boolean(
+        store && first && store.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }, TID_NAV_PRIMARY_ITEM);
+    expect(evidence.navAfterPluginStore).toBe(true);
     const screenshots: string[] = [];
     for (const [locale, theme] of [
       ["zh-CN", "zai-light"],
@@ -417,8 +408,9 @@ describe("PLM-EXT-P2B 插件入口：主导航与文件查看器", () => {
 
     // (c) 导航 → MCP App 页面，根草稿路径：停在插件市场（没有对话窗格的会话）时点击，
     // 先进根草稿、回到对话，再在预热会话就绪后打开页面。
-    // 2026-11-28 侧栏按钮移除：经设置页「插件 → 浏览插件市场」进入商店主视图。
-    await openPluginSettings();
+    await browser.execute(() =>
+      document.querySelector<HTMLElement>('[data-testid="plugin-store-sidebar-open"]')?.click(),
+    );
     await browser.waitUntil(async () => (await readMainView()).pluginStore, {
       timeout: 15000,
       timeoutMsg: "the plugin store main view should open",

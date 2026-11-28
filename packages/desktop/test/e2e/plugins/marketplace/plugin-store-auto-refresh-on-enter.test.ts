@@ -84,10 +84,9 @@ describe("PLM-LC-019 Desktop plugin store auto refresh on enter (real official C
     await capturePluginManualReview("PLM-LC-019", "auto-refreshed-on-enter");
 
     // 刚刷新过：离开再重进商店页命中 10 分钟窗口，不再刷新。
-    // 商店顶栏返回聊天，再经设置页「插件 → 浏览插件市场」进入（侧栏按钮已移除），
-    // 保证 PluginStorePage 真正重新挂载。
+    // 商店顶栏返回聊天，再从侧栏进入，保证 PluginStorePage 真正重新挂载。
     await clickTestIdByDom("desktop-top-nav-back");
-    await openPluginSettings();
+    await clickTestIdByDom("plugin-store-sidebar-open");
     await waitForPluginControl("plugin-store-root", {}, 30000);
     await browser.pause(NO_REFRESH_SETTLE_MS);
     expect(readOfficialLastUpdated(await getPluginOverview())).toBe(refreshedLastUpdated);

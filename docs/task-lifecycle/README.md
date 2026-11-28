@@ -9,11 +9,9 @@
 给 ZCode 现有任务**附加一条业务生命周期状态轴**，供人工管理：
 待确认 → 处理中 →（阻塞中）→ 待审核 → 已完成 / 已取消 → 已归档。
 
-入口：左侧主导航「插件市场」之后的「任务列表」菜单（v1 名称「任务状态」，v2 更名；
-Web 与桌面；手机远控隐藏）。
-页面：项目筛选（当前工作区/全部项目/指定项目）+ 状态筛选 + 时间排序（v2）+
-关注标记与「仅看关注」（v2）+ 每任务累计 token 消耗（v2）+ 分页（v2）+
-任务行徽标 + 迁移操作菜单 + 必填说明对话框。跨项目打开任务按任务自身 workspace 身份路由。
+入口：左侧主导航「插件市场」之后的「任务状态」菜单（Web 与桌面；手机远控隐藏）。
+页面：项目筛选（当前工作区/全部项目/指定项目）+ 状态筛选 + 任务行徽标 +
+迁移操作菜单 + 必填说明对话框。跨项目打开任务按任务自身 workspace 身份路由。
 
 **它不做什么（最重要的边界）**：
 
@@ -36,16 +34,12 @@ packages/ui/src/task-lifecycle/
 │   ├── lifecycleStateMachine.ts # 纯函数状态机：迁移表 + 守卫，唯一裁决处，无 IO
 │   └── workspaceScope.ts        # current 筛选匹配：key 精确相等 + 存量 path-keyed 行同 host 别名（spec §5）
 ├── app/
-│   ├── taskLifecycleStore.ts    # Zustand store 工厂：生命周期记录的唯一写入者；IO 经注入端口
-│   └── taskWatchStore.ts        # Zustand store 工厂：关注标记的唯一写入者（v2；独立于生命周期记录）
+│   └── taskLifecycleStore.ts    # Zustand store 工厂：记录的唯一写入者；IO 经注入端口
 ├── adapters/
-│   ├── localStoragePersistence.ts # 生命周期持久化端口实现：localStorage，损坏回退、写失败静默
-│   ├── localStorageWatchPersistence.ts # 关注标记持久化端口实现（v2，同上约束）
-│   ├── useTaskLifecycle.ts        # 生命周期唯一读写 hook：单例 store + 按 keys 批量水合 + transition( workspaceKey, …)
-│   ├── useTaskWatch.ts            # 关注标记唯一读写 hook（v2）
-│   └── useTaskTokenUsage.ts       # 每任务累计 token 查询 hook（v2）：复用 getTaskTokenUsage，按可见行增量查询
+│   ├── localStoragePersistence.ts # 持久化端口实现：localStorage，损坏回退、写失败静默
+│   └── useTaskLifecycle.ts        # 页面唯一读写 hook：单例 store + 按 keys 批量水合 + transition( workspaceKey, …)
 └── components/
-    ├── TaskStatusPage.tsx         # 页面：读项目树、筛选、排序、关注、分页、token、行、操作菜单、说明对话框
+    ├── TaskStatusPage.tsx         # 页面：读项目树、筛选、行、操作菜单、说明对话框
     └── TaskLifecycleBadge.tsx     # 状态徽标（语义色 + 文本，DESIGN.md 约束）
 ```
 
@@ -133,19 +127,6 @@ key：`zcode.task-lifecycle.v1:<workspaceKey>`（workspaceKey 复用 `buildTaskW
 （否则 restore 静默回落 completed 会篡改档案）。写入失败（配额/隐私模式）静默吞掉——
 扩展持久化不得影响主功能。v1 仅本浏览器本窗口可见，不同步。
 
-v2 关注标记独立持久化（key：`zcode.task-watch.v1:<workspaceKey>`）：
-
-```json
-{
-  "version": 1,
-  "watched": { "<taskId>": 1760000000000 }
-}
-```
-
-value 为 taskId → 标星时间；损坏条目逐条丢弃。关注**不写**生命周期记录：
-给无迁移记录的任务落人工记录会冻结其派生态（人工记录优先于运行时证据），
-这是关注拆独立 store 的根本原因。
-
 ## 6. 怎么改（常见任务）
 
 - **加一个状态**：contract 常量 + 徽标色映射 + i18n 五语言 + `TRANSITIONS` 边 + spec 迁移表。
@@ -161,18 +142,13 @@ value 为 taskId → 标星时间；损坏条目逐条丢弃。关注**不写**�
   `pnpm architecture:check --changed`。
 - E2E：`packages/desktop/test/e2e/ui-shell/navigation/task-status-navigation.test.ts`
   （菜单可见/高亮/页面/后退/插件市场回归，双主题双语言；需构建桌面应用后运行）。
-- 浏览器验收（Web dev server）：打开「任务列表」→ 新增任务应即时出现 → 走
+- 浏览器验收（Web dev server）：打开「任务状态」→ 新增任务应即时出现 → 走
   受理→阻塞(必填校验)→解除→提交→驳回→通过→归档→恢复 → 刷新后状态保留 → 筛选各态计数正确。
-  v2 增补：切换四种时间排序；行星标开关 + 「仅看关注」筛选 + 刷新后关注保留
-  （且关注不改变派生态）；任务数 >20 时翻页正确、变更筛选/排序回第 1 页；
-  行内 token 数与任务实际消耗一致、无数据任务不显示。
 - 状态机单步验证可在浏览器控制台 import Vite 转换后的 domain 模块直接调用
   `applyLifecycleTransition`（纯函数，无副作用）。
 
-## 8. 已知限制（v1 非目标；v2 边界）
+## 8. 已知限制（v1 非目标）
 
-无搜索框（项目 + 状态 + 关注筛选）；无审核人角色；跨窗口/设备不同步（生命周期记录
-与关注标记同）；不自动写记录（初始态按运行时证据派生，人工记录优先）；
+无搜索框（项目 + 状态筛选）；无审核人角色；跨窗口/设备不同步；不自动写记录
+（初始态按运行时证据派生，人工记录优先）；
 宿主「归档管理」里的任务不在本页重复展示。
-v2 token 消耗为查询时刻快照（按当前页可见行增量查询并缓存，会话内不自动刷新，
-重进页面重查）；排序/关注/分页均为前端行为，不新增服务端查询。

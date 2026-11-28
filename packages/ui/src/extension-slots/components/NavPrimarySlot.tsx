@@ -11,7 +11,7 @@ import type { NavPrimarySlotProps } from "@/extension-slots/contract.js";
 const NAV_BADGE_DISPLAY_MAX = 99;
 
 /**
- * nav.primary 插槽：左侧主导航「自动化」之后，一个插件一项（docs/plugins/extension-host.md §16.4）。
+ * nav.primary 插槽：左侧主导航「插件市场」之后，一个插件一项（docs/plugins/extension-host.md §16.4）。
  * 样式与内置导航行相同（ghost、lg、整行宽），但没有选中态：点击在右侧面板打开，主视图仍是对话。
  * 扩展进程已停止时 view 条目带「已停止」与「重新加载」（悬停说明是「扩展已停止」），点击重新加载；
  * MCP App 条目不受影响。

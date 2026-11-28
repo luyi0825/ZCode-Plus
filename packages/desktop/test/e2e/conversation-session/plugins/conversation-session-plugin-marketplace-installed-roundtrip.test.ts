@@ -202,8 +202,7 @@ describe("WPL-015 Marketplace installed roundtrip E2E", () => {
     ).toBeUndefined();
 
     await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
-    // 2026-11-28 侧栏「插件市场」按钮移除：经设置页「插件 → 浏览插件市场」进入商店。
-    await openPluginSettings();
+    await clickTestIdByDom("plugin-store-sidebar-open");
     await waitForPluginControl("plugin-store-root", {}, 30000);
     await clickTestIdByDom("desktop-top-nav-back");
     await browser.waitUntil(async () => !(await hasPluginControl("plugin-store-root")));

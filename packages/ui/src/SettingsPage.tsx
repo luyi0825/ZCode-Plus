@@ -92,7 +92,6 @@ import { buildPersonalCodingPlanUsageSource } from "@/lib/codingPlanUsageSources
 import { SubagentsSection } from "@/settings/SubagentsSection.js";
 import { AutomationsSection } from "@/settings/AutomationsSection.js";
 import { SegmentPill } from "@/settings/PluginStoreListView.js";
-import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { PluginsSection } from "@/settings/PluginsSection.js";
 import { AcpAgentsSection } from "@/acp-agent-settings/index.js";
 import { HooksSection } from "@/settings/HooksSection.js";
@@ -2153,21 +2152,6 @@ export function SettingsPage({
                                 requestPluginStoreOpen({ returnScopeKey: "user", intent });
                                 onBack?.();
                               }}
-                            />
-                          ) : activeSection === "pluginStore" ? (
-                            // 「插件市场」分区（2026-11-28 从侧边栏移入）：与其他分区相同的左右结构，
-                            // 商店内嵌在设置页内容区；与「插件」（已安装插件管理）是两个功能。
-                            // embedded 模式不消费外部打开目标；离开经左侧导航或设置返回按钮。
-                            <PluginStorePage
-                              key={`plugin-store-section:${settingsSectionNavigationVersion}`}
-                              isDesktop={Boolean(isDesktop)}
-                              isMacDesktop={Boolean(isMacDesktop)}
-                              isWindowsDesktop={Boolean(isWindowsDesktop)}
-                              isWebRemoteControl={isWebRemoteControl}
-                              embedded
-                              workspacePath={activeWorkspacePath}
-                              workspaceIdentity={activeWorkspaceIdentity}
-                              onCreateTask={onCreateTask}
                             />
                           ) : activeSection === "mcp" ? (
                             <PluginsSection

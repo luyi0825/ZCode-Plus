@@ -119,18 +119,23 @@ async function relaunchWithLogin(provider: LoginProvider): Promise<void> {
 
 /**
  * 打开商店个人分段，等未标注插件出现（说明目录已渲染），再读三张卡片是否存在。
- * 2026-11-28 侧栏「插件市场」按钮移除：商店已打开时先返回聊天再经
- * 设置页「插件 → 浏览插件市场」重进，保证 PluginStorePage 重新挂载、重读 activeProvider。
+ * `sidebar`：商店已打开时点侧栏「插件」入口让商店页重新挂载（从商店进设置再点「浏览」不会离开设置页）。
  */
-async function readVisibleRegionCards(): Promise<Record<string, boolean>> {
+async function readVisibleRegionCards(
+  entry: "settings" | "sidebar" = "settings",
+): Promise<Record<string, boolean>> {
   await setPluginPresentation({
     locale: "zh-CN",
     theme: "zai-light",
     width: SCREENSHOT_WIDTH,
     height: SCREENSHOT_HEIGHT,
   });
-  await clickPluginControl("desktop-top-nav-back");
-  await openPluginSettings();
+  if (entry === "settings") {
+    await openPluginSettings();
+  } else {
+    await clickPluginControl("plugin-store-sidebar-open");
+    await waitForPluginControl("plugin-store-list", {}, 30_000);
+  }
   await clickPluginControl("plugin-store-segment-personal");
   await waitForPluginCard(ALL_REGIONS, 60_000);
   return {
@@ -307,7 +312,7 @@ describe("PLM-REGION-001 插件商店按登录区域定向展示", () => {
     // (g) 登录信息读取中：区域未知，仅国内与仅海外都不显示，未标注照常显示；
     // 放行后按 bigmodel（国内）显示仅国内插件。
     expect(await gateActiveProviderRead("hold")).toBeGreaterThan(0);
-    expect(await readVisibleRegionCards()).toEqual({
+    expect(await readVisibleRegionCards("sidebar")).toEqual({
       [CN_ONLY]: false,
       [GLOBAL_ONLY]: false,
       [ALL_REGIONS]: true,
@@ -321,7 +326,7 @@ describe("PLM-REGION-001 插件商店按登录区域定向展示", () => {
     // (h) 登录信息读取失败：同样按未知处理，不当成未登录全部放出。
     expect(await gateActiveProviderRead("fail")).toBeGreaterThan(0);
     try {
-      expect(await readVisibleRegionCards()).toEqual({
+      expect(await readVisibleRegionCards("sidebar")).toEqual({
         [CN_ONLY]: false,
         [GLOBAL_ONLY]: false,
         [ALL_REGIONS]: true,

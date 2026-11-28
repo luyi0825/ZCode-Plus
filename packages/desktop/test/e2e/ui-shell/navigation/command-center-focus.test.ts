@@ -1,6 +1,5 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { TID_AUTOMATIONS_OPEN } from "@zcode/shared/test-ids";
 import { DEFAULT_WORKSPACE, waitForWorkspaceApp } from "#e2e/helpers/desktop-app";
 
 async function setTheme(theme: string) {
@@ -61,8 +60,7 @@ describe("组合输入框焦点", () => {
       await setTheme(theme);
       const search = $('[data-testid="sidebar-search-open"]');
       await search.waitForDisplayed();
-      // 2026-11-28 侧栏插件市场按钮移除：鼠标移到相邻的自动化入口，避免搜索按钮停留 hover 态。
-      await $(`[data-testid="${TID_AUTOMATIONS_OPEN}"]`).moveTo();
+      await $('[data-testid="plugin-store-sidebar-open"]').moveTo();
       const entrance = await browser.execute(() => {
         const button = document.querySelector<HTMLElement>('[data-testid="sidebar-search-open"]')!;
         button.blur();

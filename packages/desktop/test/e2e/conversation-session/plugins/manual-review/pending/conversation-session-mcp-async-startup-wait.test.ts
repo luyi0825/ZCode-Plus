@@ -6,7 +6,6 @@ import {
   waitForPluginControl,
   addLifecycleMarketplaceThroughUi,
   openPluginCard,
-  openPluginSettings,
   installPluginThroughUi,
   setPluginEnabledThroughUi,
   uninstallPluginThroughUi,
@@ -534,8 +533,7 @@ describe("会话区 MCP 异步启动与实时搜索 E2E", () => {
     ).length;
     const fixture = await createPluginLifecycleFixture();
     for (const stage of ["INSTALLED", "DISABLED", "ENABLED", "UNINSTALLED"] as const) {
-      // 2026-11-28 侧栏「插件市场」按钮移除：经设置页「插件 → 浏览插件市场」进入商店。
-      await openPluginSettings();
+      await clickTestIdByDom("plugin-store-sidebar-open");
       await waitForPluginControl("plugin-store-root");
       if (stage === "INSTALLED") await addLifecycleMarketplaceThroughUi(fixture);
       await clickTestIdByDom("plugin-store-segment-personal");

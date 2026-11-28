@@ -207,7 +207,7 @@ export function RootWorkspaceContent({
             isWindowsDesktop={isWindowsDesktop}
             windowsWindowControlsRightPaddingPx={windowsWindowControlsRightPaddingPx}
             captionWorkspacePath={activeWorkspacePath}
-            onBack={handleBackFromSettings}
+            onBack={activeWorkspacePath ? handleBackFromSettings : undefined}
             onOpenTask={handleOpenTaskFromSettings}
             onCreateTask={handleCreateTask}
             onOpenWorkspace={handleOpenWorkspace}
