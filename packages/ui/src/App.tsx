@@ -999,12 +999,16 @@ export function App({
     (_target: PluginStoreOpenTarget = {}) => {
       // 管理范围由市场内视图持有，重复打开只重置市场导航。
       if (workspaceMainView === "plugin-store") {
+        // Bugfix：已在商店主视图时（例如商店里打开设置层再点「插件市场」导航项或「浏览插件
+        // 市场」），onBack 会触发设置退出 hook；主视图与进入设置时相同（plugin-store），
+        // 缺少一次性退出保护标记会被弹回对话，商店一闪即逝、导航状态随之错乱。
         setPluginStoreOpenVersion((version) => version + 1);
+        preserveNextSettingsExit();
         return;
       }
       handleOpenPluginStore();
     },
-    [handleOpenPluginStore, workspaceMainView],
+    [handleOpenPluginStore, preserveNextSettingsExit, workspaceMainView],
   );
   useEffect(
     () => addPluginStoreOpenListener(handleOpenPluginStoreForScope),

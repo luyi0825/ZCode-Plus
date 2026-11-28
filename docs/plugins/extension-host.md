@@ -883,7 +883,7 @@ Renderer：selectSlotEntries(静态表, 快照, 扩展进程状态) → 插槽�
 | ------------------- | ------------------------ | ------------- | ------ | ---------- |
 | `composer.status`   | 输入框，用量圆环左边     | command       | 会话   | 1          |
 | `sidePane.launcher` | 启动页「扩展」分区       | view          | 工作区 | 5          |
-| `nav.primary`       | 左侧导航「插件市场」下方 | view、surface | App    | 1          |
+| `nav.primary`       | 左侧导航「自动化」下方   | view、surface | App    | 1          |
 | `file.viewer`       | 打开文件时               | view、surface | 工作区 | 5          |
 | `composer.mention`  | 输入框 `@` 面板          | command、tool | 会话   | 3          |
 
@@ -915,13 +915,14 @@ Renderer：selectSlotEntries(静态表, 快照, 扩展进程状态) → 插槽�
 
 ### 16.4 `nav.primary`
 
-- 渲染在 `ProjectSidebarNavigation` 的「插件市场」之后（`project-sidebar/ProjectSidebarNavigation.tsx:52-64`），一个插件一项，按标题排序。
+- 渲染在 `ProjectSidebarNavigation` 的「自动化」之后（`project-sidebar/ProjectSidebarNavigation.tsx`），一个插件一项，按标题排序。
+  - 2026-11-28：侧边栏「插件市场」按钮移除，入口移至设置导航「Agent 能力 → 插件市场」（「子智能体」下方，商店以内嵌分区呈现在设置页，与其他分区相同的左右结构）；`nav.primary` 条目随之紧随「自动化」，主视图 `plugin-store` 本身保留。
 - 点击在右侧面板打开，不切换主视图，不新增 `WorkspaceMainView`。没有选中态。
-- 手机远控模式下隐藏，与「自动化」「插件市场」相同（同文件 `:37`）。
+- 手机远控模式下隐藏，与「自动化」相同（同文件）。
 
 实现（P2b）：
 
-- 插槽组件 `NavPrimarySlot`（`extension-slots/components/`）。`ProjectSidebarNavigation` 只在「插件市场」之后挂它，手机远控时不挂。Shell 经侧栏 props 的 `navPrimarySlot` 给它三样：当前任务 id（`usePluginUiPaneTarget` 的 Shell 会话）、`handleOpenDraftPluginUi`、回到对话主视图。没有扩展门面（Web）时组件不渲染。
+- 插槽组件 `NavPrimarySlot`（`extension-slots/components/`）。`ProjectSidebarNavigation` 只在「自动化」之后挂它，手机远控时不挂。Shell 经侧栏 props 的 `navPrimarySlot` 给它三样：当前任务 id（`usePluginUiPaneTarget` 的 Shell 会话）、`handleOpenDraftPluginUi`、回到对话主视图。没有扩展门面（Web）时组件不渲染。
 - 条目：`selectNavPrimaryItems`（`domain/slotSelectors.ts`）从 `selectSlotEntries` 取（`visible: false` 的不显示，激活失败的扩展的 view 条目不显示，view target 找不到视图声明时不显示）。标题：条目 `title` → 视图标题（view target）→ 插件名；`sortNavPrimaryItems` 按当前语言的标题排序，相同时按插件 id。图标只从白名单渲染。悬停说明取动态值的 `tooltip`（App 作用域）。
 - 点击：主视图不是对话时先回到对话，再打开。事实：右侧面板只在对话主视图显示（`app-shell/WorkspaceShellLayout.tsx` 的 `useAnimatedResizablePanel({ open: workspaceMainView === "chat" && isSidePaneOpen })`），停在自动化或插件市场时打开的标签看不见。这不是新的主视图，也没有选中态。`view` 打开扩展视图标签（与启动页条目同一入口）；`surface` 走 §16.3 的流程。
 - 扩展进程已停止：`view` 条目照常显示，带 `bg-tag`「已停止」与「重新加载」（导航行窄，用短标签保住标题；悬停说明与无障碍名称是完整的「扩展已停止 · 重新加载」），点击重新加载扩展；`surface` 条目不受影响，照常打开页面（§16.1）。

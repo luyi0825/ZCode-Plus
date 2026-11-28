@@ -2396,8 +2396,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenCommandCenter={handleOpenCommandCenter}
       onOpenAutomations={handleOpenAutomations}
       automationsActive={workspaceMainView === "automations"}
-      onOpenPluginStore={handleOpenPluginStore}
-      pluginStoreActive={workspaceMainView === "plugin-store"}
       onOpenTaskStatus={handleOpenTaskStatus}
       taskStatusActive={workspaceMainView === "task-status"}
       navPrimarySlot={navPrimarySlot}

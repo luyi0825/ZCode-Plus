@@ -5,7 +5,12 @@ import {
 } from "#src/preinstalled-tools/validation.js";
 
 export const ZCODE_PREINSTALLED_TOOLS_AVAILABLE_ENV = "ZCODE_PREINSTALLED_TOOLS_AVAILABLE";
-export const preinstalledToolsReleaseSchema = z.enum(["production", "preview", "development"]);
+export const preinstalledToolsReleaseSchema = z.enum([
+  "production",
+  "preview",
+  "plus",
+  "development",
+]);
 export const preinstalledToolPlatformSchema = z.enum(["darwin", "win32", "linux"]);
 export const preinstalledToolArchSchema = z.enum(["x64", "arm64"]);
 export const preinstalledToolIdSchema = z
@@ -203,7 +208,7 @@ export type PreinstalledToolConfiguration = z.infer<typeof preinstalledToolConfi
 export type PreinstalledToolInstallation = z.infer<typeof preinstalledToolInstallationSchema>;
 export function resolvePreinstalledToolsRelease(input: {
   runtimeEnv: string;
-  productFlavor: "production" | "preview";
+  productFlavor: "production" | "preview" | "plus";
 }): PreinstalledToolsRelease {
   return input.runtimeEnv === "development" ? "development" : input.productFlavor;
 }

@@ -2,13 +2,15 @@ import { join } from "node:path";
 import { prepareV4ConversationE2E } from "#e2e/helpers/v4-conversation";
 
 // 任务状态扩展导航回归（docs/task-lifecycle/spec.md §4.1/§4.7）：
-// 菜单可见、打开高亮、页面渲染、后退回到对话；插件市场入口不受影响。
+// 菜单可见、打开高亮、页面渲染、后退回到对话。
+// 2026-11-28：侧边栏「插件市场」按钮移除（统一经设置页进入），
+// 原「插件市场入口保持可用」回归段随之删除，入口不存在由 SNAV01 覆盖。
 describe("任务状态扩展导航", () => {
   before(async () => {
     await prepareV4ConversationE2E({ skipProvider: true });
   });
 
-  it("TSNAV01：任务状态菜单可打开页面并后退，插件市场入口保持可用", async () => {
+  it("TSNAV01：任务状态菜单可打开页面并后退", async () => {
     for (const theme of ["zai-light", "zai-dark"]) {
       for (const locale of ["zh-CN", "en-US"]) {
         await browser.execute(
@@ -32,9 +34,6 @@ describe("任务状态扩展导航", () => {
         await navigation.waitForDisplayed();
         const taskStatus = navigation.$('[data-testid="task-status-sidebar-open"]');
         await taskStatus.waitForDisplayed();
-        // 回归：原有插件市场入口仍在且可打开。
-        const plugins = navigation.$('[data-testid="plugin-store-sidebar-open"]');
-        expect(await plugins.isDisplayed()).toBe(true);
 
         await taskStatus.click();
         await browser.waitUntil(
@@ -66,17 +65,6 @@ describe("任务状态扩展导航", () => {
         await back.click();
         await browser.waitUntil(
           async () => (await taskStatus.getAttribute("aria-pressed")) === "false",
-        );
-
-        // 回归：插件市场仍可打开并高亮。
-        await plugins.click();
-        await browser.waitUntil(
-          async () => (await plugins.getAttribute("aria-pressed")) === "true",
-        );
-        expect(await taskStatus.getAttribute("aria-pressed")).toBe("false");
-        await back.click();
-        await browser.waitUntil(
-          async () => (await plugins.getAttribute("aria-pressed")) === "false",
         );
       }
     }
