@@ -726,8 +726,9 @@ export function SettingsPage({
   const navigateToSettingsSection = (section: SettingsSectionId, setting?: SettingsSearchId) => {
     // 「插件市场」不是设置分区而是 Workspace 主视图入口:点击即退出设置层并打开商店,
     // 与原侧边栏插件市场按钮行为一致(2026-11-28 从侧边栏移到设置导航「子智能体」下方)。
+    // 不带 returnScopeKey:商店「返回」回对话,而不是像设置层内「浏览插件市场」那样回到设置层。
     if (section === "pluginStore") {
-      requestPluginStoreOpen({ returnScopeKey: "user" });
+      requestPluginStoreOpen();
       onBack?.();
       return;
     }
