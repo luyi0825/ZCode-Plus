@@ -21,10 +21,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 // 类型源在 contract 层（ReviewTargetDialog 不再自定义作用域类型）。
-import type {
-  ReviewLaunchRequest,
-  ReviewTargetScopeKind,
-} from "./contract.js";
+import type { ReviewLaunchRequest, ReviewTargetScopeKind } from "./contract.js";
 
 interface ReviewTargetDialogProps {
   open: boolean;
@@ -97,8 +94,7 @@ export function ReviewTargetDialog({
 }: ReviewTargetDialogProps) {
   const { intl } = useZCodeIntl();
   const [scopeKind, setScopeKind] = useState<ReviewTargetScopeKind>(initialScopeKind);
-  const [sourceId, setSourceId] =
-    useState<ReviewLaunchRequest["sourceId"]>("unstaged");
+  const [sourceId, setSourceId] = useState<ReviewLaunchRequest["sourceId"]>("unstaged");
   // 项目作用域的范围计数（§4.1）；只探测归属与 isDirty，不拉 diff 全文。
   const [preview, setPreview] = useState<{ repoCount: number; withChanges: number } | null>(null);
   const [previewPending, setPreviewPending] = useState(false);
@@ -208,7 +204,10 @@ export function ReviewTargetDialog({
             <p className="mb-1.5 text-ui-base font-medium text-foreground">
               {intl.formatMessage({ id: "git.actionMenu.review.dialog.scopeLabel" })}
             </p>
-            <div role="radiogroup" aria-label={intl.formatMessage({ id: "git.actionMenu.review.dialog.scopeLabel" })}>
+            <div
+              role="radiogroup"
+              aria-label={intl.formatMessage({ id: "git.actionMenu.review.dialog.scopeLabel" })}
+            >
               <ScopeOptionRow
                 selected={scopeKind === "repo"}
                 label={intl.formatMessage({ id: "git.actionMenu.review.dialog.scopeRepo" })}
@@ -239,7 +238,10 @@ export function ReviewTargetDialog({
             <p className="mb-1.5 text-ui-base font-medium text-foreground">
               {intl.formatMessage({ id: "git.actionMenu.review.dialog.sourceLabel" })}
             </p>
-            <div role="radiogroup" aria-label={intl.formatMessage({ id: "git.actionMenu.review.dialog.sourceLabel" })}>
+            <div
+              role="radiogroup"
+              aria-label={intl.formatMessage({ id: "git.actionMenu.review.dialog.sourceLabel" })}
+            >
               {sourceOptions.map((option) => (
                 <ScopeOptionRow
                   key={option.sourceId}

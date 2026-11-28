@@ -60,8 +60,10 @@ export function resolveLocalProjectForWorkspace(
 ): { hostId: string; projectId: string; name: string } | null {
   // 评审 v1 只做本地工作区（§2.2 非目标）：远程 host 的项目不参与项目级评审。
   const normalized = workspacePath.replace(/[\\/]+$/, "");
-  let best: { rootPathLength: number; project: Pick<VirtualProject, "id" | "hostId" | "name"> } | null =
-    null;
+  let best: {
+    rootPathLength: number;
+    project: Pick<VirtualProject, "id" | "hostId" | "name">;
+  } | null = null;
   for (const project of projects) {
     if (project.deleted || project.hostId !== "local") {
       continue;
@@ -80,5 +82,7 @@ export function resolveLocalProjectForWorkspace(
       }
     }
   }
-  return best ? { hostId: best.project.hostId, projectId: best.project.id, name: best.project.name } : null;
+  return best
+    ? { hostId: best.project.hostId, projectId: best.project.id, name: best.project.name }
+    : null;
 }
