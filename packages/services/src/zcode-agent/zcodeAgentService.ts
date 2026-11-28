@@ -368,6 +368,7 @@ import {
   resolveAcpAgentBackend,
   saveCustomAcpAgent,
   listDisabledAcpAgentIds,
+  hasEnabledAcpBackend,
   setAcpAgentEnabled,
   getDefaultAcpAgent,
   setDefaultAcpAgent,
@@ -4255,22 +4256,36 @@ export function createZCodeAgentService(
     const readiness = readinessSnapshot?.readiness;
     if (!readinessSnapshot || !readiness?.ready) {
       const revision = readinessSnapshot?.revision ?? "missing";
+      // ACP 会话后端不依赖 ZCode 账号与原生 provider（§15.6）：provider/model 未就绪时，
+      // 只要存在可用 ACP 后端就继续启动 runtime，ACP 探测/创建/发送复用该 client；
+      // 原生会话的模型可用性仍由 CLI admission 拒绝，这里不标记 provider 就绪。
+      const acpBackendAvailable = readinessSnapshot !== undefined && (await hasEnabledAcpBackend());
       if (waiting.lastLoggedRevision !== revision) {
         waiting.lastLoggedRevision = revision;
-        logger.info(
-          undefined,
-          active
+        const notReadyMessage = acpBackendAvailable
+          ? "provider/model 尚未就绪，存在可用 ACP 会话后端，ZCode agent 允许启动"
+          : active
             ? "provider/model 尚未就绪，ZCode agent 保持只读"
-            : "provider/model 尚未就绪，ZCode agent 保持未启动",
-          {
-            providerCount: readinessSnapshot?.providerCount ?? 0,
-            revision: readinessSnapshot?.revision ?? null,
-            workspaceKey,
-            workspacePath: params.workspacePath,
-          },
-        );
+            : "provider/model 尚未就绪，ZCode agent 保持未启动";
+        logger.info(undefined, notReadyMessage, {
+          providerCount: readinessSnapshot?.providerCount ?? 0,
+          revision: readinessSnapshot?.revision ?? null,
+          workspaceKey,
+          workspacePath: params.workspacePath,
+        });
       }
-      throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
+      if (!acpBackendAvailable) {
+        throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
+      }
+      const entry = await getOrStartReadOnlyClient(params);
+      if (waiting.cancelled) {
+        throw createRuntimeUnavailableError(params);
+      }
+      // 该标志只表示 client 可复用；原生模型执行是否可用由 CLI admission 判定。
+      entry.modelExecutionEnabled = true;
+      entry.workspace = params;
+      waitingWorkspaceStartups.delete(workspaceKey);
+      return entry.client;
     }
 
     const entry = await getOrStartReadOnlyClient(params);

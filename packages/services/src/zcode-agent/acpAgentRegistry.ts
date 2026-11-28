@@ -121,6 +121,17 @@ export async function listDisabledAcpAgentIds(): Promise<string[]> {
   return withFileLock(path, async () => (await readFileUnlocked(path)).disabledAgentIds);
 }
 
+/**
+ * 是否存在可用 ACP 会话后端（§15.6 门禁）：内置目录未全部停用，或有未停用的自定义注册。
+ * provider/model 未就绪时 runtime 启动豁免的事实来源；停用名单是唯一开关。
+ */
+export async function hasEnabledAcpBackend(): Promise<boolean> {
+  const disabled = new Set(await listDisabledAcpAgentIds());
+  if (ACP_AGENT_CATALOG.some((entry) => !disabled.has(entry.id))) return true;
+  const agents = await listCustomAcpAgents();
+  return agents.some((entry) => !disabled.has(entry.id));
+}
+
 /** 启停开关（§21）：只改停用名单，不动注册条目；已创建会话不受影响。 */
 export async function setAcpAgentEnabled(id: string, enabled: boolean): Promise<void> {
   const path = agentsFilePath();

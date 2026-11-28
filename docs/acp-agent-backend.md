@@ -560,10 +560,25 @@ desktop dev 环境验收，未在本轮执行。
 - `useDraftConfigControl` 增 `handleDraftSelectAgentBackendModel(modelId | undefined)`
   （仅草稿态生效，同后端切换守卫）。
 
-### 15.6 已知边界与验收
+### 15.6 门禁边界与验收
 
-- **已知边界（v1）**：草稿首发 admission 仍复用原生模型 readiness gate（要求原生模型目录非空）。
-  用户环境完全没有原生模型时 ACP 草稿无法首发——不在本阶段解开该环形 hook 依赖，如实记录。
+- **门禁（v2，2026-11-28 修订，解除 v1 边界）**：provider/model 未就绪时，若存在可用 ACP 会话后端
+  （`ACP_AGENT_CATALOG` 未全部停用，或有未停用的自定义注册），Host 仍启动 ZCode agent runtime。
+  ACP 能力探测（`supportsAgentBackendAcp`/`listAcpAgentModels`/`listAcpAgentVersions`）、ACP 会话创建与
+  发送不再被原生 readiness 门禁拒绝；原生会话的模型可用性仍由 CLI admission
+  （`resolveModelUnavailableMessage`）拒绝，Host 不伪造就绪、也不放宽原生会话边界。
+  不存在任何可用 ACP 后端时保留原 fail-closed（`ProviderNotReadyError`）。
+- **UI 草稿门禁豁免**：`useDraftModelReadinessGate` 只对原生草稿生效；草稿携带 `agentBackendId`
+  时不要求原生 provider/model 目录非空，不再显示 `model_config_missing` 横幅、不阻塞首发 admission
+  与 prewarm（ACP 模型由外部 agent 提供）。正式会话（`sessionId !== null`）行为不变。
+- Bug 背景：Plus Dev 隔离数据根既无 provider 也无登录凭据（providerCount=0）时，
+  `startModelExecutionClient` 在启动 runtime 前抛错，ACP 的 `listAcpAgentModels` /
+  `supportsAgentBackendAcp` / `createSession` 全部失败，内置 ACP 智能体完全不可用；
+  Host 放行后 UI 侧的草稿就绪门禁仍会以空 provider 目录拦住 ACP 草稿首发并显示
+  「当前没有可用模型」横幅，两层都要按 ACP 豁免。
+- 验收补充：**无原生 provider 的 ACP 可用**：隔离 dev home（无 provider、无账号、注册表仅内置默认）
+  → 新建任务选内置 ACP 智能体 → 无模型缺失横幅，模型探测与发送正常；同环境原生草稿仍显示
+  模型配置引导，原生会话发送得到 CLI 的模型不可用拒绝，而不是 `ProviderNotReadyError`。
 - 验收场景（续 §9）：9. **注册**：设置页新增本地 ACP agent（名称/命令/参数）→ 新任务后端下拉出现该项并可选中创建会话。10. **模型选择**：选 ACP 后端 → 模型选择器列出 agent 返回的模型 → 选定模型创建 →
   外部 agent 实际使用该模型（setSessionModel 生效）；entry 持久化 modelId，resume 后仍生效。11. **编辑/删除注册**：删除后旧 id 创建可读拒绝；编辑 command 后新会话用新配置，旧会话 resume 不受影响。12. **探测降级**：agent 未安装/未暴露模型 → 选择器显示错误+重试或仅默认项，不阻断 ACP 会话创建；
   创建期选定模型不可用 → 可读拒绝；resume 期不可用 → warn + 默认模型。

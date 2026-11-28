@@ -9,6 +9,7 @@ export const preinstalledToolsReleaseSchema = z.enum([
   "production",
   "preview",
   "plus",
+  "plus-dev",
   "development",
 ]);
 export const preinstalledToolPlatformSchema = z.enum(["darwin", "win32", "linux"]);
@@ -208,7 +209,7 @@ export type PreinstalledToolConfiguration = z.infer<typeof preinstalledToolConfi
 export type PreinstalledToolInstallation = z.infer<typeof preinstalledToolInstallationSchema>;
 export function resolvePreinstalledToolsRelease(input: {
   runtimeEnv: string;
-  productFlavor: "production" | "preview" | "plus";
+  productFlavor: "production" | "preview" | "plus" | "plus-dev";
 }): PreinstalledToolsRelease {
   return input.runtimeEnv === "development" ? "development" : input.productFlavor;
 }

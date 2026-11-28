@@ -120,6 +120,39 @@ describe("desktop product identity", () => {
     ).toThrow(/mutually exclusive/);
   });
 
+  it("ZCODE_PLUS_DEV_IDENTITY=1 使用可与正式 Plus 并排安装的 Plus Dev 身份", () => {
+    // Plus Dev 是 Plus 系的开发自装身份：典型组合连测试后端（_TEST 后缀），也可以显式连生产后端。
+    const env = { ZCODE_ENV: "test", ZCODE_PLUS_DEV_IDENTITY: "1" };
+    expect(resolveDesktopProductFlavor(env)).toBe("plus-dev");
+    expect(resolveDesktopProductIdentity(env)).toBe(desktopProductIdentities["plus-dev"]);
+    expect(desktopProductIdentities["plus-dev"]).toEqual({
+      flavor: "plus-dev",
+      appId: "dev.zcode.app.plus.dev",
+      productName: "ZCode Plus Dev",
+      linuxExecutableName: "zcode-plus-dev",
+      linuxPackageName: "zcode-plus-dev",
+      cuaHelperInstallVariant: "plus-dev",
+    });
+    // 测试后端的身份后缀仍只跟 ZCODE_ENV 走。
+    expect(resolveDesktopArtifactSuffix(env)).toBe("_TEST");
+    expect(
+      resolveDesktopArtifactSuffix({ ZCODE_ENV: "production", ZCODE_PLUS_DEV_IDENTITY: "1" }),
+    ).toBe("");
+    // 非法拼写 fail-fast；三个身份开关两两互斥，任意同时为 1 都是歧义构建。
+    expect(() =>
+      resolveDesktopProductFlavor({ ZCODE_ENV: "test", ZCODE_PLUS_DEV_IDENTITY: "true" }),
+    ).toThrow(/expected 1 or 0/);
+    for (const other of [{ ZCODE_PLUS_IDENTITY: "1" }, { ZCODE_PREVIEW_IDENTITY: "1" }]) {
+      expect(() =>
+        resolveDesktopProductFlavor({
+          ZCODE_ENV: "test",
+          ZCODE_PLUS_DEV_IDENTITY: "1",
+          ...other,
+        }),
+      ).toThrow(/mutually exclusive/);
+    }
+  });
+
   it("未注入或未知环境时不应误生成正式安装身份", () => {
     expect(resolveDesktopProductIdentity({}).flavor).toBe("preview");
     expect(resolveDesktopProductIdentity({ ZCODE_ENV: "staging" }).flavor).toBe("preview");
@@ -141,6 +174,9 @@ describe("desktop product identity", () => {
     );
     expect(resolveWindowsAppUserModelIdForFlavor("plus")).toBe(
       desktopProductIdentities.plus.appId,
+    );
+    expect(resolveWindowsAppUserModelIdForFlavor("plus-dev")).toBe(
+      desktopProductIdentities["plus-dev"].appId,
     );
     expect(resolveWindowsAppUserModelIdForFlavor("production")).toBe(
       desktopProductIdentities.production.appId,

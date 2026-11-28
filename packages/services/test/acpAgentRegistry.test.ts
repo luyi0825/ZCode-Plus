@@ -3,11 +3,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ACP_AGENT_CATALOG } from "@zcode/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setDataBaseDir } from "../src/paths.js";
 import {
   deleteCustomAcpAgent,
   getDefaultAcpAgent,
+  hasEnabledAcpBackend,
   saveCustomAcpAgent,
   setAcpAgentEnabled,
   setDefaultAcpAgent,
@@ -87,5 +89,43 @@ describe("acpAgentRegistry 默认智能体", () => {
     await setDefaultAcpAgent({ kind: "acp", agentBackendId: first.id });
     await saveCustomAcpAgent({ displayName: "第二个", command: "b" });
     expect(await getDefaultAcpAgent()).toEqual({ kind: "acp", agentBackendId: first.id });
+  });
+});
+
+describe("acpAgentRegistry 可用后端门禁", () => {
+  beforeEach(() => {
+    setDataBaseDir(mkdtempSync(join(tmpdir(), "zcode-acp-backend-gate-test-")));
+  });
+
+  afterEach(() => {
+    setDataBaseDir(null);
+  });
+
+  it("无注册文件时内置目录即可用", async () => {
+    expect(await hasEnabledAcpBackend()).toBe(true);
+  });
+
+  it("内置全部停用且无自定义注册时不可用", async () => {
+    for (const entry of ACP_AGENT_CATALOG) {
+      await setAcpAgentEnabled(entry.id, false);
+    }
+    expect(await hasEnabledAcpBackend()).toBe(false);
+  });
+
+  it("内置全部停用但有未停用的自定义注册时可用", async () => {
+    for (const entry of ACP_AGENT_CATALOG) {
+      await setAcpAgentEnabled(entry.id, false);
+    }
+    await saveCustomAcpAgent({ displayName: "我的 Agent", command: "my-agent" });
+    expect(await hasEnabledAcpBackend()).toBe(true);
+  });
+
+  it("内置与自定义全部停用后不可用", async () => {
+    for (const entry of ACP_AGENT_CATALOG) {
+      await setAcpAgentEnabled(entry.id, false);
+    }
+    const saved = await saveCustomAcpAgent({ displayName: "我的 Agent", command: "my-agent" });
+    await setAcpAgentEnabled(saved.id, false);
+    expect(await hasEnabledAcpBackend()).toBe(false);
   });
 });

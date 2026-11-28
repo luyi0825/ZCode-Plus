@@ -1862,6 +1862,10 @@ export function SessionPane({
     taskId: null,
   });
 
+  // 草稿的 ACP 后端选择（spec §15.6）：由 useDraftConfigControl 的 draftConfig 同步上来。
+  // 门禁 hook 必须早于 draftConfig 解构调用（agentStartupAllowed 是它的入参），
+  // 因此这里用一次渲染后的同步 effect 把草稿后端喂回门禁；首帧按无 ACP 处理，随后立即纠正。
+  const [draftAcpBackendId, setDraftAcpBackendId] = useState<string | undefined>(undefined);
   const {
     agentStartupAllowed: providerAgentStartupAllowed,
     error: draftModelReadinessError,
@@ -1874,6 +1878,7 @@ export function SessionPane({
     provider,
     sessionId,
     modelSelectionService,
+    acpBackendId: draftAcpBackendId,
   });
 
   // 冷恢复可能先连上远端、后恢复项目归属；此时预热会发出缺 projectId 的创建并反复失败。
@@ -1929,6 +1934,10 @@ export function SessionPane({
     modelSelectionService,
     editScopeId: composerEditScopeId ?? null,
   });
+  // 草稿后端变化时回喂门禁；ACP 草稿由此跳过原生模型就绪检查（spec §15.6）。
+  useEffect(() => {
+    setDraftAcpBackendId(sessionId === null ? draftConfig.agentBackendId : undefined);
+  }, [draftConfig.agentBackendId, sessionId]);
   // 服务端规则迁移草稿模型后的气泡：文案只来自服务端，按本设备界面语言取；
   // 取不到时不弹气泡，也不记录“已提示”。文案原样显示，不做占位符格式化。
   // 语言设置读完之前 locale 只是占位值，不能据此显示并记下“已提示”。

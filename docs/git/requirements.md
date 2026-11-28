@@ -94,6 +94,7 @@ Git 入口位于 `WorkspaceHeader` 顶部工具栏，和 Terminal / Browser 入�
 - `提交` 打开独立弹窗，按当前 workspace 作用域收集未提交更改，并在提交前统一暂存
 - `推送` 打开独立弹窗，执行真实 `git push`；若当前分支没有 upstream，首次推送时自动建立 upstream
 - `创建分支` 复用现有分支切换链路里的创建分支弹窗，不在这个菜单里提供“切换已有分支”
+- 从输入框状态行 Git 胶囊内发起任何模态（提交 / 推送 / 评审 / 分支弹窗）时：对话框状态必须提升到胶囊外宿主层（`GitActionMenuHost` / `GitBranchActionsHost`）承载，且打开模态时先关闭宿主胶囊 Popover（`onModalOpen` 通知约定），避免胶囊浮层叠压对话框、或对话框随胶囊关闭被一并卸载而中断提交
 
 ## 2. Git pane
 

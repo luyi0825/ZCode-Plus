@@ -52,6 +52,9 @@ export const isPreviewPackagedRuntime =
 // ZCode Plus（2026-11-28）：与正式版、Preview 都可并排安装的第三个身份，隔离语义与 Preview 相同。
 export const isPlusPackagedRuntime =
   !isLocalDevelopmentRuntime && ZCODE_PRODUCT_FLAVOR === "plus";
+// ZCode Plus Dev（2026-11-28）：Plus 系的开发自装身份，连接测试后端；隔离语义与 Plus 相同。
+export const isPlusDevPackagedRuntime =
+  !isLocalDevelopmentRuntime && ZCODE_PRODUCT_FLAVOR === "plus-dev";
 
 function readRuntimeEnvOverride(name: string): string | undefined {
   return process.env[name]?.trim() || undefined;
@@ -73,7 +76,9 @@ export const runtimeApplicationName =
       ? "ZCode Preview"
       : isPlusPackagedRuntime
         ? "ZCode Plus"
-        : "ZCode");
+        : isPlusDevPackagedRuntime
+          ? "ZCode Plus Dev"
+          : "ZCode");
 // Electron 的 app.getPath("home") 不一定跟随测试进程里的 HOME 覆盖。
 // e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/ZCodeProject。
 export const runtimeHomePath = readRuntimeEnvOverride("ZCODE_DESKTOP_HOME_DIR");
@@ -621,6 +626,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 只隔离 computer-use 下的运行组件，不改写 ZCODE_HOME / ZCODE_DATA_BASE_DIR 业务数据根。
     ...(isPreviewPackagedRuntime ? { ZCODE_CUA_HELPER_INSTALL_VARIANT: "preview" } : {}),
     ...(isPlusPackagedRuntime ? { ZCODE_CUA_HELPER_INSTALL_VARIANT: "plus" } : {}),
+    ...(isPlusDevPackagedRuntime ? { ZCODE_CUA_HELPER_INSTALL_VARIANT: "plus-dev" } : {}),
     // Dynamic Workflow 灰度的本地覆盖：Main 决策后写入，production 包为空对象（继承值已在上面删除）。
     ...dynamicWorkflowModeHostEnv,
     // 模型请求默认 header 由 agent 进程构造，过去只继承 shell env 导致桌面启动时拿不到 app 版本。

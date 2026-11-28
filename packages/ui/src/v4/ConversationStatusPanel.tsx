@@ -66,7 +66,7 @@ import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { formatBackgroundTaskElapsedLabel } from "@/BackgroundTaskElapsedLabel.js";
-import { GitActionMenu } from "@/GitActionMenu.js";
+import { GitActionMenu, GitActionMenuHost } from "@/GitActionMenu.js";
 import { HostedGitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import { resolveGitBranchTriggerLabel } from "@/git-branch-switcher/display.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -1410,7 +1410,7 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
     : model.plan && model.plan.completedCount === model.plan.totalCount
       ? "completed"
       : "pending";
-  return (
+  const statusCapsuleList = (
     <>
       {goal ? (
         <StatusCapsule
@@ -1553,12 +1553,8 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
               )}
               {onRefreshGit ? (
                 <GitActionMenu
-                  workspacePath={gitCwd ?? workspacePath}
-                  workspaceIdentity={workspaceIdentity}
-                  gitSummary={gitSummary}
-                  activeTaskChangeSummary={props.activeTaskChangeSummary ?? null}
-                  onRefreshGit={onRefreshGit}
                   onOpenGitReview={onOpenGitReview}
+                  onModalOpen={() => capsuleContext?.setOpen(null)}
                   triggerLayout="status-row"
                 />
               ) : null}
@@ -1667,6 +1663,23 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
         </StatusCapsule>
       ) : null}
     </>
+  );
+  // Git 操作对话框（提交 / 推送 / 评审）状态由 GitActionMenuHost 承载在胶囊行外层：
+  // 打开对话框时 git 胶囊 Popover 会关闭（onModalOpen 通知），胶囊内触发器随之卸载，
+  // 对话框留在宿主层才不会被一并销毁而中断提交；与 GitBranchActionsHost 同一设计约束。
+  // 条件与原触发器挂载条件对齐（gitSummary + onRefreshGit），避免为 null 场景造兜底分支。
+  return gitSummary && onRefreshGit ? (
+    <GitActionMenuHost
+      workspacePath={gitCwd ?? workspacePath}
+      workspaceIdentity={workspaceIdentity}
+      gitSummary={gitSummary}
+      activeTaskChangeSummary={props.activeTaskChangeSummary ?? null}
+      onRefreshGit={onRefreshGit}
+    >
+      {statusCapsuleList}
+    </GitActionMenuHost>
+  ) : (
+    statusCapsuleList
   );
 }
 
