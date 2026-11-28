@@ -844,6 +844,11 @@ export const TID_PLUGIN_STORE_BROWSE = "plugin-store-browse";
 
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";
+/** 新建任务草稿顶栏的「定时执行一次」入口按钮（docs/ui/draft-composer-scheduled-task.md） */
+export const TID_DRAFT_SCHEDULE_BUTTON = "draft-schedule-button";
+/** 草稿定时执行弹层：目标时刻输入与确认排期按钮 */
+export const TID_DRAFT_SCHEDULE_DATETIME_INPUT = "draft-schedule-datetime-input";
+export const TID_DRAFT_SCHEDULE_CONFIRM = "draft-schedule-confirm";
 export const TID_AUTOMATIONS_LIST = "automations-list";
 /** 定时 / 闲时列表共用的状态筛选胶囊行（全部 / 进行中 / 已完成 / 失败） */
 export const TID_AUTOMATIONS_STATUS_FILTER = "automations-status-filter";

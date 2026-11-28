@@ -9732,6 +9732,14 @@ const enUS: Record<string, string> = {
   "automations.schedule.customYearly":
     "Every {interval} year(s) on {month}/{day} at {time}",
   "automations.schedule.once": "One-time",
+  "automations.draftSchedule.open": "Schedule once",
+  "automations.draftSchedule.title": "Run once at a set time",
+  "automations.draftSchedule.hint":
+    "A new task will run this draft at the chosen time; ZCode must be running",
+  "automations.draftSchedule.confirm": "Schedule",
+  "automations.draftSchedule.pastToast": "Pick a time in the future",
+  "automations.draftSchedule.successToast":
+    "Scheduled to run at {time}; manage it under Automations in the sidebar",
   "automations.time.soon": "soon",
   "automations.time.justNow": "just now",
   "automations.time.minutes": "{value}m",

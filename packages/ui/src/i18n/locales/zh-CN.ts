@@ -9184,6 +9184,12 @@ const zhCN: Record<string, string> = {
   "automations.schedule.customYearly":
     "每 {interval} 年的 {month} 月 {day} 日，{time}",
   "automations.schedule.once": "一次性",
+  "automations.draftSchedule.open": "定时执行",
+  "automations.draftSchedule.title": "定时执行一次",
+  "automations.draftSchedule.hint": "到点后将新建任务并执行当前输入内容，需保持 ZCode 处于运行状态",
+  "automations.draftSchedule.confirm": "确认排期",
+  "automations.draftSchedule.pastToast": "请选择晚于当前的时间",
+  "automations.draftSchedule.successToast": "已排期，将于 {time} 自动执行；可在侧栏「自动化」中查看或取消",
   // 该值会填入“下次运行”模板；使用明确时间短语，避免拼成不通顺的“下次运行 即将”。
   "automations.time.soon": "1 分钟内",
   "automations.time.justNow": "刚刚",

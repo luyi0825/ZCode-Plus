@@ -8383,6 +8383,14 @@ const koKR: Record<string, string> = {
   "automations.schedule.customMonthlyWeekday": "{interval}개월마다 첫 번째 {day} {time}",
   "automations.schedule.customYearly": "{interval}년마다 {month}/{day} {time}",
   "automations.schedule.once": "1회",
+  "automations.draftSchedule.open": "예약 실행",
+  "automations.draftSchedule.title": "지정 시간에 한 번 실행",
+  "automations.draftSchedule.hint":
+    "지정 시간에 새 작업을 만들어 이 내용을 실행합니다. ZCode가 실행 중이어야 합니다",
+  "automations.draftSchedule.confirm": "예약",
+  "automations.draftSchedule.pastToast": "현재 이후의 시간을 선택하세요",
+  "automations.draftSchedule.successToast":
+    "{time}에 실행되도록 예약했습니다. 사이드바의 자동화에서 관리할 수 있습니다",
   "automations.time.soon": "곧",
   "automations.time.justNow": "방금",
   "automations.time.minutes": "{value}분",

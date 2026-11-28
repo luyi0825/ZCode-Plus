@@ -122,6 +122,7 @@ import { ChatPromptEditor } from "@/prompt-editor/ChatPromptEditor.js";
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { advanceComposerDraftRevision } from "@/v4/composer/composerDraftRevision.js";
+import { ComposerDraftScheduleContext } from "@/v4/composer/composerDraftScheduleContext.js";
 import type { AppSlashCommand } from "@/slashCommandHelpers.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
@@ -878,6 +879,23 @@ function ConversationComposerImpl({
       onTextChange?.(next);
     },
     [onTextChange, workspaceIdentity, workspacePath],
+  );
+
+  // 新建任务定时执行（docs/ui/draft-composer-scheduled-task.md）：顶栏定时按钮经此通道
+  // 读取正文并在排期成功后清空编辑器；清空复用提交结算后的同一路径。
+  // Bug 根因：输入正文不走配置 setState（persistComposerContent 只写 staged buffer），
+  // composerDraft.text 输入期间不变化；启用信号必须用编辑器 presence，正文用 textRef。
+  const draftScheduleApi = useMemo(
+    () => ({
+      hasDraftText: textPresence.trimmed,
+      getDraftText: () => textRef.current,
+      clearDraftText() {
+        inputApiRef.current?.clear();
+        updateText("");
+        updateComposerContent({ text: "" });
+      },
+    }),
+    [textPresence.trimmed, updateText, updateComposerContent],
   );
 
   const initialization = snapshot?.runtimeInitialization;
@@ -3205,9 +3223,11 @@ function ConversationComposerImpl({
         {contextHeader ? (
           // 旧 ChatViewComposer contextHeaderContent 同款包装（workspace 菜单 + Git 分支）。
           <div className="relative z-10 p-1.5 flex min-w-0 flex-wrap items-center gap-0">
-            <ComposerSubmissionPendingContext.Provider value={updateTargetSelectionPending}>
-              {contextHeader}
-            </ComposerSubmissionPendingContext.Provider>
+            <ComposerDraftScheduleContext.Provider value={draftScheduleApi}>
+              <ComposerSubmissionPendingContext.Provider value={updateTargetSelectionPending}>
+                {contextHeader}
+              </ComposerSubmissionPendingContext.Provider>
+            </ComposerDraftScheduleContext.Provider>
           </div>
         ) : null}
         {conversationSelectionLimitReason ? (

@@ -45,6 +45,7 @@ import {
   useRemotePaneSessionLookup,
 } from "@/v4/usePaneSessionPersistence.js";
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
+import { DraftScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
@@ -1978,6 +1979,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             />
           ) : null}
         </ProjectComposerMenu>
+        {/* 定时执行一次入口（docs/ui/draft-composer-scheduled-task.md）：仅桌面本地草稿态；
+            server/Web 与手机远控没有调度器，不提供入口。 */}
+        {isDesktop && !isWebRemoteControlShell ? (
+          <DraftScheduleButton
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            projectId={draftProjectId}
+          />
+        ) : null}
         {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
             ml-auto 吃掉中间剩余空间。高度跟随其他胶囊的 h-7，避免三个 hover 容器高度不一致。 */}
         {worktreeEligible && worktreeSupport.visible ? (
@@ -2014,6 +2024,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       draftWorktree,
       draftProjectId,
       draftWorktreeCallbacks,
+      isDesktop,
     ],
   );
   const handleV4SessionDeleted = useCallback(() => {

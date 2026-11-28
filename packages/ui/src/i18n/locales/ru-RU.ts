@@ -8541,6 +8541,14 @@ const ruRU: Record<string, string> = {
   "automations.schedule.customMonthlyWeekday": "Раз в {interval} мес., в первый {day} в {time}",
   "automations.schedule.customYearly": "Раз в {interval} г., {day}.{month} в {time}",
   "automations.schedule.once": "Однократно",
+  "automations.draftSchedule.open": "Запустить по расписанию",
+  "automations.draftSchedule.title": "Однократный запуск по времени",
+  "automations.draftSchedule.hint":
+    "В назначенное время будет создана новая задача с этим содержимым; ZCode должен быть запущен",
+  "automations.draftSchedule.confirm": "Запланировать",
+  "automations.draftSchedule.pastToast": "Выберите время в будущем",
+  "automations.draftSchedule.successToast":
+    "Запуск запланирован на {time}; управление — в разделе «Автоматизации» на боковой панели",
   "automations.time.soon": "скоро",
   "automations.time.justNow": "только что",
   "automations.time.minutes": "{value} мин",

@@ -8588,6 +8588,14 @@ const jaJP: Record<string, string> = {
   "automations.schedule.customMonthlyWeekday": "{interval} か月ごとの最初の {day}の {time}",
   "automations.schedule.customYearly": "{interval} 年ごとの {month}/{day}の {time}",
   "automations.schedule.once": "1 回のみ",
+  "automations.draftSchedule.open": "予約実行",
+  "automations.draftSchedule.title": "指定時刻に 1 回だけ実行",
+  "automations.draftSchedule.hint":
+    "指定時刻に新しいタスクを作成してこの内容を実行します。ZCode が起動中である必要があります",
+  "automations.draftSchedule.confirm": "予約する",
+  "automations.draftSchedule.pastToast": "現在より後の時刻を選択してください",
+  "automations.draftSchedule.successToast":
+    "{time} に実行するよう予約しました。サイドバーの「オートメーション」で確認・取消できます",
   "automations.time.soon": "まもなく",
   "automations.time.justNow": "たった今",
   "automations.time.minutes": "{value}分",
