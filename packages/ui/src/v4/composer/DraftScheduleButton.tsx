@@ -1,6 +1,7 @@
 import {
   AUTOMATION_CREATE_LIMIT,
   isAutomationCreateLimitError,
+  type ZCodeAutomation,
 } from "@zcode/shared";
 import {
   TID_DRAFT_SCHEDULE_BUTTON,
@@ -37,10 +38,13 @@ export function DraftScheduleButton({
   workspacePath,
   workspaceIdentity,
   projectId,
+  onScheduled,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
   projectId?: string | null;
+  /** 排期成功回调：把创建响应（含 nextRunAt）交给 shell 渲染反馈胶囊。 */
+  onScheduled?: (automation: ZCodeAutomation) => void;
 }) {
   const { intl, locale } = useZCodeIntl();
   const { zcodeAgentService } = useServices();
@@ -67,7 +71,7 @@ export function DraftScheduleButton({
     const prompt = scheduleApi.getDraftText().trim();
     setSubmitting(true);
     try {
-      await zcodeAgentService.createAutomation({
+      const created = await zcodeAgentService.createAutomation({
         workspacePath,
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
         projectId,
@@ -77,13 +81,20 @@ export function DraftScheduleButton({
         recurring: false,
         maxRuns: 1,
       });
+      // 反馈胶囊指针 + 首帧投影；展示内容后续由胶囊回源刷新。
+      onScheduled?.(created);
       scheduleApi.clearDraftText();
       setOpen(false);
       showToast(
         intl.formatMessage(
           { id: "automations.draftSchedule.successToast" },
           {
-            time: formatScheduleTargetTime(target, locale),
+            // Bug 原因：一次性 cron 不含年份，用户所选时刻可能与实际下次触发点不一致
+            // （如跨年目标回卷到下一年）；toast 与反馈胶囊统一展示创建响应的权威 nextRunAt。
+            time: formatScheduleTargetTime(
+              created.nextRunAt !== undefined ? new Date(created.nextRunAt) : target,
+              locale,
+            ),
           },
         ),
       );

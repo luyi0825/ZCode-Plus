@@ -8596,6 +8596,12 @@ const jaJP: Record<string, string> = {
   "automations.draftSchedule.pastToast": "現在より後の時刻を選択してください",
   "automations.draftSchedule.successToast":
     "{time} に実行するよう予約しました。サイドバーの「オートメーション」で確認・取消できます",
+  "automations.draftSchedule.feedback.pending": "{time} に実行",
+  "automations.draftSchedule.feedback.paused": "一時停止中、予定時刻に実行しません",
+  "automations.draftSchedule.feedback.completed": "実行済み",
+  "automations.draftSchedule.feedback.failed": "実行失敗",
+  "automations.draftSchedule.feedback.view": "表示",
+  "automations.draftSchedule.feedback.dismiss": "通知を閉じる",
   "automations.time.soon": "まもなく",
   "automations.time.justNow": "たった今",
   "automations.time.minutes": "{value}分",

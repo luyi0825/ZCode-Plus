@@ -9740,6 +9740,12 @@ const enUS: Record<string, string> = {
   "automations.draftSchedule.pastToast": "Pick a time in the future",
   "automations.draftSchedule.successToast":
     "Scheduled to run at {time}; manage it under Automations in the sidebar",
+  "automations.draftSchedule.feedback.pending": "Runs at {time}",
+  "automations.draftSchedule.feedback.paused": "Paused — won't run",
+  "automations.draftSchedule.feedback.completed": "Ran",
+  "automations.draftSchedule.feedback.failed": "Run failed",
+  "automations.draftSchedule.feedback.view": "View",
+  "automations.draftSchedule.feedback.dismiss": "Dismiss",
   "automations.time.soon": "soon",
   "automations.time.justNow": "just now",
   "automations.time.minutes": "{value}m",

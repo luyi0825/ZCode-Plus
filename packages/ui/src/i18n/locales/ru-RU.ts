@@ -8549,6 +8549,12 @@ const ruRU: Record<string, string> = {
   "automations.draftSchedule.pastToast": "Выберите время в будущем",
   "automations.draftSchedule.successToast":
     "Запуск запланирован на {time}; управление — в разделе «Автоматизации» на боковой панели",
+  "automations.draftSchedule.feedback.pending": "Выполнится в {time}",
+  "automations.draftSchedule.feedback.paused": "Приостановлено, не выполнится",
+  "automations.draftSchedule.feedback.completed": "Выполнено",
+  "automations.draftSchedule.feedback.failed": "Ошибка выполнения",
+  "automations.draftSchedule.feedback.view": "Открыть",
+  "automations.draftSchedule.feedback.dismiss": "Скрыть уведомление",
   "automations.time.soon": "скоро",
   "automations.time.justNow": "только что",
   "automations.time.minutes": "{value} мин",

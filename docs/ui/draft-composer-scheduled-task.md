@@ -11,7 +11,9 @@
 - 排期即创建一条一次性自动化任务（`ZCodeAutomation`）：`recurring=false`、`maxRuns=1`、五段固定日历 cron（`分 时 日 月 *`，本地时区）、不带 `scheduleRule`。到点执行一次后进入终态。
 - 目标时刻必须严格晚于当前时刻，UI 在确认前校验；更早的陈旧目标由服务层 `StaleOneShotAutomationScheduleError` 兜底拒绝。
 - 离线语义与自动化一致：到点时 ZCode 必须处于运行状态；错过触发窗口（5 分钟宽限）后按既有 misfire 规则终态化，不补跑、不跨重启补执行。
-- 排期成功后立即清空 composer 正文（与消息提交结算后的清空同一路径），并以 toast 告知排期结果与查看入口；草稿组织意图（项目绑定）不因排期改变。
+- 排期成功后立即清空 composer 正文（与消息提交结算后的清空同一路径），并以 toast 告知排期结果与查看入口；toast 展示的时刻以创建响应的 `nextRunAt`（调度权威）为准，与反馈胶囊一致，不直接回显用户所选时刻（一次性 cron 不含年份，两者可能不一致）。草稿组织意图（项目绑定）不因排期改变。
+- 排期成功后顶栏在时钟按钮右侧显示反馈胶囊（与项目/分支胶囊同排，h-7 圆角胶囊）：默认展示「将于 {time} 执行」，状态变化后跟随权威回源展示「已暂停，到点不执行」/「已执行」/「执行失败」。胶囊提供「查看」（跳转自动化主视图，复用侧栏入口路由）与「关闭」（仅隐藏胶囊，不删除任务）。解决「toast 转瞬即逝、排期后看不到什么时候执行」的问题。
+- 反馈胶囊是会话级 UI 反馈：shell 只持有 automationId 指针与创建响应的首帧投影；展示内容以 `agentService.listAutomations` 回源为准（挂载立即 + 窗口 focus + 非终态每 30 秒），终态后停止轮询。记录被删除（含切换 workspace 后回源 miss）自动隐藏并清指针；新排期覆盖旧胶囊；不跨重启持久化。取消任务本身仍在列表暂停/删除。
 - 排期产生的条目出现在侧栏「定时任务」列表（复用一次性卡片展示），用户可在列表中暂停/删除以取消执行；composer 不保留第二个任务列表，不复制调度状态。
 - 创建走 `agentService.createAutomation`（host 内 `AutomationService`），不经 `automationManagementStore`：该 store 面向管理页视图 state，其 `workspacePath` 依赖管理页初始化，composer 场景不能依赖它。20 条上限等服务校验以服务层事务为权威，UI 捕获错误码 toast。
 - workspace 绑定使用当前草稿上下文：`workspacePath` / `workspaceIdentity` / `projectId`（有项目绑定时），保证到点在当前项目目录创建任务。
@@ -21,6 +23,7 @@
 
 - 定时任务的调度事实唯一所有者：`AutomationRepo`（tasks-index.sqlite）。UI 只创建与展示，不缓存调度状态。
 - composer 正文与其持久化草稿的所有者不变：ConversationComposer 编辑器 + `composerDraftStore`。排期只读取正文与清空，不写其他草稿字段。
+- 反馈胶囊指针与首帧投影归 WorkspaceShellLayout 会话级 UI state（不持久化、不广播）；`nextRunAt` / `lifecycleStatus` 等调度事实仍以 `AutomationRepo` 为唯一权威，胶囊展示以回源读取为准。
 
 # 事件顺序
 
@@ -31,6 +34,13 @@
   -> agentService.createAutomation（一次性 params；host: AutomationService.create 写库 + 校验上限/陈旧目标）
   -> 成功：清空 composer 正文（inputApiRef.clear + updateComposerContent({text:""})）+ toast
   -> 失败：保留正文与弹层输入，toast 错误（上限/陈旧目标/服务错误）
+
+排期成功后的反馈胶囊
+  createAutomation 返回 ZCodeAutomation（含 nextRunAt / lifecycleStatus）
+  -> shell 记录指针 + 首帧投影，顶栏渲染反馈胶囊（将于 {time} 执行）
+  -> 胶囊 挂载/focus/30s：listAutomations 回源刷新展示（active 显示时间；paused/completed/failed 显示对应状态）
+  -> 回源 miss（已删除/切换 workspace）：清指针，胶囊自动消失
+  -> 「查看」：handleOpenAutomations；「关闭」：仅清指针
 
 到点执行（复用现有链路，无改动）
   desktop scheduler claimDue 认领
@@ -47,3 +57,7 @@
 4. 定时任务已达 20 条上限：toast 展示上限提示，草稿正文保留。
 5. 排期后在「定时任务」列表删除该条目：到点不再执行。
 6. Web / 手机远控模式：composer 顶栏不显示时钟入口。
+7. 排期成功后顶栏出现反馈胶囊，含目标时刻且不随 toast 消失；点「查看」进入自动化主视图并可见对应卡片。
+8. 回到草稿胶囊仍在；在列表暂停该任务后回到草稿，胶囊跟随展示暂停态（`data-lifecycle=paused`）。
+9. 在列表删除该任务后回到草稿，胶囊自动消失。
+10. 点「关闭」胶囊消失，但列表任务仍在（关闭 ≠ 删除）。

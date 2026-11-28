@@ -46,6 +46,7 @@ import {
 } from "@/v4/usePaneSessionPersistence.js";
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import { DraftScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
+import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
@@ -60,7 +61,7 @@ import {
   useManagedWorktreeSettlements,
   useWorktreeSupport,
 } from "@/managed-worktrees/index.js";
-import type { ManagedWorktreeCreationSettlement } from "@zcode/shared";
+import type { ManagedWorktreeCreationSettlement, ZCodeAutomation } from "@zcode/shared";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 
 import { AUTOMATIONS_TOAST_ANCHOR_ID, AutomationsSection } from "@/settings/AutomationsSection.js";
@@ -1919,6 +1920,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     ],
   );
   useManagedWorktreeSettlements(handleWorktreeSettlement);
+  // 定时执行反馈胶囊指针 + 首帧投影（docs/ui/draft-composer-scheduled-task.md）：
+  // 会话级 UI state，不持久化；展示内容以胶囊回源为准，调度事实仍归 AutomationRepo。
+  const [scheduledFeedback, setScheduledFeedback] = useState<ZCodeAutomation | null>(null);
+  const handleDraftScheduled = useCallback((automation: ZCodeAutomation) => {
+    setScheduledFeedback(automation);
+  }, []);
+  const handleDismissScheduledFeedback = useCallback(() => {
+    setScheduledFeedback(null);
+  }, []);
   const draftComposerHeader = useMemo(
     () => (
       <>
@@ -1986,6 +1996,21 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             workspacePath={workspaceAbsPath}
             workspaceIdentity={workspaceIdentity}
             projectId={draftProjectId}
+            onScheduled={handleDraftScheduled}
+          />
+        ) : null}
+        {/* 排期后反馈胶囊：持续展示执行时间/状态，toast 消失后仍可见（spec 验收 7-10）。 */}
+        {isDesktop && !isWebRemoteControlShell && scheduledFeedback ? (
+          <DraftScheduleFeedbackCapsule
+            // Bug 原因：胶囊内 record 用 useState(automation) 初始化，新排期覆盖旧胶囊时
+            // 若不重挂载，会在新 automationId 下沿用旧任务的时间/状态首帧（回源失败时持续误导）。
+            // key 绑定 automationId，覆盖即重挂载，首帧投影与指针始终一致。
+            key={scheduledFeedback.automationId}
+            automation={scheduledFeedback}
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            onOpenAutomations={handleOpenAutomations}
+            onDismiss={handleDismissScheduledFeedback}
           />
         ) : null}
         {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
@@ -2025,6 +2050,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       draftProjectId,
       draftWorktreeCallbacks,
       isDesktop,
+      scheduledFeedback,
+      handleDraftScheduled,
+      handleDismissScheduledFeedback,
+      handleOpenAutomations,
+      // 分支胶囊 detachedLabel 等文案用到 intl；语言切换时头部需重算。
+      intl,
     ],
   );
   const handleV4SessionDeleted = useCallback(() => {
