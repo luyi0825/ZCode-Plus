@@ -1,875 +1,651 @@
-# Git 评审菜单与远端协作设计
+# ZCode 代码评审（CR）设计
 
-> 状态：草案 v2（2026-11-28），评审意见已合入：锚点类型层级（D3）、只读强制机制（§6.4）、findingId 生命周期与复查匹配（§6.7）、发布资格按来源限定（§6.6）。待评审后进入实现。
+> 状态：v6（2026-11-29）。主轴收敛为「问题 → 修复 → 解决」，CR 的终点是修复解决问题，发评论只是手段之一。
+> 本轮交互收口：① 原型默认低亮度深色背景，不使用纯白页面；② 按项目改为目录优先，每个目录可单独 CR / 单独修复，联合 CR 仅为可选批量动作；③ **发起 CR 前**选择「本地修复 / 发布评论」，发现项继承该处理意图，评审后仍可逐条调整；④ AI 发现项与 Git 评论分页，跨页选择保留；⑤ 修复方案执行前可编辑，并支持用户补充说明，补充内容进入修复会话并随问题留痕。
+> v5 保留决策：① 问题两来源（AI 发现项 / Git 评论）归属不同、不合并，但共享修复闭环；② Git 评论支持「让 AI 修复 → 回复 + 平台 resolve」；③ 审查中心为对象工作台唯一导航，外部链接单入口；④ 自动发表显式 opt-in；⑤ 仓库与项目解耦、远程免 clone；⑥ 修复执行只到待确认，人查看方案确认才已修复；⑦ disposition 与修复进度正交。
 > 关联文档：[Git UI 开发现状](./ui-shell.md)、[Git 架构设计](./architecture.md)、[Git 需求](./requirements.md)。
-> 配套 UI 稿：[git-menu-ui-mockup.html](./git-menu-ui-mockup.html)。
+> 交互原型（设计资产，浏览器直接打开可点）：[prototype/code-review-ui.html](./prototype/code-review-ui.html)。
 
-## 1. 背景
+## 1. 主轴：问题 → 修复 → 解决
 
-用户在 ZCode 里让 agent 改完代码后，评审与交付仍然要跳到 GitHub / GitLab：看 PR、读评论、回复评论、补修复。当前 Git 能力止步于「本地仓库的读 + 提交 + 推送」，远端 PR 是一个完全空白的产品面。
+**CR 的终点是「找出问题 → 修复 → 解决」，不是发评论。** 发评论只是把问题传递给别人的一种手段。问题有两个来源，方向相反、归属不同，**不合并成一个列表**，但都进同一个修复闭环：
 
-### 1.1 现状核对（2026-11-28 源码核实）
-
-| 能力 | 现状 | 位置 |
-| --- | --- | --- |
-| 提交 / 推送 / 建分支 | **已实现**（真实 `IGitService` 调用） | `packages/ui/src/GitActionMenu.tsx`（1404 行，挂在 `v4/ConversationStatusPanel.tsx:1555`） |
-| 变更列表 + inline diff | 已实现（来源：未暂存 / 已暂存 / 分支差异） | `packages/ui/src/GitPane.tsx` |
-| 提交图 / 分支切换 | 已实现 | `packages/ui/src/git-graph/`、`git-branch-switcher/` |
-| 暂存 / 取消暂存 / 丢弃 | 服务层已实现，**产品内没有独立入口**（只在提交流程里被顺带调用） | `packages/services/src/git/git.ts:33-52` |
-| 模型行级评论 → 只读展示 | **已实现**（结构化指令 → 锚点 → 侧栏 tab） | `packages/ui/src/lib/assistantCodeComment.ts:50` → `AssistantCodeCommentCards.tsx` → `previewPaneCodeReview.ts` |
-| 用户在 diff 上写评论 | 不存在（`selection-comment/` 是对话正文选区注释，只发模型、不外发） | `packages/ui/src/selection-comment/CONTRACT.md` |
-| 发布评论到 PR | **不存在**（无 GitHub/GitLab API 客户端，无预置 MCP server） | — |
-| 一键发起 Code Review | **不存在**（仓库里只有 superpowers 插件的 review 技能提示词，不是产品功能） | `apps/zcode-cli/packages/superpowers-plugin/skills/` |
-| PR / MR 数据模型 | **不存在**（`IGitService` 无任何远端概念） | `packages/services/src/git/git.ts` |
-
-### 1.2 需要产品化的七条用户路径
-
-1. **一键 CR**：对当前变更或某个 PR 跑一次 AI 代码评审，拿到结构化问题清单。
-2. **修复 CR 问题**：把评审发现转成 agent 修复任务，修完可复查。
-3. **看代码变更**：在 ZCode 内看本地变更 **和** 远端 PR 的变更。
-4. **发布评论**：把评论发到 PR 上，不用来回切平台。分 PR 级、文件级、行级三级（见 D4）。
-5. **评审不在项目里的代码**：同事甩来一个 PR 链接或一个陌生仓库，没加进项目也要能 CR（见 §9）。
-6. **agent 自主修复**：不逐条勾选，agent 按强度自己改、自己复查、不过再修（见 §10）。
-7. **按仓库 CR，也能按项目 CR**：一个项目下可能挂着好几个仓库，用户要能只 CR 当前这一个仓库，也能一次 CR 整个项目（见 §5.1、§8.5）。
-
-## 2. 目标与非目标
-
-### 2.1 目标
-
-- 在现有 Git 入口上扩展出「Git 中心」菜单，覆盖本地变更、评审、远端协作三组动作。
-- 评审复用现有 agent 运行时与权限体系，不新增模型调用通道。
-- 评论锚点模型与已有「模型行级评论」链路共用，不做第二套。
-- 评论发布默认**不接管用户凭据**，并且**始终由人触发**。
-- 评论分三级发布（PR 级 / 文件级 / 行级），GitHub 与 GitLab 都覆盖；行级靠落位校验保证不挂错行。
-- 评论草稿先落本地数据目录，发布成功后清除。
-- 评审作用域可切到「当前仓库」或「当前项目」；项目级评审把项目下所有仓库的变更聚合成一次评审。
-
-### 2.2 非目标（v1 明确不做）
-
-- 不做完整 Git 客户端（rebase / cherry-pick / stash / submodule 仍不在范围内）。
-- 不做 Webhook 服务端、不做仓库托管、不做 PR 审批流。
-- **不做行级锚点的猜测式降级**：目标行不在 PR diff 内时必须明确退回文件级并告知用户，不允许把评论挂到猜出来的行上（见 §6.6）。
-- **不做远程工作区评审**：v1 只在本地工作区执行评审，SSH / WSL / Docker / 独立 Server 场景不纳入（远程链路本身仍有未关闭的 open issue，不在其上叠加新语义）。
-- **不做跨设备同步**：评论草稿、评审历史、发现项标注状态全部是本机状态，不跨设备同步。
-- **不做修复预算体系**：轮次上限、token 上限、成本封顶都不在 v1 设计范围内。
-- **不做内置的自动修复循环**：自主修复后续通过技能（skill）或声明式工作流承载，产品侧不新增 `code_review` 工作流 kind（见 §10）。
-- 不接管用户的 GitHub / GitLab Token 存储（除非 §12 的未决问题改变结论）。
-
-## 3. 关键决策
-
-### D1 · 远端访问层走 `gh` / `glab` CLI，不自建 API 客户端
-
-| 方案 | 实现成本 | 凭据处理 | 覆盖 | 结论 |
+| 问题来源 | 谁产生 | 归属 | 进入修复 | 解决方式 |
 | --- | --- | --- | --- | --- |
-| A. 自建 GitHub/GitLab REST 客户端 | 高：鉴权、分页、限流、多平台差异、Token 托管 | ZCode 自己存 Token（新增安全面） | 完整 | 延后 |
-| B. 调用 `gh` / `glab` CLI | 低：进程调用 + JSON 解析 | **CLI 自己的登录态，ZCode 不接触凭据** | 依赖用户已装并登录 | **v1 采用** |
-| C. 走 MCP server | 极低 | 用户自配 | 依赖用户配置 | 逃生口 |
-
-采用 B 的理由：
-
-1. 与仓库既有约定一致——`docs/zcode-mr-cli-auth.md` 明确「helper 不读取环境 Token、凭据文件或自行发送 HTTP 请求」，凭据由 `glab` 自己管理。
-2. 与 CLI 既有权限策略一致——`apps/zcode-cli/packages/core/tests/bash-permission.test.ts:177-225` 已经对 `gh pr view` / `gh api` / `gh run list` 做了只读自动放行特判。
-3. 凭据留在用户机器上——`gh` / `glab` 在本机执行，ZCode 不需要把 Token 拿过来再保管一遍。
-4. 避免在 v1 引入「ZCode 保管 GitHub Token」这个新的安全面。
-
-降级要求：未检测到 `gh` / `glab` 或未登录时，菜单项**禁用并给出明确指引**（安装命令 / 登录命令），不允许静默失败。
-
-### D2 · 评审不是一个新的模型通道，而是一个受限的 agent 任务
-
-评审 = 在指定 workspace 上新建一个会话，system prompt 带评审指令，输入是被评审的 diff 或 PR 元信息，输出用结构化格式产出发现项。
-
-这样做的收益：权限审批、工具调用、事件流、session 持久化、后台运行全部复用现有机制；评审过程对用户完全可见（可进入会话），与「模型行级评论」既有链路一致。
-
-不允许评审任务自行执行写操作（`git commit` / `git push` / 建 PR）——评审是只读任务。只读靠**机制强制**而不是 prompt 自觉：工具面 denylist + Bash 只读策略，落地见 §6.4。
-
-### D3 · 发现项锚点复用既有链路，事实模型下沉 shared
-
-`packages/ui/src/lib/assistantCodeComment.ts` 已经在解析模型输出的 `code-comment` 结构化指令，并投影成 `CodeReviewAnchor`（`packages/ui/src/lib/codeViewer.ts`：文件 + 行区间 + 正文 + priority）。新功能不定义第二套锚点，但**层级方向必须摆正**：
-
-- **事实模型定义在 shared**：`ReviewFinding`（§5）自带锚点字段（file / startLine / endLine / title / body），**不 extends `CodeReviewAnchor`**——后者是 UI 包内部类型，`packages/shared` 不能反向 import `packages/ui`（依赖方向是 ui → shared）。
-- **UI 侧保留投影**：`CodeReviewAnchor` 继续作为渲染投影，新增一个纯映射函数（shared 发现项 → `CodeReviewAnchor`）衔接；渲染路径（`previewPaneCodeReview.ts` / `code-viewer.ts` 的 code-review tab）不变。
-- **severity 不新增枚举**：指令通道与既有 UI 统一用 `priority: 0-3`（P0 最高），映射写死：`0→blocker、1→major、2→minor、3→nit`；`ReviewFinding.severity` 只是展示标签，存储与传输一律用 priority。
-- **指令参数是开放记录**（`assistantDirectiveParser.ts` 的 `parameters: Readonly<Record<string, string>>`）：新增可选参数（`repo` / `resolves`，见 §6.4、§6.7）解析器零改动、既有消费方忽略未知参数，向后兼容。
-- 用户评论 = 同一条锚点模型，只是作者从「模型」变成「用户」。
-
-### D4 · 评论发布分三级，v1 三级全做
-
-> 已裁决（2026-11-28）：行级评论**提到 v1**，GitHub / GitLab 两平台都做。
-
-| 级别 | 能力 | GitHub | GitLab |
-| --- | --- | --- | --- |
-| PR 级 | 挂在整条 PR 上 | `gh pr comment` | `glab mr note create` |
-| 文件级 | 挂在某个文件上 | `gh api POST repos/{owner}/{repo}/pulls/{n}/comments`，`subject_type=file` | `glab mr note create --file <path>` |
-| 行级 | 挂在某一行上 | `gh api POST repos/{owner}/{repo}/pulls/{n}/comments`，带 `path` + `line` + `side` + `commit_id` | `glab mr note create --file <path> --line <n>`（旧侧用 `--old-line`；多行用 `--line 10:15`） |
-
-**两家的锚点语义一致**：GitHub 的 `line` 与 GitLab 的 `new_line` 都是**文件新侧的行号**，`side` / `old_line` 区分左右侧。这与既有 `CodeReviewAnchor` 存的「文件 + 行区间」**同一坐标系**，所以行级发布**不需要任何行号重算**——不需要把本地行号映射到 diff 行号。
-
-真正要做的只有两件事：
-
-1. **校验目标行可锚定**：GitHub 对不在 diff 内的行直接返回 422；GitLab 同理。校验依据是平台侧 PR files 的 `patch`（hunk 头 `@@ -a,b +c,d @@`），据此算出该文件新侧哪些行落在 hunk 内。
-2. **校验 commit 对得上**：GitHub 的 `commit_id` 要用 PR 的 head SHA。若本地评审的 commit 与 PR head 不一致，行号会漂移，评论会挂错行（见 §6.6）。
-
-**GitHub 的文件级与行级共用同一个端点**，靠 `subject_type` 区分（`line` / `file`）——所以 GitHub 侧只需要一个 API 调用形态；GitLab 侧 CLI 原生支持三档，不需要手搓 REST 载荷。**平台差异比原先估计的小**：只有 GitHub 需要 `gh api` 裸调用，GitLab 用 `glab` 一级命令即可。
-
-**GitHub 的 `position` 参数不要用**：它正在废弃，语义是「从该文件第一个 `@@` hunk 头往下数的行数」，与文件行号不是一回事。老代码里如果出现 `position`，要迁到 `line` + `side`。
-
-**已知边界**：PR files 接口对**二进制文件与超大文件**返回 `patch: null`（无锚点行），这类文件只能发到文件级；`gh api` 拉 files **必须分页**（默认 30 条/页，上限 3000 个文件）。
-
-仓库里已有行级评论的用法先例：`apps/zcode-cli/packages/superpowers-plugin/skills/receiving-code-review/SKILL.md:205` 用 `gh api .../pulls/{pr}/comments/{id}/replies` 处理行级线程回复。
-
-### D5 · 评审目标与「项目」解耦
-
-评审对象不必是用户项目里的东西。外部 PR 用 URL 标识，外部仓库用 URL + ref 标识；只读评审不克隆、不落盘，需要动手才克隆到「评审工作区」——它不是项目，`project_id` 留空，用户可一键转正。详见 §9。
-
-### D6 · 自主修复不在 v1 实现，后续由技能或工作流承载
-
-「agent 自己修、自己复查、不过再修」这条链后续通过**技能（skill）或声明式工作流**实现，产品侧不新增内置的 `code_review` 工作流 kind。
-
-已有地基（后续可直接用，v1 不改动）：
-
-- `WorkflowDefinition` 已是通用契约，`critic` 行为与 `reopen_node` 回环机制在 `/expert` 里已跑通（`apps/zcode-cli/docs/design/v2/expert-workflow.md:245-276`）：critic 返回 `{verdict, reasoning, blockers}`，`verdict=fail` 触发 `reopen_node` 重开终态节点，下一轮 actor 带着 blockers 重跑；事件 `critic_started` / `critic_failed` / `node_reopened` / `critic_iteration_limit_reached` 齐备。
-- 用户当前分支在做的声明式工作流（`docs/declarative-workflows.md`）可以表达同一件事。
-
-因此 v1 的「修复」保持为**人工发起的一次 agent 修复任务**：人勾选发现 → 点「修复选中」→ 新建会话 → agent 自主完成修改。自动循环留给后续的 skill / workflow。
-
-v1 只需要为后续留两个接口，不实现它们：
-
-1. 评审发现项能被技能或工作流读取——发现项已带稳定的 `findingId`、文件、行区间与正文，足够作为技能输入。
-2. 修复结果能被复查——发现项的 `state`（§6.7 状态机）是 Host 侧本地标注，后续复查流程只需回写这个字段。
-
-### D7 · 评审可跨仓库聚合，修复按仓库拆分
-
-> 已裁决（2026-11-28）：项目级 CR 用**一次聚合会话**，不按仓库拆会话。
-
-项目级评审时，一个评审会话可以同时覆盖项目下多个仓库的变更——评审是**只读**的，跨仓库聚合不会扩大写操作面，发现项靠 `repoRoot` 归属就能分清来源。
-
-但**修复必须按仓库拆开**：agent 的写操作发生在具体工作区里，一个会话同时改多个仓库会让「改了什么、在哪个仓库、能不能单独提交」全部失去边界。
-
-| 环节 | 粒度 | 理由 |
-| --- | --- | --- |
-| 评审（产发现项） | 一个会话覆盖 N 个仓库 | 只读；聚合出一次整体风险视图 |
-| 发现项归属 | 每条带 `repoRoot` | 定位与分组的事实依据 |
-| 修复 | 每个仓库一个会话 | 写操作边界清楚，产物可单独提交 |
-| 复查 | 每个仓库一次 | 复查范围与修复范围一致 |
-
-**聚合会话的代价要认下来**：一个会话要装下 N 个仓库的 diff，所以 diff 体量上限这条不再是可选项——见 §12 未决问题 5。聚合会让「一次 CR 整个项目」在仓库多、变更大时变慢或超上下文，这是**已知且被接受的代价**，不靠截断掩盖。
-
-## 4. 信息架构
-
-在现有 `GitActionMenu` 上扩展，不新增入口：
+| **AI 发现项** | 我发起 AI CR | 我这次评审（锚定被评的 diff / MR），本地结构化记录，生命周期跟评审走 | 让 AI 修复 / 人工 | 修复 → 待确认 → 确认 `fixed` |
+| **Git 评论** | 别人 CR 我的代码 | 仓库 / MR 的协作事实，远端持久、带线程，不隶属我某次评审 | 让 AI 修复 / 人工 | 修复 → 待确认 → 确认（回复原线程 + 平台 resolve） |
 
 ```text
-WorkspaceHeader / ConversationStatusPanel
-└─ Git 入口（现有胶囊：Git 图标 + +/- 统计）
-   ├─ 主按钮：打开 / 关闭 Git pane（保持现状）
-   └─ 下拉（新增「Git 中心」菜单）
-      ├─ 变更
-      │   ├─ 查看工作区变更
-      │   ├─ 暂存所选 / 取消暂存 / 丢弃所选     ← 产品内首次放出
-      │   └─ 查看分支差异
-      ├─ 评审
-      │   ├─ 发起代码评审（当前变更）
-      │   ├─ 评审整个项目…                   ← 按项目 CR（跨仓库聚合）
-      │   ├─ 评审当前 PR / MR
-      │   ├─ 评审其他 PR / 仓库…             ← 外部代码，不必加进项目
-      │   ├─ 修复选中问题                    ← 人工发起，agent 自主完成修改
-      │   └─ 评审历史（本机）
-      ├─ 协作
-      │   ├─ 发布评论到 PR
-      │   ├─ 创建 PR / MR
-      │   └─ 在浏览器打开 PR
-      └─ 仓库
-          ├─ 推送当前分支
-          └─ 分类管理…                            ← 见 project-catalog-design.md
+来源一（我主动 CR）：我让 AI CR 代码 → 发现项 → 我修复 → 待确认 → 确认解决
+来源二（别人 CR 我）：别人评审 → 评论发布到仓库 MR → 我读到 → 我修复 → 待确认 → 确认（回复 + resolve）
+反方向（我是 reviewer）：我 CR 别人的 MR → 发现问题 → 发布评论到仓库 → 别人修复
 ```
 
-菜单项按状态启用/禁用：
+两条来源汇到同一闭环：**问题 → 让 AI 修复 → 待确认 → 确认解决**。AI 发现项与他人的评论之所以不合并，是因为所有权不同：前者是「我这次评审的产物」，后者是「仓库的协作事实」；硬塞进一个列表会搅乱归属与生命周期。它们各自保持归属，共享「让 AI 修复」能力。
 
-- 非 Git 仓库 → 整组禁用。
-- 未检测到 `gh` / `glab` → 「评审 / 协作」组禁用并提示。
-- 无本地变更 → 「发起代码评审」禁用。
-- 无 PR 上下文 → 「发布评论」「创建 PR」禁用。
-- Review 侧栏没有选中的发现项 → 「修复选中问题」禁用（勾选动作在侧栏完成，菜单项只是入口，无选中时说明「先在 Review 侧栏勾选」）。
-- 当前工作区不属于任何项目 → 「评审整个项目…」禁用（可改用「当前仓库」）。
+### 1.1 入口路径（五条场景）
 
-**「评审历史」的落点**：评审历史在 Review 侧栏内切换查看（当前评审 / 历史列表），不新开面板。历史发现项锚点跳转复用同一渲染路径，`state` 标注仍可改（§6.7）。侧栏当前由 `AssistantCodeCommentCards` 渲染**当前会话**的模型评论，「当前 / 历史」切换是该容器要新增的扩展点——这是 UI 实现工作量，不是纯菜单项。
+到达评审对象的路径有五条，但对象本质只有两类：**本地变更** 与 **MR**（S2/S3/S4 只是到达 MR 的不同路径）。
 
-**双端范围（v1）**：菜单、评审发起、发现列表、评论发布在桌面与手机 Web 都可用（复用既有响应式容器与 i18n）。行级锚点的**选择**交互（在 diff 上圈行）在窄屏不提供：手机上隐藏行级发布入口，发现项只读展示。这是有意收窄，不作为后续补齐的承诺写进验收。
+| # | 场景 | 评审对象 | 需要本地 clone | 需要项目 | 入口 |
+| --- | --- | --- | --- | --- | --- |
+| **S1** | 本地改动未提交的 | 工作区 diff（未暂存 / 已暂存 / 分支差异） | 已有 | 否 | 工作台「按仓库→本地未提交变更」/「按项目→未暂存」/ Git 中心 |
+| **S2** | 按 ZCode 项目里的仓库 CR 其 MR | 项目下各仓库的开放 MR | 已有 | 是（项目只是容器） | 工作台「按仓库」 |
+| **S3** | 别人发来的 MR 链接 | 链接指向的 MR | **否**（只读免 clone） | 否 | 「+ 评审链接」 |
+| **S4** | 按 git 仓库 CR 任意 MR | 任意仓库（本地或远程 URL）的任意 MR | 远程否 / 本地已有 | 否 | 工作台「按仓库」+ 评审链接（添加仓库） |
+| **S5** | 对任何对象：看问题 → 修复 → 解决 | 任一 MR / 本地变更 | 同上 | 否 | 工作台详情面板 |
 
-### 4.1 评审对象选择器：作用域 × 变更来源
-
-「发起代码评审」不直接开跑，先选**评审对象**。菜单里的「发起代码评审」与「评审整个项目…」是**同一个选择器的两个入口**：前者默认落在「当前仓库」，后者默认落在「当前项目」。
-
-评审对象由两个正交维度决定：
-
-| 维度 | 取值 | 决定什么 |
-| --- | --- | --- |
-| **作用域**（覆盖哪些仓库） | 当前仓库 / 当前项目 / 指定仓库 | 这次评审扫几个仓库 |
-| **变更来源**（跟什么比） | 未暂存 / 已暂存 / 分支差异 / 当前 PR | 每个仓库取哪份 diff |
-
-两个维度必须分开选，因为它们会冲突：项目级评审 + 「当前 PR」没有意义——一个项目下的每个仓库各有各的 PR，没有「项目的 PR」。所以**来源在项目级作用域下收敛为「未暂存 / 已暂存 / 分支差异」**。
-
-选择器的形态：
+**S5 是贯穿所有来源的统一问题工作台**，不是第六个独立入口：
 
 ```text
-发起代码评审
-├─ 作用域
-│   ├─ 当前仓库        zcode-core（主工作树）
-│   ├─ 当前项目        zcode（3 个仓库 · 2 个有变更）   ← 命中数 / 总数
-│   └─ 指定仓库…       从项目下其余仓库里挑
-└─ 变更来源
-    ├─ 未暂存变更
-    ├─ 已暂存变更
-    ├─ 分支差异
-    └─ 当前 PR          ← 仅仓库级可选
+打开一个对象（来自 S1~S4 任一途径）
+  → 看代码变更（diff）
+  → 问题两来源各自独立：
+      ├─ Git 评论（仓库协作事实）：看 → 让 AI 修复 → 回复 + 平台 resolve
+      └─ AI 发现项：让 AI CR（只读会话）产出 → 让 AI 修复 → 复查 fixed
+  → （我作为 reviewer 时）把发现项发布评论到仓库给别人修：
+      ├─ 确认后发表（默认）
+      └─ 自动发表（opt-in）
 ```
 
-**范围计数必须在确认前可见**：项目级选项右侧的「3 个仓库 · 2 个有变更」是用户判断这次评审范围的唯一依据，不能等跑完才知道扫了多大。没有变更的仓库不计入命中数，但仍计入总数——分母是「项目里有几个仓库」，用户需要知道自己项目是什么规模。
+S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 修复（见 §4、§9.1）。
 
-### 4.2 实现状态：UI 切片 v0（2026-11-28）
+## 2. 核心概念：仓库 ≠ 项目
 
-第一批 UI 已落地，覆盖「入口出现 + 发起评审跑通」，其余仍是设计稿：
+这是 v3 最重要的澄清，也是 S2 / S4 的基础。
 
-| 已实现 | 位置 |
-| --- | --- |
-| Git 胶囊新增「Git 中心」下拉（变更 / 评审 / 仓库三组） | `packages/ui/src/GitActionMenu.tsx`，主按钮行为保持不变 |
-| 评审对象选择器（作用域 × 变更来源 + 项目范围计数预览） | `packages/ui/src/git-action-menu/ReviewTargetDialog.tsx` |
-| 发起编排：resolve 计划 → 组装输入 → `createSession(firstInput)` 后台会话 | `packages/ui/src/git-action-menu/useReviewSessionLauncher.ts` |
-| `reviewScopeService` 暴露到 renderer（仅桌面 base attachment） | `packages/services/src/accessor.ts`、`packages/client/src/remoteServiceAccess.ts` |
+- **仓库（repository）是独立实体**，身份键是：
+  - 本地仓库：`repoRoot`（git 根目录，由 `IGitService.getRepositorySummary` 探测）。
+  - 远程仓库：`host + hostname + owner + repo`（如 `gitlab + git.n.xiaomi.com + mit/hr/hr-basic/hrod + hrod-ng`）。
+- **项目（project）只是 ZCode 的组织容器**：一个项目挂若干 roots，root 可能是仓库、也可能根本不是 git 目录。项目不拥有仓库，仓库可以不属于任何项目。
+- 因此「按仓库看 MR」的仓库集合 **不等于** 项目列表：
 
-与设计的已知偏差（后续切片收回）：
-
-- **菜单只放已实现能力的项**：协作组（发布评论 / 创建 PR / 打开 PR）与「评审当前 PR / 评审其他 PR / 修复选中问题 / 评审历史」未进菜单，待 PR 上下文检测、Review 侧栏与评论发布落地后按 §4 补齐；「暂存所选 / 丢弃所选」等文件级动作待文件选中上下文。
-- **只读强制只有 prompt 一道防线**（shortcut）：v4 `createSession` 命令 payload 不支持 `toolDenylist`，Bash 只读策略也需会话创建编排层下发；`REVIEW_SYSTEM_PROMPT` 已并入评审输入首条消息，工具面收口等 §6.4 编排层落地。
-- **评审会话 cwd 固定为发起时的活动 workspace**：项目级多仓库评审的发现项路径归一（§6.4）依赖 Host 编排，本轮输入自包含各仓库 diff 文本与工作区路径。
-
-## 5. 数据模型
-
-新增 `packages/shared/src/pull-request/`（index.ts，与 `git.ts` 平级目录；按架构门禁登记为受管模块 `pull-request-shared`）：
-
-```ts
-export type PullRequestHost = "github" | "gitlab";
-
-export interface PullRequestRef {
-  host: PullRequestHost;
-  owner: string;
-  repo: string;
-  number: number;
-  headSha: string;
-  baseBranch: string;
-  headBranch: string;
-}
-
-export interface PullRequestSummary {
-  ref: PullRequestRef;
-  title: string;
-  state: "open" | "closed" | "merged";
-  author: string;
-  isDraft: boolean;
-  updatedAt: number;
-  additions: number;
-  deletions: number;
-  changedFiles: number;
-}
-
-/**
- * 发现项事实模型。定义在 shared，不引用 packages/ui 的 CodeReviewAnchor（层级见 D3）。
- * 锚点字段与 UI 侧 CodeReviewAnchor（codeViewer.ts）同形，渲染时经纯映射函数投影。
- */
-export interface ReviewFinding {
-  findingId: string;          // Host 解析指令时生成并持久化，生命周期与复查匹配见 §6.7
-  repoRoot: string;           // 该发现所属的 git 仓库根（跨仓库评审时用来定位）
-  file: string;               // 相对 repoRoot 的路径，已按 workspaceInRepoPath 归一（§6.4）
-  startLine?: number;         // 与 CodeReviewAnchor 同形
-  endLine?: number;
-  priority: 0 | 1 | 2 | 3;    // 唯一的严重度通道；展示映射 0→blocker / 1→major / 2→minor / 3→nit
-  title: string;
-  detail: string;
-  suggestion?: string;
-  state: ReviewFindingState;
-}
-
-/** 仅展示用标签，与 priority 一一对应（D3），不进指令通道。 */
-export type ReviewSeverity = "blocker" | "major" | "minor" | "nit";
-
-export type ReviewFindingState =
-  | "open"                    // 已产出，未处理
-  | "fixing"                  // 修复会话运行中
-  | "recheck"                 // 修复会话完成，待复查
-  | "fixed"                   // 复查通过
-  | "ignored"                 // 人标记不处理
-  | "dismissed";              // 人标记误报
-```
-
-`findingId` 由 **Host 在解析指令时生成、随评审历史持久化**（§6.7），修复任务、复查、评论发布都以它为键。它不要求内容派生，只要求「生成后不再变」——内容会改、锚点会漂移，只有 Host 持久化的记录是稳定的键。
-
-### 5.1 评审作用域：仓库级 / 项目级
-
-一个 ZCode 项目可以包含多个 roots，而**每个 root 可能是不同的 git 仓库**（也可能根本不是仓库）。所以「评审对象」必须拆成两个正交维度：
-
-```ts
-/** 评审覆盖哪些仓库 */
-export type ReviewScope =
-  | { kind: "repo"; repoRoot: string; workspacePath: string }   // 单个仓库
-  | { kind: "project"; hostId: string; projectId: string };    // 项目下全部仓库
-
-/** 跟什么比 */
-export type ReviewSource =
-  | { kind: "diff"; sourceId: "unstaged" | "staged" | "branch-comparison" }
-  | { kind: "pull-request"; ref: PullRequestRef };
-```
-
-组合起来就是评审目标：
-
-```ts
-export type ReviewTarget =
-  | { scope: ReviewScope; source: ReviewSource }
-  | { scope: { kind: "external-repo"; repoRoot: string; workspacePath: string }; source: ReviewSource };
-```
-
-**作用域解析规则**：
-
-| 作用域 | 解析出的仓库集合 |
-| --- | --- |
-| 当前仓库 | 当前 workspace 所属的 repo（`repoRoot`） |
-| 当前项目 | 项目所有 roots → 逐个 `getWorkspaceRepositoryInfo` → 取 `repoRoot` → **按 repoRoot 去重** |
-| 指定仓库 | 用户挑的那个 repo |
-
-三条必须遵守的解析规则：
-
-1. **跳过非仓库 root**：`GitWorkspaceRepositoryKind = "not-repository"` 的 root（例如纯文档目录）不参与评审，也不算进「N 个仓库」计数。
-2. **按 repoRoot 去重**：`SaveProjectInput` 支持 `reuseExistingRoot`，同一个 root 可以被多个项目引用；同一 repo 也可能被项目的多个 root 覆盖。去重按 `repoRoot`，不按 root 路径。
-3. **linked worktree 单独识别**：`kind = "linked-worktree"` 说明这个 root 是 agent 工作树，它的变更属于该工作树自己的仓库实例，不应与主工作树的同名仓库混算。
-
-### 5.2 评审计划：一次评审覆盖哪些仓库
-
-作用域解析的结果固化成一份「评审计划」，它是这次评审的唯一输入：
-
-```ts
-export interface ReviewRepoPlan {
-  repoRoot: string;                          // 仓库根，作为归属键
-  workspacePath: string;                     // 该仓库在本地的工作区（agent 的 cwd）
-  workspaceInRepoPath: string;               // 工作区相对仓库根的位置
-  repoKind: GitWorkspaceRepositoryKind;      // main-tree / linked-worktree
-  source: ReviewSource;
-  diffText: string;
-  files: string[];
-  additions: number;
-  deletions: number;
-  status: "pending" | "reviewed" | "failed";
-  error?: string;
-}
-
-export interface ReviewPlan {
-  target: ReviewTarget;
-  repos: ReviewRepoPlan[];                   // 已按 repoRoot 去重
-  skippedRoots: Array<{ rootPath: string; reason: "not-repository" | "missing" }>;
-  createdAt: number;
-}
-```
-
-**跳过要留痕**：非仓库 root 不进 `repos`，进 `skippedRoots`，UI 上以一行灰字写「跳过 1 个非仓库目录」，而不是静默消失——用户需要知道自己没评到东西。
-
-**发现项的仓库归属**：每条 `ReviewFinding` 带 `repoRoot` + 仓库相对路径（§5 已定义）。UI 打开发现项时，用 `repoRoot` 找到对应的 `ReviewRepoPlan`，取它的 `workspacePath` 去定位文件行——跨仓库项目里同名文件很常见，只靠文件名定位会跳到错的仓库。
-
-**修复按仓库拆分**：勾选了跨仓库的发现项点「修复选中」时，先按 `repoRoot` 分组，每组生成一个修复会话（各自 cwd = 该仓库的 `workspacePath`）。这与 D7 一致。
-
-### 5.3 聚合会话的输入体量
-
-一次聚合会话要装下 N 个仓库的 diff（D7 已裁决为一次会话），所以体量规则必须写死，不能靠截断蒙混：
-
-| 情形 | 行为 |
-| --- | --- |
-| 正常 | 直接创建会话 |
-| 超过软阈值 | 创建前提示「本次评审包含 N 个仓库、M 行变更，可能较慢且成本较高」，用户确认后继续 |
-| 超过硬阈值（放不进模型上下文） | **拒绝创建**，提示「按仓库拆开评」，并直接给出按仓库拆分的入口 |
-
-**不静默截断**：绝不做「只取前 X 行 diff」这类截断。被截掉的代码会变成评审盲区，而用户以为整个仓库都评过了——这是比「评不动」严重得多的失败模式。
-
-软阈值 / 硬阈值的具体数值待定（见 §12 未决问题 5），需要结合实际模型的上下文窗口与真实 diff 体量分布来定，不能拍脑袋。
-
-## 6. 接口
-
-### 6.1 新增服务 `IPullRequestService`
-
-放在 `packages/services/src/pull-request/`，与 `git/` 平级，走同一套 RPC 服务链路（`docs/git/architecture.md` 已确立的原则）。
-
-```ts
-interface IPullRequestService {
-  getProviderState(params: { workspacePath: string }): Promise<{
-    host: PullRequestHost | null;      // 由 origin 推断
-    available: boolean;                 // CLI 是否存在且已登录
-    reason?: string;                    // 不可用原因
-  }>;
-
-  listPullRequests(params: {
-    workspacePath: string;
-    state?: "open" | "closed" | "merged" | "all";
-  }): Promise<PullRequestSummary[]>;
-
-  getCurrentPullRequest(params: {
-    workspacePath: string;
-  }): Promise<PullRequestSummary | null>;
-
-  /** 平台侧 PR 文件清单与 patch（hunk 头），行级锚点校验的唯一依据。 */
-  getPullRequestFiles(params: {
-    workspacePath: string;
-    ref: PullRequestRef;
-  }): Promise<PullRequestFileSnapshot[]>;
-
-  publishComment(params: {
-    workspacePath: string;
-    ref: PullRequestRef;
-    body: string;
-    anchor?: CommentAnchor;              // 缺省 = PR 级评论
-    inReplyTo?: string;                  // 回复既有评论
-  }): Promise<{ commentId: string; url: string }>;
-}
-
-/** 评论锚点：三级评论的差异全在这里，provider 层负责翻译成平台载荷。 */
-export type CommentAnchor =
-  | { kind: "file"; path: string }                     // 文件级
-  | { kind: "line"; path: string; line: number; side: "left" | "right" }
-  | { kind: "range"; path: string; startLine: number; endLine: number; side: "left" | "right" };
-```
-
-实现层 `PullRequestCliProvider` 负责调用 `gh` / `glab` 并解析 JSON 输出；两个 CLI 的差异收敛在这一层，UI 与 service 契约不感知。三级评论的落地方式见 D4。
-
-**PR files 快照的数据形状**：
-
-```ts
-export interface PullRequestFileSnapshot {
-  path: string;                         // 仓库相对路径
-  status: "added" | "modified" | "removed" | "renamed" | "copied" | "changed";
-  patch?: string | null;                // null = 二进制或超大文件，无可锚定行
-  /** 由 patch 的 hunk 头解析出的可锚定行集合（新侧 / 旧侧） */
-  anchorableLines?: { right: number[]; left: number[] };
-}
-```
-
-`anchorableLines` 由 provider 解析 `patch` 的 `@@ -a,b +c,d @@` 得到：按 hunk 头给新侧行号播种，对上下文行（空格）与新增行（`+`）推进行号，跳过删除行（`-`）。**这是纯计算，不涉及任何行号重算**——GitHub 的 `line` 与 GitLab 的 `new_line` 就是文件新侧行号，与既有 `CodeReviewAnchor` 同坐标系（D4）。
-
-### 6.2 Git 服务补齐写操作
-
-`IGitService` 已有 `stagePaths` / `unstagePaths` / `discardPaths`，本设计只是**在 UI 放出入口**，不需要改服务契约。唯一需要补的是 `getDiff` 的批量形态：一次评审需要拿到一个范围内的完整 diff 文本，项目级评审一次要拿多个仓库的。
-
-```ts
-// 新增
-getDiffText(params: {
-  workspacePath: string;            // 仓库所在的工作区
-  sourceId: "unstaged" | "staged" | "branch-comparison";
-  baseRef?: string;
-  headRef?: string;
-}): Promise<{ text: string; files: string[]; additions: number; deletions: number }>;
-
-getDiffTextBatch(params: {
-  items: Array<{ workspacePath: string }>;
-  sourceId: "unstaged" | "staged" | "branch-comparison";
-}): Promise<Array<{
-  workspacePath: string;
-  text: string; files: string[]; additions: number; deletions: number;
-  error?: string;
-}>>;
-```
-
-批量只是单仓库方法的编排，不新增 git 命令语义；`getDiffTextBatch` 里单项失败只回 `error`，不中断整批。
-
-### 6.3 评审作用域解析
-
-作用域解析靠两个**既有**接口组合，不新造轮子：
-
-| 能力 | 既有接口 | 用途 |
+| 仓库来源 | 如何进入仓库集合 | 身份键 |
 | --- | --- | --- |
-| 仓库归属 | `IGitService.getRepositorySummary` → `repoRoot` / `isRepository` | 把一个 root 归到具体仓库 |
-| 仓库种类 | `IGitService.getWorkspaceRepositoryInfo` → `kind` | 区分主工作树 / linked worktree / 非仓库 |
+| 当前工作区 | `getRepositorySummary(workspacePath)` 探测 | `repoRoot` |
+| 项目 roots | 逐个 root 探测 `.git`，**跳过非仓库**，**按 `repoRoot` 去重** | `repoRoot` |
+| 用户添加的远程仓库 | 粘贴仓库 URL → 解析 `host/owner/repo` → 存入仓库注册表 | `host+hostname+owner+repo` |
 
-两者**都已在 `IGitService` 上**（`packages/services/src/git/git.ts:33-34`），v1 不新增 Git 侧方法。新增的只是一个纯编排服务：
+**三条解析铁律**（沿用 v2，已实现）：
 
-```ts
-interface IReviewScopeService {
-  resolve(params: {
-    scope: ReviewScope;                                     // PR 来源只允许仓库级作用域
-    sourceId: "unstaged" | "staged" | "branch-comparison";
-    baseRef?: string;                                       // 分支差异时用
-    headRef?: string;
-  }): Promise<ReviewPlan>;
+1. 非仓库 root（`isRepository === false`）不参与，不计入仓库数，不报错。
+2. 同一仓库被多个项目 / root 引用时按 `repoRoot` 去重，只展示一条。
+3. linked worktree 与主工作树分开识别，不合并。
 
-  /** 范围计数预览（§4.1「范围计数必须在确认前可见」）：只探测归属与 isDirty，不拉 diff 全文。 */
-  preview(params: { scope: ReviewScope }): Promise<{
-    repoCount: number;      // 不含非仓库 root
-    withChanges: number;
-    skippedCount: number;
-  }>;
-}
+远程仓库与本地仓库可能指向同一个托管仓库（例如本地 clone 了 hrod-ng，又添加了它的 URL）。v1 不做两者的自动合并（身份键不同），UI 上各自一条；后续可按 `origin` remote URL 归一（见 §16 未决）。
+
+## 3. 入口与信息架构
+
+### 3.1 审查中心（左上角独立入口，已实现）
+
+左侧导航「新建任务」下方「审查」（`data-testid="review-center-sidebar-open"`），主视图 id `review`。这是 CR 的**主入口**，独立于任何工作区 / 项目——没建项目、没开工作区也能进。
+
+**审查中心 = 对象工作台（唯一导航）。** 主角是「评审对象」（本地变更 / MR），不是历史记录——用户想的是「我要 CR 这个 MR」，不是「翻历史」。**不设独立「历史」导航**（用户裁决）：评审记录的问题状态归到工作台对应对象下，点对象即加载已有状态；记录原文归评审会话，可追溯但不作为导航实体。
+
+```text
+审查中心
+├─ 头部：标题 + 对象模式 [按仓库 | 按项目] + [评审链接] + [刷新]
+├─ 对象工作台（唯一导航）
+│   ├─ 按仓库：左列仓库（本地探测 + 远程注册表）→ 右列「本地未提交变更」来源入口（仅本地仓库）+ MR 列表（每行两个独立徽章「Git 评论 N 待解决 · CR M 待修复」）→ 点来源 / MR 加载已有问题状态进详情
+│   ├─ 按项目：左列项目（N 仓库 · M 有变更 · 问题 X 未解决 Y 已解决 Z）→ 右列目录列表（每个目录直接提供 [单独 CR] / [修复此目录]）+ 项目问题汇总；[联合 CR 整个项目] 是可选批量动作
+│   └─ 详情面板（问题工作台，S5）：
+│       ├─ 评审工作流条：选工作流 + [CR 后：本地修复 | 发布评论] + [自定义提示词] + [让 AI CR / 重新评审]（运行中「AI 评审中…」）
+│       ├─ 代码变更（MR diff / 本地 diff，文件清单 + 行级 patch）
+│       ├─ Git 评论（仓库协作事实）：看 → 让 AI 修复 → 待确认 → 确认（回复 + 平台 resolve）；分页展示
+│       ├─ AI 发现项（我这次评审产物，按仓库/文件分组）：让 AI 修复 → 待确认 → 确认 fixed；分页展示，跨页选择保留
+│       └─ 评论草稿（待发布 / 已发布；本地变更来源无此项）
+└─ 评审链接（唯一链接入口）：粘贴 MR / 仓库 URL → 识别 → [只读评审] / [克隆并评审]；添加远程仓库也走此弹层
 ```
 
-实现要点：
+**工作台加载已有状态**（取代历史导航的关键）：点 MR / 本地 / 项目时，若该对象已有评审记录则**复用其问题状态**（发现项 / 修复态 / 草稿），不新建空记录；无记录才登记新评审。记录不再是需要翻找的独立实体，而是对象当前状态的一部分——「历史」与工作台「打开」的重复由此消除。
 
-1. 取 scope 对应的 root 列表：仓库级 → 当前 workspace 一个 root；项目级 → `VirtualProject.roots`（`packages/services/src/project-storage/repository-contract.ts:6-23`）。
-2. 逐个 root 调 `getRepositorySummary` + `getWorkspaceRepositoryInfo`。
-3. `isRepository === false` 或 `kind === "not-repository"` → 进 `skippedRoots`，不报错。
-4. 按 `repoRoot` 去重；同一仓库再次出现时保留 `position` 最小的 root 作为工作区。
-5. `kind === "linked-worktree"` 不与 `main-tree` 的同名仓库合并，单独成一个 plan 项。
-6. 逐个 plan 项取 diff，单项失败只标记该 plan 项 `status: "failed"`，其余仓库照常评审。
+**链接单入口**（用户裁决）：头部「评审链接」是粘贴外部 MR / 仓库 URL 的唯一入口（S3/S4）。仓库列表不再另设「添加」按钮——它与「评审链接」打开同一弹层，属重复入口，已删；添加远程仓库经此弹层解析 identity 后注册（§7.1）。
 
-**实现落点（2026-11-28）**：本节三个服务均已落地为 RPC 服务并注册进 Host：
+**本地变更降为变更来源，不单列页签**（用户裁决）：模式只留「按仓库 / 按项目」两个**对象粒度**。「本地未提交变更」是仓库 / 项目的一种**变更来源**（未暂存 diff），不是独立对象——按仓库里每个本地仓库带「本地未提交变更」入口（与 MR 列表并列），按项目来源选「未暂存」即联合 CR 本地。项目可能有 git 也可能没 git（非 git 目录跳过），本地变更只对有 git 的仓库有意义，故依附于仓库 / 项目而非单列。无项目时按仓库本地探测仍可用，不建项目也能 CR 本地（沿用无项目门禁裁决）。
 
-- `packages/services/src/pull-request/`（模块 `pull-request`，频道 `pull-request`）：`IPullRequestService` + gh / glab provider；`anchorableLines` 纯解析带单测。
-- `packages/services/src/review/`（模块 `review`，频道 `review-scope` / `review-history`）：`IReviewScopeService`（resolve + preview）与 `IReviewHistoryService`（评审历史登记 / findingId / 状态机 / 评论草稿）。
-- `IGitService` 补 `getDiffText` / `getDiffTextBatch`（整仓 diff 文本，上限 8MB 报错不截断）。
-- 评审会话创建编排（system prompt + `toolDenylist` + ReviewPlan 输入下发到会话）由 `reviewPrompt.ts` 提供格式化与常量，创建链路接入 session-control 是后续工作。
+**「按仓库」与「按项目」分开**（用户裁决）：多服务场景下一个项目的代码是关联的，需要跨多个仓库联合看 / 联合 CR，所以项目维度独立成模式，不并进仓库选择器。项目只是仓库的集合视图，但「联合 CR」是它独有的可选批量动作，不是进入项目后的唯一动作。
 
-### 6.4 评审任务
+**项目详情目录优先**：进入项目后直接平铺项目 roots / 仓库目录，不先强制进入联合评审。每个目录卡片直接提供「单独 CR」；已有发现项时同时提供「修复此目录」，只勾选并处理该目录归属的问题。单独 CR / 修复使用该目录对应的 `repoRoot + workspacePath`，不创建项目聚合会话；非 git 目录只说明跳过原因，不提供 CR。需要跨目录看关联问题时才勾选多个目录或点「联合 CR 整个项目」。
 
-评审不新增 service 方法，由会话体系承载：
+**标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星是本机偏好（随仓库注册表 / 本机存储），不写远端。
 
-- 创建会话：`session-control` 的 `CreateSession` + 评审专用 system prompt + 结构化输入。
-- 输入即 §5.2 的 `ReviewPlan`（按仓库分节），一个会话覆盖 N 个仓库；分节头带仓库键（`repoRoot`），模型输出的每条发现须带 `repo` 参数指明归属。
-- 产出：会话内通过既有结构化评论指令通道写回发现项，指令新增两个**可选**参数（指令参数是开放记录，解析器零改动，见 D3）：
-  - `repo`：发现所属仓库键，取评审输入分节头里的 `repoRoot`。
-  - `resolves`：复查时引用被解决的旧发现 `findingId`（见 §6.7），普通评审不带。
-- **归属校验与降级**：Host 解析 `repo` 后必须校验它命中评审计划里的某个 `repoRoot`。不命中、或多仓库评审缺失该参数时：单仓库计划直接归属唯一仓库；多仓库计划标「归属不明」，UI 上由人指定——**不允许按文件名猜测**（跨仓库同名文件太常见）。
-- **路径归一**：模型输出的 `file` 是相对会话 cwd（`workspacePath`）的路径。Host 按 §5.2 的 `workspaceInRepoPath` 归一成 repo 相对路径：cwd ≠ repoRoot 时先按 cwd 解析，文件不存在再按 repoRoot 解析；两者都失败走归属降级，不猜。
-- 状态：发现项的 `state` 由 **Host 侧本地存储**维护（§6.7 状态机），不写回远端。
+无工作区时顶部显示提示条（不阻断）：外部 MR 照常评审；只有需要本地 git 的能力（本地 diff、当前分支 PR 解析）自然返回空。
 
-**只读强制（D2 的落地机制）**，三层组合，全部复用既有能力：
+**「按项目」联合 CR + 问题聚合**：左列项目卡片显示「N 个仓库 · M 个有变更 · 问题 X · 未解决 Y · 已解决 Z」；右列顶部项目问题汇总条（待修复 / 修复中 / 待确认 / 已解决 / 已发布 / 已关闭，按项目下各仓库归属汇总），再展开各仓库的变更计数、跳过项与每仓库问题计数（未解决 / 已解决）。选变更来源（未暂存 / 已暂存 / 分支差异，项目级不支持「当前 MR」），点「联合 CR 整个项目」建**一个**只读聚合会话覆盖所有有变更的仓库（D7）。发现项按 `repoRoot` 分组展示，修复按仓库拆会话。零变更不空跑，超体量阈值拒绝并提示拆开（§4 S1、§10.3）。**项目级必须能直接看到「有多少问题解决 / 没解决」**，不用点进详情（用户裁决）。
 
-1. **工具面收口**：评审会话创建时带 `toolDenylist`，拒掉一切写类工具（本仓库的写类工具为 Edit / Write / ApplyPatch）。协议已支持——`createSession` 与 `resume` 都有 `toolAllowlist` / `toolDenylist`，且 resume 必须沿用 create 的工具面约束（否则冷恢复绕过 allow/deny）。
-2. **Bash 只读策略**：评审会话的 Bash 走权限层只读判定——读命令自动放行，写命令**直接拒绝并说明「评审为只读」**，不弹审批挂起（评审是后台会话，挂起等审批等于评审卡死）。判定机制与既有只读特判（工具 `readOnly` 元数据、bash-permission 放行）同源。**2026-11-28 实现核查**：既有判定表（`bash-readonly-policy-git-subcommands-*`、`bash-readonly-policy-multiword-gh`）已覆盖评审所需的读命令集——`git diff / grep / log / show / status / rev-parse / rev-list / blame / ls-files` 与 `gh pr view / diff / list / checks`，无需新增条目。
-3. **Prompt 约束**：评审 system prompt 声明只读边界（`packages/services/src/review/reviewPrompt.ts` 的 `REVIEW_SYSTEM_PROMPT`），但它是第三道而非唯一一道——前两层才是强制。
+### 3.2 Git 中心（上下文入口，保留）
 
-### 6.5 评论草稿存储
+`GitActionMenu` 下拉保留「发起代码评审」（S1 上下文入口，默认当前仓库 + 当前变更来源）。评审对象选择器（作用域 × 变更来源）沿用 v2 §4.1，已实现。
 
-评论先落本地、再发布、发布后清除，因此需要一个草稿存储：
+### 3.3 设置 →「代码评审」分区（待实现）
 
-- 位置：`<dataBaseDir>/reviews/<workspaceKey>/drafts/`（与评审工作区同基目录，便于统一清理）。
-- 内容：每条草稿一个文件，含锚点（文件 + 行区间）、正文、目标 PR 引用、创建时间。
-- 生命周期：**发布成功后删除**；发布失败保留，可重试；用户手动丢弃时删除。
-- 草稿是**本机状态**，不跨设备同步。
-- v1 不做草稿的自动过期回收（清理时机留到后续）。
+| 设置项 | 取值 | 默认 |
+| --- | --- | --- |
+| 评论发布模式 | 确认后发表 / 自动发表 | 确认后发表 |
+| 自动发表最低优先级 | 全部 / 仅 P0+P1 / 仅 P0 | 全部 |
+| 评审工作流 | 内置 prompt / 指定技能（并入首条输入） | 内置 prompt |
+| 自定义提示词 | 评审时追加自己的评审要求（并入首条输入），按评审对象本机保存 | 空 |
+| gh / glab 状态 | 各 host 的安装 / 登录状态 + 指引 | — |
 
-### 6.6 行级锚点的校验与降级
+「评审工作流」当前 `REVIEW_SYSTEM_PROMPT` 硬编码（`packages/services/src/review/reviewPrompt.ts`）；做成设置项前必须先有执行模型，否则是空壳（见 §14 待补）。
 
-**前置：发布资格按评审来源限定。**
+**自定义提示词**（用户裁决：「CR 应该支持自己增加提示词」）：评审工作流条提供「自定义提示词」展开 textarea，用户追加自己的评审要求（如「重点看并发与鉴权」「忽略命名 nit」「按团队规范检查错误处理」）。它与所选工作流（内置 prompt / 技能）**合并进评审首条输入**，不替换工作流；**只读约束（§12）不被自定义提示词覆盖**（提示词里写「可以改代码」也无效）。按评审对象本机保存，重开对象时带回；设置页可管理常用提示词预设（待实现）。
 
-发现项只能发布到产生它的那份 diff 所对应的远端。本地 diff（未暂存 / 已暂存 / 分支差异）与 PR diff 是两份不同的变更集，本地发现的行号恰好落在 PR hunk 里纯属巧合，不能作为发布依据：
+## 4. S1：本地未提交改动
+
+**对象**：当前工作区（或项目聚合）的 diff。来源三选一：未暂存 / 已暂存 / 分支差异。**入口**：本地变更是变更来源而非独立页签（§3.1）——按仓库点本地仓库的「本地未提交变更」入口，或按项目选「未暂存」联合 CR；Git 中心亦可发起。
+
+**流程**（已实现）：
+
+```text
+Git 中心 → 发起代码评审 → 选作用域 × 来源
+  → IReviewScopeService.resolve 生成 ReviewPlan（按 repoRoot 去重、跳过非仓库）
+  → createSession（只读评审会话，输入 = 计划按仓库分节）
+  → registerReview 登记空记录
+  → 会话产出 ::code-comment → registerFindings 回填（findingId 由 Host 生成）
+  → 审查中心展示发现项
+```
+
+**不发表评论**：本地未提交变更没有对应 MR，S1 只做「让 AI CR 未提交代码」+「让 AI 修复发现项」，**不提供评论发表入口**（无 MR 可发）。发现项详情底部只有「直接修复 / 出方案」，没有「发布到 MR / 自动发表」。想发评论的正确路径：先提交推送形成 MR，再用 S2/S3/S4 的 MR 来源评审后发布（§9.1）。
+
+**让 AI 修复**：勾选发现项 →「直接修复 / 出方案」→ 新建修复会话（输入 = findingId + 文件 + 行 + 问题清单，跨仓库按仓库拆会话）→ 执行推进到「待确认」并落地方案 + diff → 人查看修复方案确认 →「已修复」（§8.4、§10.4）。修复只落本地工作区，不 push / merge / 建 MR（D6、§8.2）。此动作对所有来源的发现项可用（S1~S4）。
+
+**项目聚合**：作用域选「当前项目」时，一个只读会话覆盖项目下所有有变更的仓库（D7）；发现项带 `repoRoot` 归属；修复按仓库拆会话。零变更不空跑，超体量阈值拒绝并提示拆开（§10.3）。
+
+## 5. S2：按项目里的仓库 CR 其 MR
+
+**对象**：项目下各本地仓库的开放 MR。
+
+**流程**（仓库探测已实现，MR 列表已实现，选中 MR 评审待接）：
+
+```text
+审查中心 → 按仓库看 MR
+  → 仓库集合 = 当前工作区 + 项目 roots 探测（§2 三铁律）
+  → 每个仓库 IPullRequestService.listPullRequests({ workspacePath, state: "open" })
+  → 点某个 MR → 进入 S5 统一工作流（来源 = pull-request，本地 cwd 可用）
+```
+
+本地仓库的 MR 评审有天然优势：cwd 就是该仓库工作区，`gh pr diff` / `glab mr diff` 直接可用，行级发布的 commit 校验也有本地 HEAD 可比对。
+
+## 6. S3：别人发来的 MR 链接
+
+**对象**：链接指向的 MR，**不需要 clone、不需要项目、不需要开工作区**。
+
+**链接识别**（已实现，`packages/ui/src/review-center/parseReviewUrl.ts`）：
+
+- 不限定托管域名：GitHub / GitHub Enterprise / GitLab / 自建 GitLab（如 `git.n.xiaomi.com`）都识别。
+- MR：GitHub `/owner/repo/pull/123`；GitLab `group/subgroup/project/-/merge_requests/123`。
+- 仓库：任意域名，最后一段为仓库名，前面为 owner / 组路径。
+- 输出 `ReviewLinkTarget`（`platform / host / owner / repo / number?`）。
+
+**免 clone 评审的关键事实**：`gh` / `glab` 带 `--repo` 参数时**不依赖本地 git 仓库**，直接走平台 API：
+
+| 能力 | GitHub | GitLab |
+| --- | --- | --- |
+| 列 MR | `gh pr list --repo <owner>/<repo>` | `glab mr list --repo <group>/<project>` |
+| 看 MR 元信息 | `gh pr view <n> --repo …` | `glab mr view <iid> --repo …` |
+| 取 diff | `gh pr diff <n> --repo …` | `glab mr diff <iid> --repo …` |
+| 看评论 | `gh api repos/{o}/{r}/pulls/{n}/comments` 等 | `glab api projects/{id}/merge_requests/{iid}/notes` 等 |
+| 发评论 | `gh pr comment` / `gh api …/comments` | `glab mr note create` |
+
+自建实例通过 host 环境变量切换：GitHub `GH_HOST=<hostname>`，GitLab `GITLAB_HOST=<hostname>`；前提是该 hostname 已 `gh auth login --hostname` / `glab auth login --hostname`。未登录 → 明确报错并给登录指引，不静默失败。
+
+**外部评审会话的 cwd**（拍板 v2 未决问题 3）：用 `<dataBaseDir>/reviews/external/`——一个稳定的空目录，非 git、非项目。评审输入自包含 diff 文本（来自 `gh pr diff`），会话不需要在 cwd 里跑 git；只读强制照常生效。选这个目录而非系统临时目录，是为了重启后仍可续跑、可统一清理。
+
+**流程**（识别已实现，免 clone 评审待接）：
+
+```text
++ 评审链接 → 粘贴 URL → parseReviewUrl 识别
+  → [只读评审]：resolvePullRequestUrl 取 MR 元信息 + diff（--repo，免 clone）
+      → 建外部评审会话（cwd = reviews/external）→ S5 工作流
+  → [克隆并评审]：git clone --filter=blob:none + checkout MR 分支到 reviews/<host>-<owner>-<repo>-<n>
+      → 建本地评审会话 → S5 工作流（可修复）
+```
+
+「只读评审」不产生任何 clone 目录；「克隆并评审」才落盘，克隆目录不进项目树（`project_id` 空），可一键转正为项目。
+
+## 7. S4：按 git 仓库 CR 任意 MR
+
+S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓库**，包括本地没有 clone 的远程仓库。
+
+### 7.1 仓库注册表（待实现）
+
+用户可手动添加远程仓库（粘贴仓库 URL），持久化到 Host 本机：
+
+- 位置：`<dataBaseDir>/reviews/repos.json`（本机状态，不跨设备同步）。
+- 内容：`PullRequestRepoIdentity[]`（§10.1）+ 添加时间 + 可选备注名。
+- 服务：`IReviewHistoryService` 扩展 `listRepos / addRepo / removeRepo`（或独立 `IReviewRepoRegistryService`，见 §11）。
+- 「按仓库看 MR」左列 = 本地探测仓库 + 注册表远程仓库，各自一条。
+
+### 7.2 远程仓库列 MR（待实现）
+
+`IPullRequestService` 的请求参数增加可选 `repo?: PullRequestRepoIdentity`：
+
+- 有 `repo` → provider 用 `--repo <owner>/<repo>` + host env，**忽略 cwd 的 git 推断**，cwd 用 `reviews/external`。
+- 无 `repo` → 沿用现状（cwd + origin 推断），S1 / S2 不受影响。
+
+这是最小增量：不新增一套并行方法，现有 `listPullRequests / getPullRequestFiles / publishComment` 都通过同一个可选字段获得远程能力。`getCurrentPullRequest` 对远程仓库无意义（没有「当前分支」），远程只用 `listPullRequests`。
+
+### 7.3 流程
+
+```text
+按仓库看 MR → [评审链接] → 粘贴仓库 URL → 解析 identity → addRepo
+  → 选中远程仓库 → listPullRequests({ repo, state: "open" })（免 clone）
+  → 点任意 MR → 加载已有问题状态（无则登记）→ S5 工作流（来源 = pull-request，远程定位）
+```
+
+至此 S2 / S3 / S4 收敛到同一个 MR 详情面板与同一套评审 / 发布链路，差异只在「定位方式」（本地 cwd vs 远程 repo identity）与「cwd 是否有 git」。
+
+## 8. S5：问题工作台（统一工作流）
+
+任何对象（本地变更 / MR）进入详情面板后，走同一条「问题 → 修复 → 解决」工作流。问题两来源各自独立（§1），但共享修复闭环。
+
+### 8.1 看代码变更
+
+- 本地 MR：`getPullRequestFiles({ workspacePath, ref })` 取 patch 拼 diff。
+- 远程 MR：`getPullRequestFiles({ repo, ref })`（`gh pr diff` / `glab mr diff`）。
+- 渲染复用既有 `DiffViewer` / `LightweightDiffPreview`；缓存按 `ref.headSha` 失效。
+
+### 8.2 Git 评论：接收 → 修复 → 解决（来源二，核心新增）
+
+别人 CR 我的代码后发布到仓库的评论，是**我要修复的问题输入**，不只是「看看避免重复」。
+
+拉取：`IPullRequestService.getPullRequestComments`（§11.2）：
+
+- GitHub：行级 review comments（`pulls/{n}/comments`）+ PR 级 issue comments（`issues/{n}/comments`）+ reviews（`pulls/{n}/reviews`）。
+- GitLab：notes + discussions（`merge_requests/{iid}/notes`、`/discussions`）。
+- 输出 `PullRequestComment[]`（§10.2），带作者 / 正文 / 锚点 / 线程父 id / outdated / resolved 标记。
+
+每条Git 评论的动作：
+
+```text
+看评论（按文件/行分组 + PR 级；每条评论挂「平台解决态 + 本地修复态」两枚徽章，§10.5）
+  → 让 AI 修复：评论正文 + 锚点转成修复任务输入 → 修复会话（§8.4）→ fixing → recheck（待确认，落地方案+diff）
+  → 查看修复方案 → 确认修复：回复原线程（publishComment.inReplyTo）+ 平台 resolve（§11.2 resolveDiscussion）
+       → fixState fixed，平台态随之翻成已解决
+  → 不满意可退回重修（fixState 回 open，平台态不动）；也可不经修复直接人工 Resolve（API）
+```
+
+**解决走平台 resolve**（用户裁决）：GitLab `PUT projects/{id}/merge_requests/{iid}/discussions/{id}?resolved=true`；GitHub `PUT repos/{o}/{r}/pulls/comments/{id}` 无直接 resolve，用 GraphQL `resolveReviewThread`。让评论在仓库里真正闭环，别人看得到已处理，而不是只在 ZCode 本地标注。
+
+### 8.3 AI 发现项：我主动 CR（来源一）
+
+只读评审会话（§12），输入 = diff（+ 可选Git 评论摘要），产出 `::code-comment` 发现项。发现项回填、findingId、归属校验、状态机沿用 v2（§10.4、§12）。发现项归「我这次评审」，动作：让 AI 修复（§8.4）→ 待确认 → 查看方案确认 `fixed`；我作为 reviewer 时可发布到仓库（§8.5）。
+
+**发起 CR 前选择处理意图**（用户裁决：「CR 的时候就要区分需要发布评论，还是 CR 后自己本地修复」）：点「让 AI CR」前，工作流条必须明确选择本次 CR 后的主路径：
+- **本地修复**：评审完成 → 发现项 → 勾选 → 直接修复 / 出方案；MR 与本地 diff 都可走，但必须有可写的修复工作区。
+- **发布评论**：仅 MR 可选；评审完成 → 发现项 → 评论草稿 → 确认发布 / 已授权自动发布。本地未提交 diff 无 MR，不提供此选项。
+
+本次选择保存在评审记录 `handlingMode: "fix" | "pub"`，产出的发现项继承为 `disposition`，不是等 AI 评审完才决定，也不由 AI 自行决定。默认只负责减少点击：自己的 MR / 本地 diff 默认「本地修复」，别人的 MR 默认「发布评论」，用户发起前可改。评审后仍允许逐条切换 disposition 处理例外；批量动作只作用于对应意图的勾选项。免 clone 外部 MR 没有可写工作区，选「本地修复」时必须先克隆 / 建 worktree，否则只允许发布评论。
+
+### 8.4 修复闭环（两来源共享，批量 + 方案落地）
+
+无论 AI 发现项还是 Git 评论，都能**批量**「让 AI 修复」（勾选多条 → 修复选中）。修复有两种模式，**但无论哪种，修复后都必须把修复方案落地到每个问题**（可追溯）：
+
+```text
+勾选问题（发现项 / Git 评论，可多选）→ 出现两个选项：
+  ├─ [直接修复（N）]：立即执行（省事前把关）
+  └─ [出方案（N）]：AI 生成每个问题的修复方案 → 人审阅 / 确认 → 执行
+  → 新建修复会话，输入 = 问题清单（findingId / commentId + 文件 + 行 + 正文）
+  → 跨仓库按 repoRoot 拆会话（D7）；走普通权限模式，agent 自主修改
+  → 执行推进 fixing → recheck（待确认），落地修复方案 fixPlan + diff 到每个问题
+  → 人「查看修复方案」→ 确认修复（人工闸门，§10.4）：
+      ├─ AI 发现项 → state: fixed
+      └─ Git 评论 → fixState: fixed + 回复原线程（说明改法）+ 平台 resolve（§8.2）
+  → 不满意「退回重修」→ 回 open（待修复）
+```
+
+两个选项在**勾选后直接并列呈现**（不是先弹一个框再选模式）：「直接修复」省事，「出方案」先把关改法再动手。
+
+**修复建议可编辑、可补充**：「出方案」弹层中每个问题的 AI 建议都是可编辑文本，并有独立「我的补充 / 修改要求」输入框。用户可直接改文件范围、改法、测试要求，也可保留 AI 建议只补充约束；确认执行时，`editedFixPlan + userNote` 一起进入修复会话输入，并持久化到对应 finding / GitCommentFix，后续「查看修复方案」可见。执行后的 `recheck` 状态允许追加处理备注；若要改变修复方案，必须带修改内容「退回重修」再执行，不能编辑方案后直接把旧 diff 确认成已修复。
+
+**问题列表分页**：AI 发现项与 Git 评论分别分页，产品默认每页 20 条（原型用 5 条演示）；切换筛选时回第一页，翻页不清空勾选，批量按钮统计所有页面的已选项。分页只改变展示范围，不改变状态归属与批量修复的跨仓库拆会话规则。
+
+**修复方案（fixPlan）是问题的属性**：记录「改哪个文件、怎么改、为什么」+ 改动 diff，挂在 finding / comment（Git 评论挂本地修复层 §10.5）上，修复后在「查看修复方案」弹层里可看。**两道闸门**：「出方案」是动手前审改法（可跳过走直接修复）；「待确认」是动手后审结果——无论哪种模式，修复执行只到待确认，人看了方案 + diff 确认才置已修复，不允许「修了但不知道改了啥、也没人看过」。
+
+修复只落本地工作区，不 push / merge / 建 MR（D6）；产物由人决定是否提交。单次修复自主、多轮自动循环 v1 不做（沿用 D6）。
+
+### 8.5 发布评论：reviewer 输出（反方向）
+
+当我 CR 别人的代码（我是 reviewer），把发现项 / 手写评论发布到仓库给别人修。详见 §9：
+
+- **确认后发表（默认）**：人勾选 / 编辑成草稿 → 点「发布」→ 逐条 `publishComment` → 成功删草稿、失败保留。
+- **自动发表（opt-in）**：发起评审时勾选或设置默认。评审完成 → Host 自动把发现项转评论并发布（过同一套校验）。**执行者是 Host 编排，不是 agent 会话**——agent 会话始终只读、不发布。
+
+本地变更（S1）无 MR，不走此路径（§4、§9.1）。
+
+## 9. 评论发布机制
+
+### 9.1 发布资格按来源限定
+
+发现项只能发到产生它的那份 diff 对应的远端：
 
 | 评审来源 | 可发布级别 |
 | --- | --- |
-| 当前 PR | PR 级 / 文件级 / 行级 |
-| 未暂存 / 已暂存 / 分支差异 | 仅 PR 级；文件级 / 行级入口禁用，说明「本地变更尚未与 PR diff 对齐」 |
+| MR（pull-request，S2/S3/S4） | PR 级 / 文件级 / 行级 |
+| 本地未提交 diff（S1，无 MR） | **不发表评论**；仅 AI CR + 让 AI 修复 |
 
-本地 diff 来源想发文件级 / 行级的正确路径：先提交推送，用「当前 PR」来源重新评审再发布——禁用提示里直接给这个入口，不提供绕过校验的捷径。下面的两道校验只作用于「当前 PR」来源的评审。
+本地未提交变更没有 MR 可发，S1 详情不出现发布入口。想发评论：先提交推送形成 MR，用 MR 来源重新评审。不提供绕过校验的捷径。
 
-在此前提之下，行级评论发出去之前还要过两道校验。两道都过才发行级；任何一道不过，**明确降级并告知用户**，不允许猜。
+### 9.2 三级评论（D4，沿用）
 
-**校验一：commit 是否对得上。**
+| 级别 | GitHub | GitLab |
+| --- | --- | --- |
+| PR 级 | `gh pr comment` | `glab mr note create` |
+| 文件级 | `gh api …/pulls/{n}/comments`，`subject_type=file` | `glab mr note create --file <path>` |
+| 行级 | `gh api …/pulls/{n}/comments`，`path`+`line`+`side`+`commit_id` | `glab mr note create --file <path> --line <n>`（旧侧 `--old-line`，多行 `--line 10:15`） |
 
-GitHub 的 `commit_id` 要用 PR 的 head SHA。若评审所依据的 commit 与 PR 当前 head 不一致（PR 又推了新提交），文件行号会漂移，评论会挂到错的行。
+GitHub `line` 与 GitLab `new_line` 都是文件新侧行号，与既有 `CodeReviewAnchor` 同坐标系，**不做行号重算**。GitHub 不用废弃的 `position` 参数。
 
-- 评审时记录 `reviewedCommitSha`（评审输入对应的本地 HEAD）。
-- 发布前对比 `ref.headSha`。
-- 不一致 → **不发行级**，提示「PR 已有新提交，请重新评审后再发布」，并直接给「重新评审」入口。
+### 9.3 行级两道校验（沿用 v2 §6.6）
 
-**校验二：目标行是否可锚定。**
+1. **commit 一致**：`reviewedCommitSha` vs `ref.headSha`，不一致 → 不发行级，提示「MR 有新提交，请重新评审」并给入口。
+2. **行可锚定**：用 `getPullRequestFiles` 的 `anchorableLines`（hunk 头解析）判断；不在 hunk 内 / `patch` 为 null → **降级文件级并明确告知**，不猜行。
 
-用 PR files 快照的 `anchorableLines` 判断：
+force-push 让既有行级评论变 outdated 是平台行为，发布前检测 head SHA 变化并拦截。
 
-| 情况 | 处理 |
-| --- | --- |
-| 行在 hunk 内（新增行 / 上下文行） | 发行级评论，`side: right` |
-| 行是删除行 | 发行级评论，`side: left`（GitHub）/ `--old-line`（GitLab） |
-| 行不在任何 hunk 内（未改动的代码） | **降级为文件级**，提示「该行不在本次改动范围，已作为文件级评论发布」 |
-| 文件 `patch` 为 null（二进制 / 超大文件） | **降级为文件级** |
-| 文件被重命名 | 用 PR files 给出的新路径 |
+### 9.4 两种发布模式
 
-**不做猜测式降级**：把评论挂到「大概是这一行」的位置比不发更糟——同事会在错误的代码上讨论，整条线程失去意义。降级必须是**用户看得见的降级**（提示里写清降到了哪一级）。
+| 模式 | 触发 | 执行者 | 适用内容 |
+| --- | --- | --- | --- |
+| 确认后发表（默认） | 人点「发布」 | Host（UI 编排） | AI 发现项 + 用户手写草稿 |
+| 自动发表（opt-in） | 评审会话完成 | Host 编排 | **仅 AI 发现项**；用户手写草稿仍需人确认 |
 
-**多行评论**：GitHub 用 `start_line` + `start_side` + `line` + `side`；GitLab 用 `glab mr note create --file <path> --line <start>:<end>`。两端点的行号都必须落在 `anchorableLines` 内。
+**自动发表的护栏**（与手动共用同一套校验，不放宽）：
 
-**回复既有评论**：GitHub `POST .../pulls/{n}/comments/{comment_id}/replies`（`comment_id` 必须是**顶层评论**的 id，不能是回复的 id）；GitLab `glab mr note create --reply <discussionId>`。仓库里已有 GitHub 这条路径的用法先例（`apps/zcode-cli/packages/superpowers-plugin/skills/receiving-code-review/SKILL.md:205`）。
+- 只发布通过 §9.1 资格 + §9.3 校验的发现项；校验不过的降级或跳过并记录，不猜。
+- 优先级阈值（设置项）：默认全部；可选「仅 P0+P1」「仅 P0」，避免 nit 刷屏。
+- 失败保留草稿可重试；成功记 `commentId + url`。
+- **审计**：每条自动发布记录触发来源（`auto`）+ 时间 + commentId + url，UI 可见、可追溯。
+- head 漂移拦截同样生效：自动发布前若 head 已变，停发并提示重新评审，不挂错行。
 
-**force-push 会让行级评论变孤儿**：PR 被 force-push 后，既有行级评论在平台上会变成 outdated。这是平台行为，ZCode 控制不了；但发布前要检测到 head SHA 已变并提示「该 PR 已 force-push，请重新评审」。
+### 9.5 信任边界（v3 修订）
 
-### 6.7 findingId 生命周期与复查匹配
+v2 的「评论永远由人点发布」被用户新需求取代，但边界重新划清：
 
-**findingId 怎么来**：发现项由 UI 侧既有解析器从会话文本投影（`buildAssistantCodeCommentCards` 链路，指令参数是开放记录，`repo` / `resolves` 自动带出），UI 调 `IReviewHistoryService.registerFindings` 登记，**Host 在登记时生成**（`finding-<sessionId>-<序号>`），随发现项一起持久化到评审历史（本机，`<dataBaseDir>/reviews/<workspaceHash>/history.json`）。归属校验（`repo` 参数 vs 计划 `repoRoot`）与路径归一也在登记时执行。ID 只要求「生成后不再变」，不要求内容派生——标题会被改写、锚点会漂移，只有 Host 持久化的记录是稳定的键。
+- **agent 评审会话始终只读**：不 push、不 merge、不建 MR、**不自己发评论**。
+- **发布动作的执行者始终是 Host**（经 `gh` / `glab`），不是 agent 会话。自动发表是「用户预先授权的 Host 编排」，不是「agent 自主代发」。
+- 自动发表必须用户显式 opt-in（每次评审勾选或设置默认），默认仍是确认后发表。
+- 凭据仍由 `gh` / `glab` 自管，ZCode 不接触 Token（D1）。
 
-**登记归属**：多仓库评审中 `repo` 参数不命中计划时，发现项以空 `repoRoot`（归属不明）落库，UI 上由人经 `updateFindingRepoRoot` 指定——不允许按文件名猜测（ATTR-01）。
+## 10. 数据模型
 
-**复查（CR-05）的匹配机制**：显式优先、兜底其次、绝不猜。
+### 10.1 已落地（`packages/shared/src/pull-request/index.ts`）
 
-1. **显式匹配**：复查会话的输入带「待复查发现清单」（findingId + 文件 + 行区间 + 标题 + 正文），评审 prompt 要求模型对已修复的项输出带 `resolves: <findingId>` 的新发现（描述修复后的状态）；未修复的项正常输出新发现，不带 `resolves`。
-2. **Host 兜底**：清单中某条旧发现，若既未被任何 `resolves` 引用，新评审也没有在其**同文件 + 行区间有交集**的位置产出新发现 → 视为已修复，置 `fixed`。
-3. **不猜规则**：锚点失效的旧发现（文件被删、重命名）不自动置 `fixed`，保持 `open` 并在 UI 标注「锚点失效，需人工确认」；由人裁决，宁可多让人看一眼。
+`PullRequestRef / PullRequestSummary / CommentAnchor / PullRequestFileSnapshot / ReviewFinding / ReviewFindingState / ReviewScope / ReviewSource / ReviewTarget / ReviewRepoPlan / ReviewPlan / ReviewRecord / ReviewFindingInput / ReviewCommentDraft` 及全部请求 / 响应形状——形状见源码，与 v2 §5 一致，此处不重复。
 
-**状态机**：
+**新增 `PullRequestRepoIdentity`（远程仓库身份，S3 / S4）**：
+
+```ts
+export interface PullRequestRepoIdentity {
+  host: PullRequestHost;          // github | gitlab
+  /** 托管域名（含端口）；github.com / gitlab.com 可省，自建实例必填。 */
+  hostname?: string;
+  owner: string;                  // GitLab 可能是 group/subgroup 拼接
+  repo: string;
+}
+```
+
+请求形状增量：`PullRequestListRequest / PullRequestFilesRequest / PullRequestPublishCommentRequest` 增加可选 `repo?: PullRequestRepoIdentity`；有 `repo` 时 provider 走 `--repo` + host env，忽略 cwd git 推断。
+
+### 10.2 新增 `PullRequestComment`（Git 评论 = 仓库协作事实，S5）
+
+**归属**：Git 评论是仓库 / MR 的远端协作事实，不隶属我某次评审（与 AI 发现项分开，§1）。ZCode 只读取 + 回复 + resolve，不把它当成自己的发现项落库。`PullRequestComment` 本身仍是只读 API 事实（`resolved` 不本地伪造）；我的修复进度挂在独立的本地修复层 `GitCommentFix`（按 discussionId 关联，§10.5），不写进平台评论。
+
+```ts
+export interface PullRequestComment {
+  commentId: string;
+  author: string;
+  body: string;
+  createdAt: number;              // epoch ms
+  /** 缺省 = PR 级；有锚点 = 文件 / 行级。 */
+  anchor?: CommentAnchor;
+  /** 线程：回复的父评论 id（GitHub 顶层评论 id / GitLab discussionId）。 */
+  inReplyTo?: string;
+  /** 所属线程 id，resolve 以线程为单位（GitLab discussion / GitHub review thread）。 */
+  discussionId?: string;
+  url: string;
+  /** force-push 后平台标记的行级失效评论。 */
+  outdated?: boolean;
+  /** 平台侧线程是否已 resolved（§8.2 解决闭环）。 */
+  resolved?: boolean;
+}
+```
+
+### 10.3 评审记录增量（自动发表审计）
+
+`ReviewRecord` 增加可选 `publishMode?: "confirm" | "auto"`（发起时选定）与 `handlingMode: "fix" | "pub"`（本次 CR 后的主路径，§8.3）；发布结果记录 `ReviewPublishedComment`（`findingId? / draftId? / commentId / url / publishedAt / trigger: "manual" | "auto"`），存评审历史，供审计与「已发布」展示。
+
+### 10.4 findingId 生命周期与状态机（沿用 v2 §6.7）
+
+`findingId` 由 Host 登记时生成（`finding-<sessionId>-<序号>`），生成后不再变。修复流水线四态：**待修复 open → 修复中 fixing → 待确认 recheck → 已修复 fixed**。发现项继承本次评审的 `handlingMode` 作为 `disposition: "fix" | "pub"`（§8.3），与 state 正交：disposition 决定走修复还是发布，state 记录修复进度。`fixPlan` 保存最终确认执行的方案，`userNote` 保存用户补充 / 修改要求，两者都进入修复会话并留痕。状态机：
 
 ```text
-open ──(发起修复)──→ fixing ──(修复会话完成)──→ recheck
-recheck ──(复查通过：显式 resolves 或兜底规则)──→ fixed
-recheck ──(复查仍未过)──→ open（关联新发现）
+open ──(发起修复：直接修复 / 出方案确认后执行)──→ fixing ──(修复完成，落地 fixPlan+diff)──→ recheck
+recheck ──(人查看修复方案后「确认修复」)──→ fixed
+recheck ──(人「退回重修」)──→ open
+open ──(发布到 Git 评论)──→ published（流转成 Git 评论，解决态跟平台 resolve 走）
 open / recheck ──(人标记)──→ ignored / dismissed
 ```
 
-修复会话失败或中断时 `fixing` 回退 `open`。`fixed` / `ignored` / `dismissed` 是终态，只有人能把终态拉回（纠正误标）。
+**「待确认」是人工闸门**：修复执行只推进到 recheck 并落地方案 + diff，不直接置 fixed；人在「查看修复方案」弹层里看改法与 diff，确认才到 fixed，不满意退回 open。这与「出方案」的事前把关不同——出方案是动手前审改法，待确认是动手后审结果，两道闸门都可跳过（直接修复省事前关，但事后仍要确认）。
 
-## 7. 状态所有权
+同一条流水线也用于 Git 评论的本地修复层（§10.5）：评论修复确认（recheck→fixed）时才触发回复原线程 + 平台 resolve。
+
+复查匹配（重新评审时）：显式 `resolves` 优先 → 同文件行区间无新发现兜底 → 锚点失效不猜（保持 open 待人确认）。
+
+### 10.5 问题状态模型：两条线分开，哪些解决了 / 哪些没解决
+
+**Git 评论问题与 CR 问题分开成两条线**（用户裁决），但挂在同一个 MR / 对象下，不拆成两个无关页面——它们是同一份代码的两类问题，且 CR 发现项发布后会流转成 Git 评论。**两条线共享同一条修复流水线**（待修复→修复中→待确认→已修复，§10.4）。
+
+**每条问题有两个正交状态维度**（用户裁决：「不管 CR 评论还是 AI 的，都有状态管理」）：
+
+| 线 | ① 平台解决态（API 事实） | ② 本地修复态（Host 修复流水线） | 我的动作 |
+| --- | --- | --- | --- |
+| **Git 评论** | `resolved`：待解决 / 已解决（讨论线程 resolve 态，`getPullRequestComments` 带回） | `fixState`：待修复 / 修复中 / 待确认 / 已修复（本地修复层，按 discussionId 关联） | 让 AI 修复 → 待确认 → 确认（回复 + Resolve） |
+| **CR 问题**（AI / 我） | 无（发布后才流转成 Git 评论） | `state`：待修复 / 修复中 / 待确认 / 已修复 / 已发布 / 已忽略 / 误报（§10.4）；另带 `disposition` fix/pub 意向（§8.3） | 按 disposition 分流：fix→本地修复 / pub→发布到 Git |
+
+**两个维度不冲突、不互相冒充**：
+- **平台解决态**是远端事实，只经 API 读写，ZCode 不本地伪造（`PullRequestComment.resolved` 仍是只读 API 字段，§10.2）。
+- **本地修复态**是 Host 本地的修复流水线标注，独立于平台评论存在。Git 评论的修复态不写进 `PullRequestComment`，而是单独的本地修复层，按 `discussionId` 关联：
+
+```ts
+/** Git 评论的本地修复层（Host 持久化，与平台评论按 discussionId 关联，不污染 API 事实）。 */
+export interface GitCommentFix {
+  discussionId: string;
+  fixState: "open" | "fixing" | "recheck" | "fixed";   // 待修复 / 修复中 / 待确认 / 已修复
+  fixPlan?: string;                                    // 落地修复方案（§8.4）
+  fixDiff?: string;                                    // 本地改动摘要
+  userNote?: string;                                   // 用户补充 / 修改要求，进入修复会话并留痕
+}
+```
+
+**确认闸门联动平台**：Git 评论修复执行只到 `recheck`（待确认），平台态仍是待解决；人在「查看修复方案」里确认（recheck→fixed）时，才回复原线程 + 平台 resolve，平台态随之翻成已解决。退回重修则 fixState 回 open，平台态不动。
+
+**CR 问题两个去向**（§8.3）：待修复的问题二选一——「需要发布」→ `published`，流转成 Git 评论，解决态跟平台 resolve 走；「需要本地解决」→ fixing → recheck → fixed。
+
+**不重复计数**：CR 问题一旦 `published` 就流转成 Git 评论，CR 侧标「已发布」，其解决态归 Git 评论跟踪，不再在 CR 侧重复算未解决。
+
+**两条线各自计数**（详情面板顶部，分行展示）：
+
+```text
+Git 评论：待解决 X · 已解决 Y（平台 API）· 修复态 待修复 a / 修复中 b / 待确认 c / 已修复 d
+CR 问题：待修复 A · 修复中 B · 待确认 C · 已修复 D · 已发布 E · 已关闭 F   （本地修复状态机）
+项目级：问题 X · 未解决 Y · 已解决 Z   （按项目下各仓库归属汇总，项目卡片 / 联合面板直接可见，§3.1）
+筛选：[全部 | 未解决 | 已解决] 作用于当前页签
+```
+
+**MR 列表每行两个独立徽章**（红框位置）：`Git 评论 N 待解决` · `CR M 待修复`，扫一眼知道每个 MR 各有多少待办。
+
+每条问题带状态徽章：Git 评论同时挂「平台解决态（待解决/已解决）」+「本地修复态（待修复/修复中/待确认/已修复，带扳手图标区分）」两枚；CR 问题挂修复态徽章。修复到待确认/已修复的问题可「查看修复方案」（落地方案 + diff + 确认/退回闸门）。
+
+## 11. 服务接口
+
+### 11.1 已落地
+
+- `IPullRequestService`（`packages/services/src/pull-request/`）：`getProviderState / listPullRequests / getCurrentPullRequest / getPullRequestFiles / publishComment`；gh / glab provider，`anchorableLines` 纯解析带单测。
+- `IReviewScopeService`（`review-scope` 频道）：`resolve / preview`。
+- `IReviewHistoryService`（`review-history` 频道，浏览器安全契约在 `reviewHistoryDescriptor.ts`）：`listReviews / registerReview / registerFindings / updateFindingState / updateFindingRepoRoot / listDrafts / saveDraft / deleteDraft`。
+- `IGitService.getDiffText / getDiffTextBatch`（整仓 diff，上限 8MB 报错不截断）。
+
+### 11.2 增量（待实现）
+
+```ts
+interface IPullRequestService {
+  // 现有方法请求参数加可选 repo?: PullRequestRepoIdentity（§10.1）
+
+  /** S5：拉取 MR Git 评论（行级 + PR 级 + reviews / discussions）。 */
+  getPullRequestComments(params: {
+    workspacePath?: string;
+    repo?: PullRequestRepoIdentity;
+    ref: PullRequestRef;
+  }): Promise<PullRequestComment[]>;
+
+  /** S5：解决Git 评论线程（修复后闭环，§8.2）。GitLab discussion resolved=true；GitHub GraphQL resolveReviewThread。 */
+  resolveDiscussion(params: {
+    workspacePath?: string;
+    repo?: PullRequestRepoIdentity;
+    ref: PullRequestRef;
+    discussionId: string;
+    resolved: boolean;
+  }): Promise<void>;
+
+  /** S3：按 URL 取 MR 元信息 + diff（免 clone，--repo）。 */
+  resolvePullRequestUrl(params: {
+    url: string;
+  }): Promise<{ ref: PullRequestRef; summary: PullRequestSummary; diffText: string }>;
+}
+
+/** S4：仓库注册表（本机持久化）。可并入 IReviewHistoryService 或独立服务。 */
+interface IReviewRepoRegistryService {
+  listRepos(): Promise<PullRequestRepoIdentity[]>;
+  addRepo(params: { repo: PullRequestRepoIdentity; label?: string }): Promise<void>;
+  removeRepo(params: { repo: PullRequestRepoIdentity }): Promise<void>;
+}
+```
+
+`resolvePullRequestUrl` 内部：`parseReviewUrl` 归一（UI 侧已做一遍，Host 侧用同一逻辑或接收已解析的 identity）→ 按 platform 选 gh / glab → `--repo` 取元信息与 diff。Host 侧解析复用 shared 纯函数，避免 UI / Host 两套解析漂移。
+
+### 11.3 宿主边界（已实现，v3 更正）
+
+`reviewHistoryService` / `pullRequestService` 经 `reviewCollaborationServices` 开关注册：
+
+- **桌面 renderer**：开启。
+- **普通 web 连接**（`connectViaWebSocket`）：开启（v2 写的「web 不提供」已过时，websocket.ts + web/main.tsx 已透传）。
+- **手机远控桥**：不开启（远控复用桌面 Host attachment，不另起服务）。
+
+## 12. 评审任务与只读强制（D2，沿用）
+
+评审 = 受限的只读 agent 会话，复用现有运行时 / 权限 / 事件流 / 持久化。只读靠**机制强制**三层：
+
+1. **工具面收口**：`createSession` / `resume` 带 `toolDenylist`，拒写类工具（Edit / Write / ApplyPatch）；resume 必须沿用 create 的工具面约束。
+2. **Bash 只读策略**：读命令自动放行，写命令直接拒绝并说明「评审为只读」，不弹审批挂起。既有判定表已覆盖 `git diff/grep/log/show/status/rev-parse/…` 与 `gh pr view/diff/list/checks`。
+3. **Prompt 约束**：`REVIEW_SYSTEM_PROMPT` 声明只读边界（第三道，非唯一）。
+
+**自定义提示词不削弱只读**：用户追加的提示词（§3.3）只改变评审关注点，合并进首条输入；只读由工具面 + Bash 策略**机制强制**（第 1/2 道），提示词写「可以改代码」也无效。
+
+**当前偏差（待收口）**：v4 `createSession` payload 尚不支持 `toolDenylist`，只读目前只有 prompt 一道防线；工具面收口需会话创建编排层落地（§14）。
+
+发现项指令通道复用 `::code-comment{title body file start end priority}`，新增可选 `repo`（归属）/ `resolves`（复查）参数，解析器零改动（开放记录）。归属校验与路径归一在 Host 登记时执行，不猜（ATTR-01）。
+
+## 13. 状态所有权
 
 | 数据 | 权威所有者 | 说明 |
 | --- | --- | --- |
-| 评审过程与发现项原文 | CLI（与 session 同源） | 评审是一个会话，会话事实归 CLI |
-| 发现项的仓库归属（`repoRoot`） | CLI（与 session 同源） | 发现项原文的一部分，随会话持久化 |
-| 评审作用域解析结果（项目 → 仓库集合） | Host 派生态 | 每次评审现算、不落库；项目 roots 变了下次评审就变 |
-| 评审历史（解析后的发现项 + `findingId`） | Host 本地存储 | 会话原文是权威事实，评审历史是可重建的投影；`findingId` 由 Host 生成后不再变（§6.7） |
-| 发现项的本地标注状态（`state` 状态机，§6.7） | Host 本地存储 | 不写远端；不同步到其他设备 |
-| 评论草稿 | Host 本地存储（数据目录） | 发布成功后清除；本机状态 |
-| PR 事实（标题、状态、评论） | `IPullRequestService` 读取并缓存 | 缓存按 `workspaceKey` 隔离 |
-| PR files 快照与可锚定行 | `IPullRequestService` 读取并缓存 | 行级锚点校验依据；按 PR head SHA 失效，head 变了要重拉 |
-| 评论发布结果 | 远端平台 | 本地只留 commentId + url；发布成功后草稿即清除 |
-| 工作区变更 | 既有 `IGitService` | 不变 |
+| 评审过程与发现项原文 | CLI（session 同源） | 评审是会话 |
+| 评审历史 / findingId / 状态标注 | Host 本机存储 | 可重建投影，不跨设备同步 |
+| 评论草稿 | Host 本机（`<dataBaseDir>/reviews/<workspaceKey>/drafts/`） | 发布成功清除，失败保留 |
+| 仓库注册表 | Host 本机（`reviews/repos.json`） | S4 远程仓库 |
+| 既有评论 / PR 事实 / files 快照 | `IPullRequestService` 读取缓存 | 按 `workspaceKey` 隔离，快照按 headSha 失效 |
+| 发布结果（含自动发表审计） | 远端平台 + Host 留 commentId/url | 成功后草稿清除 |
+| 工作区变更 | `IGitService` | 不变 |
 
-隔离键统一使用 `workspaceIdentity?.trim() || workspacePath`。
+隔离键统一 `workspaceIdentity?.trim() || workspacePath`；外部评审用固定键 `external`（`EXTERNAL_REVIEW_SCOPE`）。
 
-**v1 范围约束**：评审、修复、评论草稿、发布全部在**本地工作区**执行与落地；不涉及远程工作区（SSH / WSL / Docker / 独立 Server），也不涉及跨设备同步。
+## 14. 实现状态与切片计划
 
-## 8. 交互流程
+### 已实现（2026-11-28）
 
-### 8.1 一键 CR
+| 能力 | 位置 |
+| --- | --- |
+| 左上角「审查」独立入口 + 主视图 `review`（桌面 + web 壳两处渲染链） | `ProjectSidebarNavigation.tsx`、`WorkspaceShellLayout.tsx`、`App.tsx` |
+| 审查中心：记录 / 发现项 / 草稿 / PR 级发布 | `packages/ui/src/review-center/` |
+| 按仓库看 MR（本地探测 + repoRoot 去重 + 非仓库跳过） | `useReviewCenter.loadRepoGroups` |
+| 链接识别（含自建域名 GitLab / GitHub Enterprise） | `parseReviewUrl.ts` |
+| 发现项懒回填（会话消息 → `::code-comment` → registerFindings） | `useReviewCenter.backfillFindings` |
+| S1 发起编排 + 评审对象选择器 | `GitActionMenu.tsx`、`useReviewSessionLauncher.ts`、`ReviewTargetDialog.tsx` |
+| 服务管道（accessor / client / desktop / web） | `reviewCollaborationServices` 开关 |
+| 三服务 + getDiffText | `packages/services/src/pull-request/`、`review/` |
 
-```text
-Git 菜单 → 发起代码评审
-  → 选评审对象（作用域 × 变更来源，见 §4.1）
-  → 创建评审会话（后台运行，用户可继续干别的）
-  → 完成后 Review 侧栏出现发现清单
-```
+### 待实现切片（按优先级）
 
-### 8.2 修复 CR 问题
+1. **S3 / S4 远程链路**：`PullRequestRepoIdentity` + 请求可选 `repo` + `resolvePullRequestUrl` + 仓库注册表 + 外部 cwd（`reviews/external`）；「只读评审」按钮接真实链路。
+2. **S5 Git 评论闭环**：`getPullRequestComments` + 详情面板Git 评论区 + 「让 AI 修复」+ 回复 + `resolveDiscussion`（平台 resolve）。
+3. **S5 自动发表**：`publishMode` + Host 完成编排 + 审计 + 优先级阈值 + 设置项。
+4. **行级 / 文件级发布 UI**：放开 diff 行级评论入口（窄屏隐藏），接 §9.3 校验与降级提示。
+5. **只读强制收口**：`toolDenylist` 下发到 createSession / resume。
+6. **设置页「代码评审」分区** + 评审工作流执行模型。
+7. **评审运行中 / 失败态**：`ReviewRecord` 接会话状态。
+8. **修复 / 复查链路**：修复选中（按仓库拆会话）+ 复查匹配（§10.4）。
 
-```text
-Review 侧栏 → 勾选若干发现 → 「修复选中」
-  → 新建修复会话，输入 = 结构化发现清单（findingId + 文件 + 行 + 问题 + 建议）
-  → 走普通权限模式，agent 自主完成这批修改
-  → 完成后回到 Review 侧栏，发现项 state: open → fixing → recheck（§6.7 状态机）
-  → 人点「重新评审」复查该范围，按 §6.7 的显式 + 兜底匹配关闭问题
-```
+### 已知技术债（非本设计引入）
 
-修复由人发起、由 agent 自主执行；v1 不做自动多轮循环（见 §10）。
+`architecture:check` 16 项（acp-agent-settings 深导入、若干未受管新文件）；`pnpm fmt:check` 全仓 CRLF 基线问题（Windows），不作为本地判据。
 
-### 8.3 发布评论
-
-```text
-Review 侧栏 / diff 行内 → 写评论（本地草稿，落数据目录）
-  → 人点「发布到 PR」
-  → 逐条调用 publishComment（PR 级 / 文件级）
-  → 成功项：记录 commentId + url，并删除该条本地草稿
-  → 失败项：草稿保留，可重试
-```
-
-**发布永远由人触发**，agent 不代发、不自动发。
-
-评论发布**不阻塞**本地评审流程：本地草稿先落，发布是显式动作，失败可重试，不丢内容。
-
-**「diff 行内写评论」是新交互，不是现成能力**：现有 code-review 视图**显式禁用**行选择与行内评论（`previewPaneContent.tsx` 对 code-review source 置 `enableLineSelection: false`、`onSubmitCodeComment: undefined`）。「Review 侧栏 / diff 行内 → 写评论」里的「diff 行内」要在 diff 视图放开行级评论入口——交互形态复用普通代码视图既有的选区评论气泡（`onSubmitCodeComment` 链路），入口具体设计进 UI 稿；窄屏不提供（与 §4 双端范围一致）。
-
-### 8.4 查看变更
-
-- 本地变更：现有 Git pane 四个来源（`GitChangeSourceId = "unstaged" | "staged" | "branch" | "last-turn"`），不变。
-- 远端 PR 变更：Git pane 增加第 5 个来源「当前 PR」，复用同一套文件列表与 diff 渲染（`DiffViewer` / `LightweightDiffPreview`）。这不是加一个枚举值那么简单，三个接缝必须写清：
-  - **shared 契约变更**：`GitChangeSourceId` 在 `packages/shared/src/git.ts`，新增 `"pull-request"` 会波及 GitPane 全链路（来源列表、diff 缓存 key、事件与测试）。
-  - **数据路径不同**：PR diff 不走 `IGitService`（本地 git 拿不到远端 PR diff），由 `IPullRequestService.getPullRequestFiles` 的 patch 拼接成 diff 文本；D4 的分页与 3000 文件上限在这里同样生效。
-  - **缓存失效联动**：GitPane 的 diff 缓存 key 必须跟随 PR head SHA 失效（与 §7 快照失效同一规则），head 变了缓存不能沿用。
-
-### 8.5 按项目评审
-
-```text
-Git 菜单 → 发起代码评审
-  → 选作用域：当前项目（显示「3 个仓库 · 2 个有变更」）
-  → 选变更来源：未暂存 / 已暂存 / 分支差异
-  → 解析项目 roots → 逐个探测仓库 → 跳过非仓库 → 按 repoRoot 去重
-  → 对每个有变更的仓库取 diff，拼成一份评审计划
-  → 建**一个**评审会话（只读），输入 = 计划（按仓库分节）
-  → 产出发现项，每条带 repoRoot
-  → Review 侧栏按仓库分组展示
-```
-
-修复时（跨仓库选中）：
-
-```text
-Review 侧栏 → 勾选跨仓库的发现 → 「修复选中」
-  → 按 repoRoot 分组
-  → 每个仓库生成一个修复会话（cwd = 该仓库工作区）
-  → agent 自主完成该仓库的这批修改
-  → 各仓库独立复查
-```
-
-**零变更不空跑**：项目里没有变更的仓库不进评审计划；若整个项目都没有任何变更，「发起代码评审」禁用并说明原因，不产生空会话。
-
-**一个仓库失败不影响其他**：某个仓库取 diff 失败（目录被删、仓库损坏），该仓库在计划里标 `failed` 并在 UI 上说明，其余仓库照常评审，agent 不需要猜为什么少了一块。
-
-## 9. 评审目标：不在项目里的代码也能 CR
-
-上一版把评审对象限定为「当前 workspace 的 diff」或「它关联的 PR」，这不覆盖真实场景：同事甩一个 PR 链接过来、评审一个开源仓库、复现上游 issue——这些代码**不在用户项目里**。
-
-### 9.1 评审目标分类
-
-| 类型 | 标识 | 需要克隆 | 需要项目 | 入口 |
-| --- | --- | --- | --- | --- |
-| 工作区变更 | 作用域（仓库 / 项目）+ 来源（diff） | 否 | 是（已有） | Git 菜单 |
-| 关联 PR | 作用域（仓库）+ 来源（PR） | 否 | 是（已有） | Git 菜单 |
-| **外部 PR** | URL（host / owner / repo / number） | 只读否，修复才需要 | 否 | **命令中心粘贴链接**、会话内贴链接 |
-| **外部仓库 / 分支** | repo URL + ref | 是 | 否 | 命令中心 |
-
-外部目标也走 §5.1 的统一模型——`ReviewTarget` 的 `external-repo` 分支已在 §5.1 定义，此处不再重复。其中 `external-repo` 的 `repoRoot` 是浅克隆后的本地路径（§9.3）；它的 `source` 可以是 `{ kind: "pull-request", ref }`（外部 PR）或 `{ kind: "diff", sourceId }`（外部分支）。粘贴链接时先按 URL 归一，再落进这两个分支之一。
-
-### 9.2 只读外部评审不需要克隆
-
-`gh pr diff <url>` / `gh api repos/{owner}/{repo}/pulls/{n}/files` 可以直接取到 diff 与文件列表，**不需要克隆仓库**。这让「只评审、不动手」的成本降到最低，也避免了把别人的仓库写进本地磁盘。
-
-只读评审的会话归属：使用当前打开的工作区作为 cwd，会话标记为 `WorkspacePurpose = "conversation"`（非项目会话，`packages/shared/src/workspacePurpose.ts` 已定义这个概念），不写入项目树。
-
-### 9.3 需要修复时才克隆到「评审工作区」
-
-用户选择修复时，才把目标仓库拉下来：
-
-- 路径：`<dataBaseDir>/reviews/<host>-<owner>-<repo>-<pr>`，与用户数据同基目录，便于统一清理。
-- 克隆：`git clone --filter=blob:none` + `gh pr checkout`，浅克隆，只取 PR 分支。
-- **不进项目树**：评审工作区不是项目，任务表的 `project_id` 留空即可（schema 里该列可空）。
-- **一键转正**：面板上提供「保存为项目」，落地时可直接选分类（见 [project-catalog-design.md](./project-catalog-design.md)）。
-- 清理：纳入设置 →「项目管理」的「疑似不再使用」判定，同批清理。
-
-### 9.4 入口设计
-
-1. **命令中心**（`packages/ui/src/quickpick/`，已有 `CommandInput`）粘贴链接 → 识别为 PR / 仓库 → 给出「只读评审」「克隆并评审」两个选项。
-2. **会话内直接贴链接**：agent 通过 `gh` 直接处理，零 UI，最自然的一条路。
-3. **Git 菜单 →「评审其他 PR / 仓库…」**：在已有工作区里评审别的 PR。
-
-### 9.5 失败与降级
-
-- 链接不是 PR 而是仓库 / 分支 → 提示可选「只读浏览」或「克隆后评审」，不擅自克隆。
-- 私有仓库未登录 → 明确报错并指向 `gh auth login`，不静默失败。
-- 跨平台链接（GitHub 评 GitLab）→ 按 URL 推断 host，不依赖当前 workspace 的 remote。
-
-## 10. 自主修复：v1 不实现，后续走技能或工作流
-
-原始诉求是「agent 自己决定怎么修、修完自己复查、不过再修」。**v1 不实现自动循环这一层。**
-
-### 10.1 v1 的「修复」是什么
-
-v1 的「修复选中问题」保持为**人工发起的一次 agent 修复任务**：
-
-- 人勾选发现 → 点「修复选中」→ 新建会话，输入是结构化发现清单。
-- agent 自主完成这批修改——**怎么改是 agent 的事**，不需要人逐条确认。
-- 完成后发现项标为「待复查」；人点「重新评审」复查该范围，问题消失则置为 `fixed`。
-
-即：**单次修复的自主性 v1 就有，多轮自动循环 v1 不做。**
-
-### 10.2 后续怎么承载
-
-后续通过**技能（skill）或声明式工作流**实现，产品侧不新增内置工作流 kind：
-
-| 能力 | 已有地基 | v1 是否要动 |
-| --- | --- | --- |
-| 阶段编排 | `WorkflowDefinition` 通用契约，阶段行为支持 `agent / scheduled_graph / critic / complete` | 否 |
-| 复查回环 | `/expert` 的 critic 回环：critic 返回 `verdict=fail` → `reopen_node` 重开终态节点 → 下一轮 actor 带 blockers 重跑（`apps/zcode-cli/docs/design/v2/expert-workflow.md:245-276`） | 否 |
-| 用户自建 | 声明式工作流（`docs/declarative-workflows.md`） | 否 |
-
-v1 只需要为后续留两个接口，不实现它们：
-
-1. **发现项可被技能 / 工作流读取**——发现项已带稳定的 `findingId`、文件、行区间与正文，足够作为技能输入。
-2. **修复结果可被复查回写**——发现项的 `state` 是 Host 侧本地标注，复查流程只需回写这个字段。
-
-### 10.3 v1 明确不做的
-
-- 不做自动多轮修复循环（修复 → 复查 → 再修）。
-- 不做修复预算：轮次上限、token 上限、成本封顶都不在 v1 设计里；后续由技能 / 工作流自带约束。
-- 不做「修复强度档位」选择器（suggest / fix-local / fix-and-commit）——v1 只有一种：人工发起、agent 自主执行本次修改。
-- 不做修复运行态面板（轮次视图、blockers 回灌视图）。
-
-### 10.4 仍然成立的信任边界
-
-即便 v1 没有自动循环，这三条边界现在就写死，后续技能 / 工作流也要遵守：
-
-- agent 不 push、不 merge、不建 PR。
-- agent 不发评论——评论永远由人点「发布」。
-- agent 的修复只落在本地工作区，产物由人决定是否 commit。
-
-### 10.5 连带影响
-
-- 评审历史是**本机**状态，不跨设备同步。
-- 评审工作区（外部仓库克隆）的清理要并入设置 →「项目管理」的「疑似不再使用」判定。
-- 「保存为项目」要能同时选分类。
-
-## 11. 验收场景
+## 15. 验收场景
 
 | ID | 场景 | 断言 |
 | --- | --- | --- |
-| CR-01 | 对未暂存变更发起评审 | 生成评审会话，产出 ≥1 条发现，发现项含文件与行号 |
-| CR-02 | 发现项锚点正确 | 打开发现项跳转到对应文件对应行区间（复用 `CodeReviewAnchor` 渲染） |
-| CR-03 | 评审为只读 | 评审会话内写操作被拒（工具面 denylist + Bash 只读策略，§6.4），无 commit / push 发生 |
-| CR-04 | 修复选中问题 | 修复会话输入包含全部选中发现的 `findingId`、文件与行；完成后发现项进入 recheck |
-| CR-05 | 复查关闭问题 | 人点「重新评审」后按 §6.7 匹配机制关闭发现：显式 resolves 或兜底规则命中则置 fixed |
-| CR-06 | 无 gh / glab | 菜单「评审 / 协作」组禁用并显示安装 / 登录指引，不出现未捕获错误 |
-| CR-07 | 无 PR 上下文 | 「发布评论」「创建 PR」禁用，提示当前分支没有关联 PR |
-| CR-08 | 评论发布失败 | 评论草稿保留在本地，失败项可重试，已发布项不重复发布 |
-| CR-09 | 磁盘态不外发 | 未点击「发布到 PR」时，任何评论内容都不出现在远端平台 |
-| CR-10 | 评论发布后清除 | 发布成功后对应草稿从 `<dataBaseDir>/reviews/…` 删除，失败与未发布的草稿仍在 |
-| EXT-01 | 外部 PR 免加项目 | 命令中心粘贴 PR 链接即可进入评审，全程不需要把仓库加进项目列表 |
-| EXT-02 | 只读不落盘 | 只读外部评审不产生任何本地克隆目录 |
-| EXT-03 | 修复才克隆 | 选择修复后才克隆，且克隆目录不进项目树，`project_id` 为空 |
-| EXT-04 | 一键转正 | 评审工作区可一键保存为正式项目，并同时选择分类 |
-| EXT-05 | 链接类型识别 | 仓库链接不会被当作 PR 处理，给出「只读浏览 / 克隆后评审」选项 |
-| EXT-06 | 私有仓库未登录 | 明确报错并指向 `gh auth login`，不静默失败 |
-| FIX-01 | 单次自主修复 | 人点一次「修复选中」，agent 自主完成这批修改，中途不再逐条要人确认 |
-| FIX-02 | 复查由人触发 | 不会自动重跑修复；「重新评审」是显式点击，不存在自动循环 |
-| FIX-03 | 不自动推送 | 修复会话不会 push / merge / 建 PR，产物停在本地由人决定 |
-| PUB-01 | 人工发布 | 评论只能由人点「发布到 PR」触发，agent 侧没有自动发布路径 |
-| PUB-02 | 发布失败可重试 | 失败草稿保留在数据目录，重试不丢内容 |
-| LINE-01 | 行级锚点落在正确行 | 评论出现在 PR diff 的目标行上，不是邻近行；文件级评论挂在文件上 |
-| LINE-02 | 未改动行降级 | 评论目标是未改动的行时，发布为文件级评论并提示已降级，不挂到猜的行 |
-| LINE-03 | 二进制 / 超大文件降级 | `patch` 为 null 的文件发文件级评论，不报错 |
-| LINE-04 | commit 不一致拦截 | PR head 与评审时的 commit 不一致时不发行级，提示重新评审并给入口 |
-| LINE-05 | 删除行评论 | 评论目标是删除行时落在旧侧（`side: left` / `--old-line`） |
-| LINE-06 | 多行区间 | 选中的多行区间评论落在起止行之间，两端点均可锚定 |
-| LINE-07 | 平台一致 | GitHub 与 GitLab 同一份发现项发布后锚定到同一行 |
-| LINE-08 | 回复线程 | 回复既有行级评论进原线程，不新开顶层评论 |
-| LINE-09 | 行级也不外发 | 未点「发布」时，行级评论不出现在平台；草稿仍在数据目录 |
-| SCOPE-01 | 仓库级评审 | 作用域选「当前仓库」时只评审该仓库的变更，所有发现项 `repoRoot` 都是它 |
-| SCOPE-02 | 项目级评审 | 作用域选「当前项目」时，项目下所有有变更的仓库都被评审，一个会话产出全部发现项 |
-| SCOPE-03 | 非仓库 root 跳过 | 项目里的纯文档目录 root 不计入仓库数、不报错，UI 上以灰字说明被跳过 |
-| SCOPE-04 | 同仓库去重 | 项目里两个 root 指向同一仓库时只评审一次，不产生两份重复发现 |
-| SCOPE-05 | linked worktree 单独识别 | linked worktree 与主工作树分开计入，互不合并 |
-| SCOPE-06 | 跨仓库定位 | 点击属于另一个仓库的发现项，跳到那个仓库的文件与行，不串到同名文件 |
-| SCOPE-07 | 修复按仓库拆分 | 跨两个仓库勾选发现项点「修复选中」，生成两个修复会话，各自只改自己的仓库 |
-| SCOPE-08 | 零变更不空跑 | 项目内所有仓库都没有变更时评审入口禁用并说明原因，不产生空会话 |
-| SCOPE-09 | 范围计数前置可见 | 选项目作用域时，确认前就显示「N 个仓库 · M 个有变更」 |
-| SCOPE-10 | 单仓库失败不阻断 | 项目里某个仓库取 diff 失败时该仓库标 failed 并说明，其余仓库照常评审 |
-| SCOPE-11 | 超限不静默截断 | 聚合 diff 超过硬阈值时拒绝创建会话并提示按仓库拆开；超软阈值时先提示后确认，任何情况下都不做部分截断 |
-| PUB-03 | 发布资格按来源限定 | 本地 diff 来源的发现，文件级 / 行级发布入口禁用并给出「重新评审」路径，仅可发 PR 级 |
-| RO-01 | 工具面收口 | 评审会话创建与冷恢复 resume 均带同一 `toolDenylist`，写类工具不可用 |
-| ATTR-01 | 多仓库归属校验 | 多仓库评审中 `repo` 参数缺失或不命中计划仓库时标「归属不明」由人指定，不按文件名猜测 |
-| MATCH-01 | 复查显式匹配 | 复查会话输出带 `resolves` 引用旧发现，被引用的旧发现置 fixed |
-| MATCH-02 | 复查兜底匹配 | 旧发现未被 `resolves` 引用且新评审在其行区间无新发现时，由兜底规则置 fixed |
-| MATCH-03 | 锚点失效不猜 | 旧发现的文件被删除时复查不自动置 fixed，保持 open 并提示人工确认 |
+| S1-01 | 本地未暂存变更评审 | 生成只读会话，产出 ≥1 条带文件行号的发现 |
+| S1-02 | 本地变更不发表评论 | 本地变更详情无「发布到 MR / 自动发表」入口，只有「直接修复 / 出方案」 |
+| S1-03 | 本地变更是来源非页签 | 无「本地变更」模式页签；按仓库本地仓库带「本地未提交变更」入口、按项目选未暂存可联合 CR 本地；无项目仍可 CR 本地 |
+| DISP-01 | 发起前选择处理意图 | 点让 AI CR 前可选「本地修复 / 发布评论」，发现项继承本次选择；本地 diff 不可选发布，无工作区不可直接本地修复；评审后可逐条调整 |
+| PROJ-02 | 项目内单目录 CR / 修复 | 项目详情每个 git 目录直接提供「单独 CR」；已有问题时提供「修复此目录」，只处理该目录问题，不强制进入联合 CR |
+| PROJ-01 | 项目级问题聚合 | 项目卡片与联合面板直接显示问题总数 / 未解决 / 已解决及流水线计数，每仓库带问题计数，不用点进详情 |
+| PROMPT-01 | 自定义提示词 | 评审工作流条可展开 textarea 追加自己的评审要求，并入首条输入、按对象保存；只读约束不被提示词覆盖 |
+| S2-01 | 项目仓库列 MR | 仓库集合按 repoRoot 去重、非仓库 root 跳过，列各仓库开放 MR |
+| S2-02 | 仓库 ≠ 项目 | 项目下非 git 目录不显示为仓库；同仓库多 root 只一条 |
+| S3-01 | MR 链接免 clone 评审 | 粘贴 MR 链接即可评审，全程不产生 clone 目录、不需要项目 |
+| S3-02 | 自建域名识别 | `git.n.xiaomi.com/…/-/merge_requests/N` 正确识别为 GitLab MR |
+| S3-03 | 私有仓库未登录 | 明确报错并指向 `gh/glab auth login --hostname`，不静默失败 |
+| S4-01 | 添加远程仓库列 MR | 粘贴仓库 URL → 注册 → 免 clone 列出其开放 MR |
+| S4-02 | 任意 MR 可评审 | 远程仓库任一 MR 可进入 S5 工作流 |
+| NAV-01 | 工作台加载已有状态 | 点已有评审记录的 MR / 本地 / 项目复用其问题状态，不新建空记录；返回再重开状态保留 |
+| NAV-02 | 无历史导航 + 链接单入口 | 头部无「历史」按钮、仓库列表无「添加」重复按钮；外部链接与添加仓库统一走头部「评审链接」 |
+| S5-01 | 看Git 评论 | 详情面板展示 MR Git 评论（行级 + PR 级），与 AI 发现项分开 |
+| S5-02 | 确认后发表 | 人点发布才发；未点时任何评论不出现在平台 |
+| S5-03 | 自动发表 | opt-in 后评审完成 Host 自动发布发现项，agent 会话本身无发布动作 |
+| S5-04 | 自动发表审计 | 每条自动发布有 trigger=auto + commentId + url + 时间，可追溯 |
+| S5-05 | 自动发表护栏 | head 漂移 / 行不可锚定时停发或降级，不挂错行；失败保留草稿 |
+| FIX-01 | Git 评论转修复 | Git 评论可「让 AI 修复」，修复会话输入含 commentId + 锚点 + 正文 |
+| FIX-02 | AI 发现项修复 | 发现项「让 AI 修复」→ fixing → recheck（待确认），跨仓库按仓库拆会话 |
+| FIX-03 | 待确认人工闸门 | 修复执行只到待确认并落地 fixPlan+diff；「查看修复方案」可看方案+diff，确认→已修复，退回→待修复；直接修复与出方案都经此闸门 |
+| FIX-04 | 两来源共享流水线 | AI 发现项与 Git 评论都走 待修复→修复中→待确认→已修复；Git 评论修复态挂本地修复层，平台 resolved 独立 |
+| PLAN-EDIT-01 | 修复建议可编辑补充 | 出方案时可修改每条建议并填写用户补充；执行输入与问题留痕均包含修改后方案和补充；recheck 改方案须退回重修 |
+| PAGE-01 | 问题分页与跨页选择 | AI 发现项 / Git 评论超过页大小后分页；筛选回第一页；翻页保留勾选，批量计数包含其他页已选项 |
+| RES-01 | Git 评论解决闭环 | 待确认确认后回复原线程 + 平台 resolve，仓库里线程标 resolved；未确认前平台态仍待解决 |
+| RES-02 | 两来源不合并 | AI 发现项归评审记录、Git 评论归仓库协作，各自独立但共享修复入口 |
+| PUB-01 | 发布失败可重试 | 失败草稿保留，重试不丢内容，已发布不重复发 |
+| LINE-01 | 行级落正确行 | 评论落在目标行；未改动行 / 二进制降级文件级并提示 |
+| LINE-02 | commit 不一致拦截 | head 与评审 commit 不一致时不发行级，提示重新评审 |
+| RO-01 | 只读强制 | 评审会话写操作被拒（工具面 + Bash 策略），无 commit/push |
+| ATTR-01 | 多仓库归属 | repo 参数缺失 / 不命中时标「归属不明」由人指定，不猜 |
 
-## 12. 风险与未决问题
+## 16. 风险与未决问题
 
 ### 风险
 
-- **CLI 依赖**：用户没装 `gh` / `glab` 时评审与评论不可用。缓解：明确降级引导；后续可加「安装并登录」的一键引导。
-- **平台差异**：GitHub / GitLab 的评论 API 与字段不完全一致，收敛在 `PullRequestCliProvider`；UI 不暴露平台差异。
-- **评审质量**：发现项质量取决于模型与评审 prompt，需要按仓库语言调优，并把误报率纳入验收。
-- **草稿残留**：草稿发布后删除，但未发布 / 发布失败的草稿会留在数据目录。v1 不做自动过期回收，需要在设置里给一个「清理评论草稿」的入口。
-- **范围收窄的代价**：v1 不做远程工作区与跨设备同步，多端用户会看到「手机上没有刚做的评审」「另一台设备上没有分类」。这是有意取舍，需要在发版说明里讲清楚。
-- **项目级评审的输入膨胀**：项目下仓库多、变更大时，一次评审的 diff 体积会超出模型的合理输入。v1 不做静默截断（截断会让评审悄悄漏掉代码），而是超限时明确拒绝并提示按仓库拆开——见未决问题 5。
-- **行级评论会随 PR 演化失效**：PR 一旦 force-push，平台上既有的行级评论会变成 outdated。ZCode 控制不了这个，只能在发布前检测 head SHA 变化并拦截。代价是用户会频繁遇到「请重新评审」。
-- **GitHub files 接口有规模上限**：单个 PR 最多 3000 个文件，`gh api` 默认 30 条一页，必须分页拉全；超大 PR 的拉取本身就有成本。
-- **行级评论的降级路径必须看得见**：未改动行、二进制文件、重命名文件都会退到文件级。如果降级提示做得不显眼，用户会以为评论精确落行了——这比不发更糟。
+- **CLI 依赖**：没装 / 没登录 `gh` / `glab` 时远程评审与发布不可用；明确降级引导。
+- **自建实例登录态**：`GH_HOST` / `GITLAB_HOST` 切换要求对应 hostname 已登录；多 host 并存时 provider 要按 identity 选对登录态。
+- **自动发表的误报外发**：自动模式把 AI 发现直接发回 MR，误报会打扰同事。缓解：默认确认后发表、优先级阈值、审计可追溯、head 漂移拦截。
+- **行级评论随 MR 演化失效**：force-push 后 outdated，发布前检测拦截。
+- **远程 diff 体量**：大 MR 的 `gh pr diff` 本身有成本；超阈值拒绝不截断。
+- **本机状态不同步**：评审历史 / 草稿 / 仓库注册表都是本机，多端不一致是有意取舍。
 
-### 未决问题（需要拍板）
+### 未决问题（需拍板）
 
-1. **是否要内置 GitHub Token 托管**？如果目标用户是「没装 CLI 的企业团队」，方案 B 不成立，需要提前做方案 A（并接受新增的凭据安全面）。
-2. **PR 级评论是否允许直接以 agent 身份发出**？若允许，需要一个「agent 身份」设置与审计记录；若不允许，必须由人确认后才能发。
-3. **外部评审工作区默认放哪**？`<dataBaseDir>/reviews/` 与系统临时目录各有代价：前者持久但占磁盘、需清理；后者用完即走但重启后找不到、无法续跑。
-4. **「发布」的落点是直接调 `gh` / `glab`，还是只把评论复制出来让人自己去贴？** 行级评论进 v1 之后，这条基本被逼死——行级锚点没法靠复制粘贴传递，只能直接调 API。所以只剩一个残余问题：**PR 级 / 文件级**要不要保留「只复制不发布」作为无 CLI 时的兜底？
-5. **聚合会话的 diff 体量阈值定多少？** 机制已定（软阈值提示确认 / 硬阈值拒绝，§5.3），只差数值：软阈值是按行数还是按 token 估？硬阈值取模型上下文窗口的几成？这两个数需要拿真实 diff 体量分布来定。
+1. **远程仓库与本地 clone 是否按 origin URL 归一**？v1 各自一条；归一可避免重复，但需处理「本地 clone 的 origin 与添加的 URL 不一致（fork / 镜像）」。
+2. **自动发表是否允许发用户手写草稿**？v3 限定仅 AI 发现项；若要扩展需单独的授权与审计。
+3. **是否内置 Token 托管**？目标用户若普遍没装 CLI，D1 方案 B 不成立，需提前做 REST 客户端并接受凭据安全面。
+4. **聚合会话 diff 体量阈值数值**？机制已定（软提示 / 硬拒绝），数值需真实 diff 分布来定。
+5. **评审工作流执行模型**？内置 prompt 替换 / 技能并入首条输入 / 声明式工作流三选一，决定设置页「评审工作流」项的落地形态。

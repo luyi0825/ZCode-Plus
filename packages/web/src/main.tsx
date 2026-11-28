@@ -1872,6 +1872,9 @@ async function bootstrapWebApp() {
   try {
     const services = await connectViaWebSocket(bootstrap.wsUrl, {
       onClose: () => {},
+      // 普通 Web 模式的 server 就是本机 Host：仓库与 gh/glab 都在这台机器上，
+      // 与桌面本机 attachment 同一语义，可完整使用审查中心与评论发布。
+      reviewCollaborationServices: true,
     });
     const platform = createWebPlatform();
     document.title = "ZCode - Web + Server";

@@ -2168,6 +2168,20 @@ modules:
     layers:
       contract: contract.ts
       ui: .
+  # review-center：由 architecture:adopt 登记
+  - id: review-center
+    roots:
+      - packages/ui/src/review-center
+    managed: true
+    requires:
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/review-center/index.ts
+      - packages/ui/src/review-center/contract.ts
+    layers:
+      adapters: .
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。

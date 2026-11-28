@@ -30,6 +30,8 @@ export type { ProjectRoot, VirtualProject } from "@zcode/services";
 // 评审服务面：类型与纯函数经 contract 层从 @zcode/services 转出。
 export {
   IReviewScopeService,
+  IReviewHistoryService,
   REVIEW_SYSTEM_PROMPT,
   buildReviewSessionInput,
 } from "@zcode/services";
+export type { ReviewTarget } from "@zcode/shared";

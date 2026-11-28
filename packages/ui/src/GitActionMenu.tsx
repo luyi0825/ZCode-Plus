@@ -853,7 +853,13 @@ function useGitActionMenuController({
   commitMessageConversationContext = null,
   onRefreshGit,
 }: Omit<GitActionMenuHostProps, "children">) {
-  const { gitService, projectService, reviewScopeService, zcodeAgentService } = useServices();
+  const {
+    gitService,
+    projectService,
+    reviewScopeService,
+    reviewHistoryService,
+    zcodeAgentService,
+  } = useServices();
   const { intl, locale } = useZCodeIntl();
   const [commitDialogOpen, setCommitDialogOpen] = useState(false);
   const [commitDialogLoading, setCommitDialogLoading] = useState(false);
@@ -907,6 +913,7 @@ function useGitActionMenuController({
 
   const reviewLauncher = useReviewSessionLauncher({
     reviewScopeService,
+    reviewHistoryService,
     agentService: zcodeAgentService,
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),

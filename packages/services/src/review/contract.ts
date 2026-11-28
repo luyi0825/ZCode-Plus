@@ -13,5 +13,5 @@ export type {
   ReviewScopePreviewParams,
 } from "./reviewScope.js";
 export { createReviewScopeService } from "./reviewScope.js";
-export { IReviewHistoryService } from "./reviewHistory.js";
+export { IReviewHistoryService } from "./reviewHistoryDescriptor.js";
 export { createReviewHistoryService } from "./reviewHistory.js";

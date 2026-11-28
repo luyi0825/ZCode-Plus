@@ -12,9 +12,8 @@ import type {
   ReviewRecord,
   ReviewCommentDraft,
 } from "@zcode/shared";
-import { ServiceChannels } from "@zcode/shared";
 import { existsSync } from "node:fs";
-import { createServiceDescriptor } from "../descriptors.js";
+import type { IReviewHistoryService } from "./reviewHistoryDescriptor.js";
 import {
   deleteDraft,
   newDraftId,
@@ -29,28 +28,11 @@ import {
 /**
  * 评审历史与评论草稿服务（docs/git/code-review-menu-design.md §6.5、§6.7）。
  * Host 本机存储；findingId 在登记发现项时生成（§6.7），状态机在此层强制。
+ * 契约（接口 + descriptor）在 reviewHistoryDescriptor.ts，保持浏览器入口可用。
  */
 
-export interface IReviewHistoryService {
-  /** 侧栏「当前 / 历史」切换的数据源（§4）。 */
-  listReviews(params: ReviewListRequest): Promise<ReviewRecord[]>;
-  /** 评审发起时登记一条空记录（findings 由会话完成后 registerFindings 回填）。 */
-  registerReview(params: ReviewRegisterRequest): Promise<ReviewRecord>;
-  /** 会话完成后登记发现项：Host 生成 findingId、做归属校验与路径归一（§6.4）。 */
-  registerFindings(params: ReviewFindingsRegisterRequest): Promise<ReviewFinding[]>;
-  /** 发现项标注状态（§6.7 状态机）；非法转换抛错 fail-fast。 */
-  updateFindingState(params: ReviewFindingStateUpdateRequest): Promise<void>;
-  /** 人指定「归属不明」发现的仓库（ATTR-01）。 */
-  updateFindingRepoRoot(params: ReviewFindingRepoUpdateRequest): Promise<void>;
-  listDrafts(params: ReviewListRequest): Promise<ReviewCommentDraft[]>;
-  saveDraft(params: ReviewDraftSaveRequest): Promise<ReviewCommentDraft>;
-  /** 发布成功后由 UI 调用删除草稿（§6.5 生命周期）。 */
-  deleteDraft(params: ReviewDraftDeleteRequest): Promise<void>;
-}
+export { IReviewHistoryService } from "./reviewHistoryDescriptor.js";
 
-export const IReviewHistoryService = createServiceDescriptor<IReviewHistoryService>(
-  ServiceChannels.ReviewHistory,
-);
 
 /**
  * 状态机（§6.7）：非终态按图转换；终态（fixed / ignored / dismissed）只有人能拉回，

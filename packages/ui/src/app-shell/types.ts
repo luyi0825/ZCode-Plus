@@ -212,7 +212,7 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "task-status";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "task-status" | "review";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -234,6 +234,8 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   handleOpenPluginStore: () => void;
   /** 任务状态扩展主视图入口（docs/task-lifecycle/spec.md）。 */
   handleOpenTaskStatus: () => void;
+  /** 审查中心入口（docs/git/code-review-menu-design.md §4）：左上角独立入口。 */
+  handleOpenReview: () => void;
   workspaceShellZCodeState: WorkspaceShellZCodeState;
   theme: Theme;
   isMacFullscreen: boolean;

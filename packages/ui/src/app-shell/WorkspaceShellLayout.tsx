@@ -72,6 +72,7 @@ import type {
 import { AutomationsMainBreadcrumbFrame } from "@/settings/AutomationsMainBreadcrumbFrame.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { TaskStatusPage } from "@/task-lifecycle/index.js";
+import { ReviewCenterPage } from "@/review-center/index.js";
 import { TaskFindDialog } from "@/quickpick/TaskFindDialog.js";
 import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
 import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/WorkspaceHeader.js";
@@ -323,6 +324,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenAutomations,
   handleOpenPluginStore,
   handleOpenTaskStatus,
+  handleOpenReview,
   onConnectRemote,
   onSelectRemoteProject,
   onCancelRemoteProject,
@@ -1482,11 +1484,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
   const primaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "task-status"
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review"
       ? showChatMainView
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "task-status" || canTaskNavBack;
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review" ||
+    canTaskNavBack;
   useEffect(() => {
     if (
       isWebRemoteControlShell &&
@@ -2407,6 +2414,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenCommandCenter={handleOpenCommandCenter}
       onOpenAutomations={handleOpenAutomations}
       automationsActive={workspaceMainView === "automations"}
+      onOpenReview={handleOpenReview}
+      reviewActive={workspaceMainView === "review"}
       onOpenTaskStatus={handleOpenTaskStatus}
       taskStatusActive={workspaceMainView === "task-status"}
       navPrimarySlot={navPrimarySlot}
@@ -2623,6 +2632,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   </div>
                 </div>
               </AutomationsMainBreadcrumbFrame>
+            </main>
+          ) : workspaceMainView === "review" ? (
+            // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，页面自带左右分栏。
+            // 设计 §4 双端范围要求桌面与手机 Web 都可用，因此不排除 webRemoteControlShell
+            //（web 端恒带 workspace switcher，不等于手机远控壳）。
+            <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+              <ReviewCenterPage
+                workspacePath={workspaceAbsPath}
+                {...(workspaceIdentity ? { workspaceIdentity } : {})}
+              />
             </main>
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -3097,6 +3116,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                 </div>
                               </div>
                             </AutomationsMainBreadcrumbFrame>
+                          </main>
+                        ) : workspaceMainView === "review" ? (
+                          // 审查中心（docs/git/code-review-menu-design.md §4）：web 端布局同样支持，
+                          // 设计 §4 双端范围要求手机 Web 也能看发现与发布评论。
+                          <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+                            <ReviewCenterPage
+                              workspacePath={workspaceAbsPath}
+                              {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                            />
                           </main>
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">

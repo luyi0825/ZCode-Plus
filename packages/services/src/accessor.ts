@@ -16,6 +16,8 @@ import type { IMarketingTouchService } from "#src/marketing-touch/marketingTouch
 import type { IGitService } from "./git/git.js";
 import type { IGitCheckpointService } from "./git/gitCheckpoint.js";
 import type { IReviewScopeService } from "./review/reviewScope.js";
+import type { IPullRequestService } from "./pull-request/pullRequest.js";
+import type { IReviewHistoryService } from "./review/reviewHistory.js";
 import type { ISystemService } from "./system/system.js";
 import type { ITerminalService } from "./terminal/terminal.js";
 import type { ISettingService } from "./setting/setting.js";
@@ -80,6 +82,10 @@ export interface IServiceAccessor {
   readonly gitCheckpointService: IGitCheckpointService;
   /** 评审作用域解析（评审菜单 §6.3）；仅本地本机 Host 注册，远程/手机不提供（评审 v1 只做本地工作区）。 */
   readonly reviewScopeService?: IReviewScopeService;
+  /** PR / MR 远端协作（评审菜单 §6.1）；评审发布只在桌面本机 Host 提供。 */
+  readonly pullRequestService?: IPullRequestService;
+  /** 评审历史与评论草稿（§6.5、§6.7）；Host 本地存储，随评审作用域服务一起提供。 */
+  readonly reviewHistoryService?: IReviewHistoryService;
   readonly systemService: ISystemService;
   readonly terminalService: ITerminalService;
   readonly settingService: ISettingService;

@@ -12,8 +12,10 @@ import { useCallback, useRef, useState } from "react";
 import {
   REVIEW_SYSTEM_PROMPT,
   buildReviewSessionInput,
+  type IReviewHistoryService,
   type IReviewScopeService,
   type ReviewLaunchRequest,
+  type ReviewTarget,
 } from "./contract.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
 import {
@@ -29,6 +31,8 @@ export type ReviewLaunchResult =
 interface UseReviewSessionLauncherParams {
   /** 旧 Host / 远端 scope 不提供评审服务；缺失时发起直接失败（fail-fast，不静默）。 */
   reviewScopeService: IReviewScopeService | undefined;
+  /** 评审历史服务：会话创建成功后登记记录，审查页据此列出。 */
+  reviewHistoryService?: IReviewHistoryService;
   /** 当前 workspace 的 agent 连接载体；与会话体系同一连接口径。 */
   agentService: WorkspaceConnectionAgentService;
   workspacePath: string;
@@ -52,7 +56,8 @@ function reviewWorkspaceId(workspacePath: string, workspaceIdentity?: string): s
 export function useReviewSessionLauncher(
   params: UseReviewSessionLauncherParams,
 ): UseReviewSessionLauncherResult {
-  const { reviewScopeService, agentService, workspacePath, workspaceIdentity } = params;
+  const { reviewScopeService, reviewHistoryService, agentService, workspacePath, workspaceIdentity } =
+    params;
   const [pending, setPending] = useState(false);
   // 同一帧内防重入的同步事实源（setPending 异步，单靠 state 挡不住双击）。
   const pendingRef = useRef(false);
@@ -123,6 +128,35 @@ export function useReviewSessionLauncher(
             repoCount: plan.repos.length,
             sessionId: ack.result.sessionId,
           });
+          // 登记评审记录：审查页（左上角「审查」）据此列出本次评审与发现项。
+          if (reviewHistoryService) {
+            const target: ReviewTarget = {
+              scope: request.scope,
+              source: { kind: "diff", sourceId: request.sourceId },
+            };
+            try {
+              await reviewHistoryService.registerReview({
+                workspacePath,
+                ...(stableWorkspaceIdentity
+                  ? { workspaceIdentity: stableWorkspaceIdentity }
+                  : {}),
+                sessionId: ack.result.sessionId,
+                target,
+                repos: plan.repos.map((repo) => ({
+                  repoRoot: repo.repoRoot,
+                  workspacePath: repo.workspacePath,
+                  workspaceInRepoPath: repo.workspaceInRepoPath,
+                })),
+              });
+            } catch (thrown) {
+              // 登记失败不回滚已创建的评审会话：评审本身有效，审查页可手动重试回填。
+              logger.warn("[review-launch] 评审记录登记失败", {
+                workspacePath,
+                sessionId: ack.result.sessionId,
+                error: String(thrown),
+              });
+            }
+          }
           return { ok: true, sessionId: ack.result.sessionId };
         } finally {
           lease.release();
@@ -138,7 +172,7 @@ export function useReviewSessionLauncher(
         setPending(false);
       }
     },
-    [agentService, reviewScopeService, stableWorkspaceIdentity, workspacePath],
+    [agentService, reviewHistoryService, reviewScopeService, stableWorkspaceIdentity, workspacePath],
   );
 
   return { launch, pending };

@@ -169,6 +169,9 @@ export interface ProjectSidebarProps {
   /** 任务状态扩展入口（docs/task-lifecycle/spec.md）；渲染在 nav.primary 插槽之后。 */
   onOpenTaskStatus?: () => void;
   taskStatusActive?: boolean;
+  /** 审查中心入口（docs/git/code-review-menu-design.md §4）：左上角独立入口，排在新建任务之后。 */
+  onOpenReview?: () => void;
+  reviewActive?: boolean;
   /** 「自动化」之后的扩展导航条目（docs/plugins/extension-host.md §16.4）；Shell 提供打开入口。 */
   navPrimarySlot?: import("@/extension-slots/contract.js").NavPrimarySlotHost;
   onFileTreeOpenChange?: (open: boolean) => void;

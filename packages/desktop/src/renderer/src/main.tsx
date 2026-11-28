@@ -349,6 +349,8 @@ function initializeBusinessRoot(port: MessagePort): void {
     extensionsService: true,
     // 评审作用域服务只在桌面本机 Host 注册（评审菜单 v1 只做本地工作区）。
     reviewScopeService: true,
+    // 评审发布链路（PR 协作 + 评审历史 + 评论草稿）与评审作用域同范围。
+    reviewCollaborationServices: true,
   });
   baseServicesForRemoteSessions = services;
   registerBaseWorkspaceServices(services);

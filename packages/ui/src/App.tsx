@@ -943,6 +943,11 @@ export function App({
     preserveNextSettingsExit();
     setWorkspaceMainView("task-status");
   }, [preserveNextSettingsExit]);
+  // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，与任务列表同款退出语义。
+  const handleNavigateToReviewMain = useCallback(() => {
+    preserveNextSettingsExit();
+    setWorkspaceMainView("review");
+  }, [preserveNextSettingsExit]);
   const handleOpenAutomationConsumed = useCallback(() => {
     setOpenAutomationId(null);
     setOpenAutomationTab(null);
@@ -1059,11 +1064,16 @@ export function App({
     handleSelectAdjacentConversation("next");
   }, [handleSelectAdjacentConversation]);
   const handlePrimaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "task-status"
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review"
       ? handleNavigateToTaskMain
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "task-status" || canTaskNavBack;
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review" ||
+    canTaskNavBack;
   const shellPanelIds = useMemo(() => ["sidebar", "content"], []);
 
   useAppKeyboard({
@@ -1330,6 +1340,7 @@ export function App({
             handleOpenAutomations={handleOpenAutomations}
             handleOpenPluginStore={handleOpenPluginStoreForScope}
             handleOpenTaskStatus={handleOpenTaskStatus}
+            handleOpenReview={handleNavigateToReviewMain}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}
