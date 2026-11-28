@@ -54,9 +54,10 @@ describe("PLM-LC-018 Desktop plugin store auto refresh throttled", () => {
     expect(await hasPluginControl("plugin-store-error")).toBe(false);
 
     // 离开商店页再重进（重新挂载），仍在窗口内，同样不刷新。
-    // 商店顶栏返回聊天，再从侧栏进入，保证 PluginStorePage 真正重新挂载。
+    // 商店顶栏返回聊天，再经设置页「插件 → 浏览插件市场」进入（侧栏按钮已移除），
+    // 保证 PluginStorePage 真正重新挂载。
     await clickTestIdByDom("desktop-top-nav-back");
-    await clickTestIdByDom("plugin-store-sidebar-open");
+    await openPluginSettings();
     await waitForPluginControl("plugin-store-root", {}, 30000);
     await waitForPluginCard(PLUGIN_CDN_ZIP_ID, 60000);
     await browser.pause(NO_REFRESH_SETTLE_MS);
