@@ -4069,6 +4069,17 @@ const jaJP: Record<string, string> = {
   "settings.acp.builtinGroup": "組み込み",
   "settings.acp.customGroup": "カスタム",
   "settings.acp.builtinBadge": "組み込み",
+  "settings.acp.defaultGroup": "デフォルトエージェント",
+  "settings.acp.defaultAgentLabel": "エージェント",
+  "settings.acp.defaultAgentHint":
+    "新規セッションで既定選択されるエージェント。「ZCode ネイティブ」でネイティブ既定に戻します。",
+  "settings.acp.defaultModelLabel": "モデル",
+  "settings.acp.defaultModelHint":
+    "新規セッションで既定使用するモデル。ネイティブは「最近使用に従う」で上書きせず、ACP 未選択ならエージェント既定モデル。",
+  "settings.acp.defaultThoughtLabel": "思考レベル",
+  "settings.acp.defaultThoughtHint":
+    "新規セッションで既定使用する思考レベル。未選択なら各既定値。",
+  "settings.acp.defaultModelInherit": "最近使用に従う",
   "settings.acp.available": "利用可能",
   "settings.acp.add": "エージェントを登録",
   "settings.acp.edit": "編集",

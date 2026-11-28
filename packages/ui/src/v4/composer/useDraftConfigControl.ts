@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast.js";
 // Workspace presentation 水合只提供 mode 与 slash commands；模型候选、能力和首选值
 // 统一来自目标 Host ModelSelectionView。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ZCODE_AGENT_PROVIDER, resolveExecutionState } from "@zcode/shared";
+import { ACP_AGENT_CATALOG, ZCODE_AGENT_PROVIDER, resolveExecutionState } from "@zcode/shared";
 import type {
   DraftModelMigrationNotice,
   DraftModelMigrationRule,
@@ -1314,6 +1314,59 @@ export function useDraftConfigControl(params: {
     },
     [sessionId, updateComposerDraft, workspacePath, workspaceIdentity],
   );
+
+  // 默认智能体预填（§24）：新任务草稿按注册表默认配置预选。native 分支预填默认原生
+  // 模型（含 reasoningLevel）；acp 分支预填后端+模型+思考三元组。仅预选不锁定：用户
+  // 手动改选只影响当前草稿，下一个新草稿仍按默认预填；默认 ACP 后端被停用或已删除时
+  // 回落原生；旧 Host 缺方法按无默认处理。
+  useEffect(() => {
+    if (sessionId !== null) return;
+    if (!agentService.getDefaultAcpAgent) return;
+    // 捕获本次 scope 打开时的初始配置：RPC 返回后仅当用户未改动时才预填；
+    // navigationInitialization/持久化草稿的显式配置由此一并视为「本次初始值」。
+    const capturedBackendId = draftConfigRef.current.agentBackendId;
+    const capturedModelSelection = draftConfigRef.current.modelSelection;
+    const incarnationToken = incarnation;
+    let disposed = false;
+    void Promise.all([
+      agentService.getDefaultAcpAgent(),
+      agentService.listAcpAgentDisabledIds?.() ?? Promise.resolve([]),
+      agentService.listCustomAcpAgents?.() ?? Promise.resolve([]),
+    ]).then(
+      ([defaultAgent, disabledIds, customAgents]) => {
+        if (disposed || stateRef.current.incarnation !== incarnationToken) return;
+        if (draftConfigRef.current.agentBackendId !== capturedBackendId) return;
+        if (defaultAgent?.kind === "acp") {
+          const backendId = defaultAgent.agentBackendId;
+          if (!backendId || disabledIds.includes(backendId)) return;
+          const exists =
+            ACP_AGENT_CATALOG.some((entry) => entry.id === backendId) ||
+            customAgents.some((agent) => agent.id === backendId);
+          if (!exists) return;
+          // 三元组一次写入，不经过 handleDraftSelectAgentBackend（它会清空模型/思考）。
+          updateComposerDraft((current) => ({
+            ...current,
+            agentBackendId: backendId,
+            agentBackendModelId: defaultAgent.modelId,
+            agentBackendThoughtLevel: defaultAgent.thoughtLevel,
+          }));
+          useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+          return;
+        }
+        const preset = defaultAgent?.kind === "native" ? defaultAgent.modelSelection : undefined;
+        if (!preset) return;
+        if (draftConfigRef.current.modelSelection !== capturedModelSelection) return;
+        updateComposerDraft((current) => ({ ...current, modelSelection: preset }));
+      },
+      () => {
+        // 读取失败（离线/旧 Host）按无默认处理，不阻断草稿初始化。
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+    // 依赖保持与选择处理器一致：updateComposerDraft 沿用草稿 owner 的 scope 校验。
+  }, [agentService, incarnation, sessionId, updateComposerDraft, workspaceIdentity, workspacePath]);
 
   const keepEditConfigOnExit = useCallback(
     (editScopeId: string) => {

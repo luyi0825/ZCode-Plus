@@ -1,9 +1,15 @@
 import { requestVerificationReasons } from "../request-security-edition/verification-policy.js";
 import { zcodeProtocolTraceSchema } from "./trace.js";
 export * from "../app-control/contract.js";
-import { appControlProtocol, appControlCancelMethod } from "../app-control/contract.js";
+import {
+  appControlProtocol,
+  appControlCancelMethod,
+} from "../app-control/contract.js";
 // Bot 反向回复的名字解析/待澄清结果与 App、CLI 使用同一严格 schema。
-export { channelReplyRequestSchema, channelReplyResultSchema } from "../channel-mention.js";
+export {
+  channelReplyRequestSchema,
+  channelReplyResultSchema,
+} from "../channel-mention.js";
 export { zcodeProtocolTraceSchema, type ZCodeProtocolTrace } from "./trace.js";
 // 扩展进程 P2 的插件只读查询（plugins/readUserOptions、plugins/mentionItems）。
 export * from "./plugin-host-queries/contract.js";
@@ -19,9 +25,15 @@ import {
   mcpAppsAppToolCallResultSchema,
   mcpAppsAppToolDescriptorSchema,
 } from "../mcp-apps/appTools.js";
-import { mcpAppsSamplingParamsSchema, mcpAppsSamplingResultSchema } from "../mcp-apps/sampling.js";
+import {
+  mcpAppsSamplingParamsSchema,
+  mcpAppsSamplingResultSchema,
+} from "../mcp-apps/sampling.js";
 import { mcpAppInstanceSchema } from "../mcp-apps/instance.js";
-export { conversationQuoteSchema, conversationQuotesSchema } from "../conversationSelection.js";
+export {
+  conversationQuoteSchema,
+  conversationQuotesSchema,
+} from "../conversationSelection.js";
 /* oxlint-disable eslint(max-lines) -- ZCode Protocol schema 需要单文件导出，方便 app 与 agent 共享同一份协议契约。 */
 // ── 旧协议删除边界──────────────────────
 // 剩余 ~257 个导出：旧 ZCode Protocol 方法契约、请求/响应/事件 schema、
@@ -53,7 +65,10 @@ import { workflowLaunchMetaSchema } from "../zcode-protocol-v4/workflow-row-meta
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../background-bash-output.js";
 export * from "../process-diagnostic.js";
-export { attachmentSourceKindSchema, type AttachmentSourceKind } from "../attachment-source.js";
+export {
+  attachmentSourceKindSchema,
+  type AttachmentSourceKind,
+} from "../attachment-source.js";
 import { PROTOCOL_V4_LIMITS } from "../zcode-protocol-v4/core.js";
 
 export const zcodeTopicResourceReadParamsSchema = z
@@ -75,18 +90,33 @@ export const zcodeTopicResourceReadResultSchema = z
   })
   .strict();
 export const zcodeTopicResourceCancelParamsSchema = z
-  .object({ requestId: z.string().min(1).max(256), taskId: z.string().min(1).max(256) })
+  .object({
+    requestId: z.string().min(1).max(256),
+    taskId: z.string().min(1).max(256),
+  })
   .strict();
-export const zcodeTopicResourceCancelResultSchema = z.object({ cancelled: z.boolean() }).strict();
-export type ZCodeTopicResourceReadParams = z.infer<typeof zcodeTopicResourceReadParamsSchema>;
-export type ZCodeTopicResourceReadResult = z.infer<typeof zcodeTopicResourceReadResultSchema>;
-export { activeWorkSummarySchema, type ActiveWorkSummary } from "../zcode-protocol-v4/snapshot.js";
+export const zcodeTopicResourceCancelResultSchema = z
+  .object({ cancelled: z.boolean() })
+  .strict();
+export type ZCodeTopicResourceReadParams = z.infer<
+  typeof zcodeTopicResourceReadParamsSchema
+>;
+export type ZCodeTopicResourceReadResult = z.infer<
+  typeof zcodeTopicResourceReadResultSchema
+>;
+export {
+  activeWorkSummarySchema,
+  type ActiveWorkSummary,
+} from "../zcode-protocol-v4/snapshot.js";
 // browser-use 命令/结果契约单一来源：agent 构造、协议校验和 main executor 共用同一 schema。
 import {
   browserBackendListResultSchema,
   browserSessionContextKindSchema,
 } from "../browser-use/backend.js";
-import { browserClientModeSchema, browserCommandSchema } from "../browser-use/commands.js";
+import {
+  browserClientModeSchema,
+  browserCommandSchema,
+} from "../browser-use/commands.js";
 import { browserCommandResultSchema } from "../browser-use/result.js";
 import { appToolSearchModeSchema } from "../app-runtime-preferences.js";
 import {
@@ -200,7 +230,11 @@ export const zcodeProtocolErrorCodes = {
 const nonEmptyString = z.string().trim().min(1);
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 const timestampMsSchema = z.number().int().nonnegative();
-const protocolInstantSchema = z.union([timestampMsSchema, nonEmptyString, z.date()]);
+const protocolInstantSchema = z.union([
+  timestampMsSchema,
+  nonEmptyString,
+  z.date(),
+]);
 
 // Tool result display 不受模型文本 budget 约束；Node REPL 图片必须在 Agent/App 协议边界
 // 做严格限长，避免截图把 continuous 或 replayable 消息扩成无界载荷。
@@ -304,7 +338,10 @@ const zcodeCreateWorkflowCausalityGraphDisplaySchema = z
             lane: z.string().min(1).max(64),
             steps: z.array(z.string().min(1).max(64)).min(1).max(64),
             member: z
-              .object({ index: z.number().int().nonnegative(), of: z.number().int().positive() })
+              .object({
+                index: z.number().int().nonnegative(),
+                of: z.number().int().positive(),
+              })
               .strict()
               .optional(),
             many: z.literal(true).optional(),
@@ -315,7 +352,9 @@ const zcodeCreateWorkflowCausalityGraphDisplaySchema = z
     handoffs: z
       .array(
         zcodeWorkflowEdgeSchema
-          .extend({ types: z.array(z.string().min(1).max(128)).min(1).max(8).optional() })
+          .extend({
+            types: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
+          })
           .strict(),
       )
       .max(256),
@@ -333,7 +372,11 @@ const zcodeCreateWorkflowCausalityGraphDisplaySchema = z
             // 进入本阶段时还在跑的其他阶段（它们的 strand 尚未 join），阶段表序，不含自己，
             // 为空时缺席。是节点事实而不是边——控制没有从那里转移过来，所以不进 phaseEdges。
             // 时间轴据此把相邻阶段折成一条分叉的「带」，侧栏迷你轨道画成双线段。
-            alongside: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
+            alongside: z
+              .array(z.string().min(1).max(64))
+              .min(1)
+              .max(32)
+              .optional(),
             // 这个阶段是某次补全写进来的：值是那个留白的站点 id；镜像 v4。
             fill: z.string().min(1).max(64).optional(),
           })
@@ -345,7 +388,14 @@ const zcodeCreateWorkflowCausalityGraphDisplaySchema = z
     // 阶段流（docs/dynamic-workflow/presentation.md「Streams」）：两端互为 alongside 的 data 边，
     // 只有 {from, to}——不是 runs after，不进 phaseEdges、不带 back。与词汇表同进同退。
     phaseStreams: z
-      .array(z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) }).strict())
+      .array(
+        z
+          .object({
+            from: z.string().min(1).max(64),
+            to: z.string().min(1).max(64),
+          })
+          .strict(),
+      )
       .max(128)
       .optional(),
     // 还开着的留白，源码序（docs/dynamic-workflow/authoring.md「Holes」）；镜像 v4。
@@ -404,47 +454,63 @@ export const zcodeCreateWorkflowToolResultDisplaySchema = z
   })
   .strict();
 
-const zcodeToolResultObjectSchema = jsonObjectSchema.superRefine((result, context) => {
-  const display = result.display;
-  if (typeof display !== "object" || display === null || Array.isArray(display)) {
-    return;
-  }
-  const kind = (display as Record<string, unknown>).kind;
-  const schemaByKind: Record<string, z.ZodTypeAny> = {
-    node_repl_images: zcodeNodeReplImageToolResultDisplaySchema,
-    create_workflow: zcodeCreateWorkflowToolResultDisplaySchema,
-    bash_output: bashOutputDisplaySchema,
-  };
-  const schema = typeof kind === "string" ? schemaByKind[kind] : undefined;
-  if (!schema) return;
-  const parsed = schema.safeParse(display);
-  if (parsed.success) return;
-  for (const issue of parsed.error.issues) {
-    context.addIssue({ ...issue, path: ["display", ...issue.path] });
-  }
-});
+const zcodeToolResultObjectSchema = jsonObjectSchema.superRefine(
+  (result, context) => {
+    const display = result.display;
+    if (
+      typeof display !== "object" ||
+      display === null ||
+      Array.isArray(display)
+    ) {
+      return;
+    }
+    const kind = (display as Record<string, unknown>).kind;
+    const schemaByKind: Record<string, z.ZodTypeAny> = {
+      node_repl_images: zcodeNodeReplImageToolResultDisplaySchema,
+      create_workflow: zcodeCreateWorkflowToolResultDisplaySchema,
+      bash_output: bashOutputDisplaySchema,
+    };
+    const schema = typeof kind === "string" ? schemaByKind[kind] : undefined;
+    if (!schema) return;
+    const parsed = schema.safeParse(display);
+    if (parsed.success) return;
+    for (const issue of parsed.error.issues) {
+      context.addIssue({ ...issue, path: ["display", ...issue.path] });
+    }
+  },
+);
 
-export const zcodeProtocolRequestIdSchema = z.union([z.string(), z.number().int()]);
-export type ZCodeProtocolRequestId = z.infer<typeof zcodeProtocolRequestIdSchema>;
+export const zcodeProtocolRequestIdSchema = z.union([
+  z.string(),
+  z.number().int(),
+]);
+export type ZCodeProtocolRequestId = z.infer<
+  typeof zcodeProtocolRequestIdSchema
+>;
 
 // 远程历史附件仅通过现有连接的私有反向频道传输，单块保持在 RPC 帧预算内。
 export const TOPIC_RESOURCE_RELAY_CHUNK_BYTES = 384 * 1024;
 export const TOPIC_RESOURCE_RELAY_CHANNEL = "host-topic-resource";
-export const zcodeTopicResourceRelayRequestSchema = zcodeTopicResourceReadParamsSchema
-  .extend({
-    workspacePath: z.string().min(1).max(4096),
-    workspaceIdentity: z.string().min(1).max(4096),
-    remoteSessionId: z.string().min(1).max(256),
-    trace: zcodeProtocolTraceSchema.optional(),
-  })
-  .strict();
-export type ZCodeTopicResourceRelayRequest = z.infer<typeof zcodeTopicResourceRelayRequestSchema>;
-export const zcodeTopicResourceRelayKeySchema = zcodeTopicResourceCancelParamsSchema;
-export const zcodeTopicResourceRelayChunkRequestSchema = zcodeTopicResourceRelayKeySchema
-  .extend({
-    index: z.number().int().nonnegative(),
-  })
-  .strict();
+export const zcodeTopicResourceRelayRequestSchema =
+  zcodeTopicResourceReadParamsSchema
+    .extend({
+      workspacePath: z.string().min(1).max(4096),
+      workspaceIdentity: z.string().min(1).max(4096),
+      remoteSessionId: z.string().min(1).max(256),
+      trace: zcodeProtocolTraceSchema.optional(),
+    })
+    .strict();
+export type ZCodeTopicResourceRelayRequest = z.infer<
+  typeof zcodeTopicResourceRelayRequestSchema
+>;
+export const zcodeTopicResourceRelayKeySchema =
+  zcodeTopicResourceCancelParamsSchema;
+export const zcodeTopicResourceRelayChunkRequestSchema =
+  zcodeTopicResourceRelayKeySchema
+    .extend({
+      index: z.number().int().nonnegative(),
+    })
+    .strict();
 export const zcodeTopicResourceRelayMetadataSchema = z
   .object({
     fileName: z.string().min(1).max(1024),
@@ -454,7 +520,12 @@ export const zcodeTopicResourceRelayMetadataSchema = z
       .number()
       .int()
       .min(0)
-      .max(Math.ceil(PROTOCOL_V4_LIMITS.attachmentMaxBytes / TOPIC_RESOURCE_RELAY_CHUNK_BYTES)),
+      .max(
+        Math.ceil(
+          PROTOCOL_V4_LIMITS.attachmentMaxBytes /
+            TOPIC_RESOURCE_RELAY_CHUNK_BYTES,
+        ),
+      ),
     checksum: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   })
   .strict();
@@ -481,7 +552,9 @@ export const zcodeProtocolNotificationSchema = z
     trace: zcodeProtocolTraceSchema.optional(),
   })
   .strict();
-export type ZCodeProtocolNotification = z.infer<typeof zcodeProtocolNotificationSchema>;
+export type ZCodeProtocolNotification = z.infer<
+  typeof zcodeProtocolNotificationSchema
+>;
 
 export const zcodeProtocolResponseSchema = z
   .object({
@@ -516,7 +589,8 @@ export type ZCodeProtocolMessage = z.infer<typeof zcodeProtocolMessageSchema>;
 export const zcodeProtocolNotifications = {
   pluginStartupDegraded: "startup/pluginsDegraded",
   storageStartup: "startup/storageState",
-  providerRuntimeHeadersCancelled: "interaction/providerRuntimeHeadersCancelled",
+  providerRuntimeHeadersCancelled:
+    "interaction/providerRuntimeHeadersCancelled",
   mcpTelemetry: "process/mcpTelemetry",
   mcpResourceSamples: "process/mcpResourceSamples",
   toolExecResource: "process/toolExecResource",
@@ -525,7 +599,9 @@ export const zcodeProtocolNotifications = {
   processNetworkRequests: "process/networkRequests",
 } as const;
 
-export const zcodePluginStartupDegradedSchema = z.object({ reason: z.literal("timeout") }).strict();
+export const zcodePluginStartupDegradedSchema = z
+  .object({ reason: z.literal("timeout") })
+  .strict();
 
 /** 启动控制面独立于 task stream；数据库身份不可携带路径/凭据。 */
 export const zcodeStorageStartupStateSchema = z
@@ -535,7 +611,14 @@ export const zcodeStorageStartupStateSchema = z
     sequence: z.number().int().positive(),
     databaseId: z.string().min(1).max(128),
     databaseKind: z.enum(["session", "tasks-index"]),
-    phase: z.enum(["checking", "waiting_for_lock", "migrating", "committing", "ready", "failed"]),
+    phase: z.enum([
+      "checking",
+      "waiting_for_lock",
+      "migrating",
+      "committing",
+      "ready",
+      "failed",
+    ]),
     // 包含锁内、版本 SQL 之前的可选 lastAppliedMigrationId；旧通知仍可解析。
     migration: databaseMigrationFactsSchema.optional(),
     elapsedMs: z.number().nonnegative().finite(),
@@ -547,9 +630,14 @@ export const zcodeStorageStartupStateSchema = z
   .strict()
   .superRefine((state, context) => {
     if (state.phase === "failed" && !state.errorCode)
-      context.addIssue({ code: "custom", message: "failed requires errorCode" });
+      context.addIssue({
+        code: "custom",
+        message: "failed requires errorCode",
+      });
   });
-export type ZCodeStorageStartupState = z.infer<typeof zcodeStorageStartupStateSchema>;
+export type ZCodeStorageStartupState = z.infer<
+  typeof zcodeStorageStartupStateSchema
+>;
 
 const zcodeMcpTelemetryPlatformSchema = z.enum([
   "aix",
@@ -631,11 +719,17 @@ export const zcodeMcpTelemetryEventSchema = z.discriminatedUnion("kind", [
       memoryScope: z.enum(["process_tree", "direct_process"]),
       orphanSuspected: z.boolean(),
       ownerSessionCount: z.number().int().nonnegative().max(10_000),
-      unownedSeconds: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      unownedSeconds: z
+        .number()
+        .finite()
+        .nonnegative()
+        .max(Number.MAX_SAFE_INTEGER),
     })
     .strict(),
 ]);
-export type ZCodeMcpTelemetryEvent = z.infer<typeof zcodeMcpTelemetryEventSchema>;
+export type ZCodeMcpTelemetryEvent = z.infer<
+  typeof zcodeMcpTelemetryEventSchema
+>;
 
 /** MCP 每五分钟只探测一次，周期由生产者与设备总量过期判据共用。 */
 export const ZCODE_MCP_RESOURCE_SAMPLE_INTERVAL_MS = 5 * 60_000;
@@ -648,8 +742,16 @@ export const zcodeMcpResourceSampleSchema = z
     intervalMs: z.number().finite().positive(),
     processCount: z.number().int().positive().max(100_000),
     rssKbTotal: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER),
-    rssKbMaxProcess: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER),
-    cpuTimeMsDelta: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    rssKbMaxProcess: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER),
+    cpuTimeMsDelta: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER),
     uptimeMinutes: z.number().int().nonnegative(),
     platform: zcodeMcpTelemetryPlatformSchema,
     arch: zcodeMcpTelemetryArchSchema,
@@ -657,9 +759,13 @@ export const zcodeMcpResourceSampleSchema = z
     totalMemoryGb: z.number().int().nonnegative().max(1_048_576),
   })
   .strict();
-export type ZCodeMcpResourceSample = z.infer<typeof zcodeMcpResourceSampleSchema>;
+export type ZCodeMcpResourceSample = z.infer<
+  typeof zcodeMcpResourceSampleSchema
+>;
 // 通知输入有界；main 另按每个上报窗口的 32 个 MCP 分组执行事件额度。
-export const zcodeMcpResourceSamplesSchema = z.array(zcodeMcpResourceSampleSchema).max(1_024);
+export const zcodeMcpResourceSamplesSchema = z
+  .array(zcodeMcpResourceSampleSchema)
+  .max(1_024);
 
 export const BASH_RESOURCE_SAMPLE_INTERVAL_MS = 15_000;
 export const BASH_RESOURCE_MAX_SAMPLES = 20;
@@ -724,7 +830,12 @@ export const zcodeProcessResourceSampleSchema = z
      * 以下四项为遥测新增字段，全部可选：旧 CLI 发来的样本仍能通过校验，因此
      * **不递增协议握手版本号**（握手版本是兼容性开关，不是字段版本）。
      */
-    heapUsedKb: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    heapUsedKb: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
     uptimeMinutes: z
       .number()
       .int()
@@ -743,7 +854,9 @@ export const zcodeProcessResourceSampleSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeProcessResourceSample = z.infer<typeof zcodeProcessResourceSampleSchema>;
+export type ZCodeProcessResourceSample = z.infer<
+  typeof zcodeProcessResourceSampleSchema
+>;
 
 export const zcodeProcessChildProcessesParamsSchema = z.object({}).strict();
 export const zcodeProcessChildProcessSchema = z
@@ -760,7 +873,9 @@ export const zcodeProcessChildProcessesResultSchema = z
     processes: z.array(zcodeProcessChildProcessSchema).max(10_000),
   })
   .strict();
-export type ZCodeProcessChildProcess = z.infer<typeof zcodeProcessChildProcessSchema>;
+export type ZCodeProcessChildProcess = z.infer<
+  typeof zcodeProcessChildProcessSchema
+>;
 export type ZCodeProcessChildProcessesResult = z.infer<
   typeof zcodeProcessChildProcessesResultSchema
 >;
@@ -771,7 +886,9 @@ export type ZCodeDeliveryKind = z.infer<typeof zcodeDeliveryKindSchema>;
 // 持久消息与输入沿用同一 source schema；agent_listing_delta 只作 provider context，不触发新 turn。
 const zcodeTurnInputSourceSchema = legacyZcodeSyntheticUserMessageSourceSchema;
 export const zcodeSessionPersistenceSchema = z.enum(["immediate", "deferred"]);
-export type ZCodeSessionPersistence = z.infer<typeof zcodeSessionPersistenceSchema>;
+export type ZCodeSessionPersistence = z.infer<
+  typeof zcodeSessionPersistenceSchema
+>;
 export type ZCodeWorkspaceRef = z.infer<typeof zcodeWorkspaceRefSchema>;
 export const zcodePermissionOptionSchema = z
   .object({
@@ -842,7 +959,9 @@ export const zcodeProtocolMcpServerSchema = z.union([
     })
     .strict(),
 ]);
-export type ZCodeProtocolMcpServer = z.infer<typeof zcodeProtocolMcpServerSchema>;
+export type ZCodeProtocolMcpServer = z.infer<
+  typeof zcodeProtocolMcpServerSchema
+>;
 
 export const zcodeMcpServerStatusKindSchema = z.enum([
   "connecting",
@@ -885,7 +1004,9 @@ export const workspaceMcpTrustReviewSchema = z
     transport: z.enum(["stdio", "http", "sse"]),
   })
   .strict();
-export type WorkspaceMcpTrustReview = z.infer<typeof workspaceMcpTrustReviewSchema>;
+export type WorkspaceMcpTrustReview = z.infer<
+  typeof workspaceMcpTrustReviewSchema
+>;
 export const zcodeWorkspaceMcpTrustParamsSchema = z
   .object({
     workspace: zcodeWorkspaceRefSchema,
@@ -898,11 +1019,16 @@ export const zcodeWorkspaceMcpTrustResultSchema = z
   .object({
     accepted: z.boolean(),
     reasonCode: z
-      .enum(["workspace_mcp_declaration_changed", "workspace_mcp_trust_unavailable"])
+      .enum([
+        "workspace_mcp_declaration_changed",
+        "workspace_mcp_trust_unavailable",
+      ])
       .optional(),
   })
   .strict();
-export type ZCodeWorkspaceMcpTrustResult = z.infer<typeof zcodeWorkspaceMcpTrustResultSchema>;
+export type ZCodeWorkspaceMcpTrustResult = z.infer<
+  typeof zcodeWorkspaceMcpTrustResultSchema
+>;
 export const zcodeMcpServerStatusSnapshotSchema = z
   .object({
     status: zcodeMcpServerStatusKindSchema,
@@ -924,7 +1050,9 @@ export const zcodeMcpServerStatusSnapshotSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeMcpServerStatusSnapshot = z.infer<typeof zcodeMcpServerStatusSnapshotSchema>;
+export type ZCodeMcpServerStatusSnapshot = z.infer<
+  typeof zcodeMcpServerStatusSnapshotSchema
+>;
 
 export const zcodeMcpListModeSchema = z.enum(["connect", "status"]);
 export type ZCodeMcpListMode = z.infer<typeof zcodeMcpListModeSchema>;
@@ -958,7 +1086,9 @@ export const zcodeMcpUiOpenInstanceParamsSchema = z
   })
   .strict();
 export const zcodeMcpUiOpenInstanceResultSchema = mcpAppInstanceSchema;
-export type ZCodeMcpUiOpenInstanceParams = z.infer<typeof zcodeMcpUiOpenInstanceParamsSchema>;
+export type ZCodeMcpUiOpenInstanceParams = z.infer<
+  typeof zcodeMcpUiOpenInstanceParamsSchema
+>;
 const zcodeMcpUiPluginScopeShape = {
   instance: mcpAppInstanceSchema,
 
@@ -970,11 +1100,15 @@ const zcodeMcpUiPluginScopeShape = {
 export const zcodeMcpUiCloseInstanceParamsSchema = z
   .object({ ...zcodeMcpUiPluginScopeShape, onlyIfIdle: z.boolean().optional() })
   .strict();
-export const zcodeMcpUiCloseInstanceResultSchema = z.object({ closed: z.boolean() }).strict();
+export const zcodeMcpUiCloseInstanceResultSchema = z
+  .object({ closed: z.boolean() })
+  .strict();
 export const zcodeMcpReadResourceParamsSchema = z
   .object({ ...zcodeMcpUiPluginScopeShape, uri: nonEmptyString.max(2048) })
   .strict();
-export type ZCodeMcpReadResourceParams = z.infer<typeof zcodeMcpReadResourceParamsSchema>;
+export type ZCodeMcpReadResourceParams = z.infer<
+  typeof zcodeMcpReadResourceParamsSchema
+>;
 export const zcodeMcpResourceContentSchema = z
   .object({
     uri: z.string(),
@@ -987,14 +1121,19 @@ export const zcodeMcpResourceContentSchema = z
 export const zcodeMcpReadResourceResultSchema = z
   .object({ contents: z.array(zcodeMcpResourceContentSchema) })
   .strict();
-export type ZCodeMcpReadResourceResult = z.infer<typeof zcodeMcpReadResourceResultSchema>;
+export type ZCodeMcpReadResourceResult = z.infer<
+  typeof zcodeMcpReadResourceResultSchema
+>;
 
 /**
  * 插件页面发起的 `resources/read` 代理。
  * 与 `mcp/readResource`（宿主取 ui:// HTML）参数同形，但结果去掉 `_meta`、受 8 MiB 与 mimeType 白名单约束。
  */
-export const zcodeMcpUiReadResourceParamsSchema = zcodeMcpReadResourceParamsSchema;
-export type ZCodeMcpUiReadResourceParams = z.infer<typeof zcodeMcpUiReadResourceParamsSchema>;
+export const zcodeMcpUiReadResourceParamsSchema =
+  zcodeMcpReadResourceParamsSchema;
+export type ZCodeMcpUiReadResourceParams = z.infer<
+  typeof zcodeMcpUiReadResourceParamsSchema
+>;
 export const zcodeMcpUiResourceContentSchema = z
   .object({
     uri: z.string(),
@@ -1006,7 +1145,9 @@ export const zcodeMcpUiResourceContentSchema = z
 export const zcodeMcpUiReadResourceResultSchema = z
   .object({ contents: z.array(zcodeMcpUiResourceContentSchema) })
   .strict();
-export type ZCodeMcpUiReadResourceResult = z.infer<typeof zcodeMcpUiReadResourceResultSchema>;
+export type ZCodeMcpUiReadResourceResult = z.infer<
+  typeof zcodeMcpUiReadResourceResultSchema
+>;
 
 export const zcodeMcpUiSamplingParamsSchema = z
   .object({
@@ -1016,11 +1157,18 @@ export const zcodeMcpUiSamplingParamsSchema = z
   })
   .strict();
 export const zcodeMcpUiCancelSamplingParamsSchema = z
-  .object({ ...zcodeMcpUiPluginScopeShape, operationId: nonEmptyString.max(128) })
+  .object({
+    ...zcodeMcpUiPluginScopeShape,
+    operationId: nonEmptyString.max(128),
+  })
   .strict();
 export const zcodeMcpUiSamplingResultSchema = mcpAppsSamplingResultSchema;
-export type ZCodeMcpUiSamplingParams = z.infer<typeof zcodeMcpUiSamplingParamsSchema>;
-export type ZCodeMcpUiCancelSamplingParams = z.infer<typeof zcodeMcpUiCancelSamplingParamsSchema>;
+export type ZCodeMcpUiSamplingParams = z.infer<
+  typeof zcodeMcpUiSamplingParamsSchema
+>;
+export type ZCodeMcpUiCancelSamplingParams = z.infer<
+  typeof zcodeMcpUiCancelSamplingParamsSchema
+>;
 
 export const zcodeMcpUiCallToolParamsSchema = z
   .object({
@@ -1031,19 +1179,32 @@ export const zcodeMcpUiCallToolParamsSchema = z
     callId: nonEmptyString.max(128),
   })
   .strict();
-export type ZCodeMcpUiCallToolParams = z.infer<typeof zcodeMcpUiCallToolParamsSchema>;
+export type ZCodeMcpUiCallToolParams = z.infer<
+  typeof zcodeMcpUiCallToolParamsSchema
+>;
 /** 取消页面发起的工具调用（卡片卸载、会话切换）；agent 侧 abort 到 MCP client。 */
 export const zcodeMcpUiCancelCallParamsSchema = z
   .object({ ...zcodeMcpUiPluginScopeShape, callId: nonEmptyString.max(128) })
   .strict();
-export type ZCodeMcpUiCancelCallParams = z.infer<typeof zcodeMcpUiCancelCallParamsSchema>;
-export const zcodeMcpUiCancelCallResultSchema = z.object({ cancelled: z.boolean() }).strict();
-export type ZCodeMcpUiCancelCallResult = z.infer<typeof zcodeMcpUiCancelCallResultSchema>;
+export type ZCodeMcpUiCancelCallParams = z.infer<
+  typeof zcodeMcpUiCancelCallParamsSchema
+>;
+export const zcodeMcpUiCancelCallResultSchema = z
+  .object({ cancelled: z.boolean() })
+  .strict();
+export type ZCodeMcpUiCancelCallResult = z.infer<
+  typeof zcodeMcpUiCancelCallResultSchema
+>;
 /** 页面发起的 resources/list、resources/templates/list、subscribe、unsubscribe 代理。 */
 export const zcodeMcpUiListResourcesParamsSchema = z
-  .object({ ...zcodeMcpUiPluginScopeShape, cursor: nonEmptyString.max(2048).optional() })
+  .object({
+    ...zcodeMcpUiPluginScopeShape,
+    cursor: nonEmptyString.max(2048).optional(),
+  })
   .strict();
-export type ZCodeMcpUiListResourcesParams = z.infer<typeof zcodeMcpUiListResourcesParamsSchema>;
+export type ZCodeMcpUiListResourcesParams = z.infer<
+  typeof zcodeMcpUiListResourcesParamsSchema
+>;
 const zcodeMcpUiResourceDescriptorSchema = z
   .object({
     uri: z.string(),
@@ -1061,7 +1222,9 @@ export const zcodeMcpUiListResourcesResultSchema = z
     nextCursor: z.string().optional(),
   })
   .strict();
-export type ZCodeMcpUiListResourcesResult = z.infer<typeof zcodeMcpUiListResourcesResultSchema>;
+export type ZCodeMcpUiListResourcesResult = z.infer<
+  typeof zcodeMcpUiListResourcesResultSchema
+>;
 export const zcodeMcpUiListResourceTemplatesResultSchema = z
   .object({
     resourceTemplates: z.array(
@@ -1106,14 +1269,20 @@ const zcodeMcpUiAppToolInstanceShape = {
 export const zcodeMcpUiRegisterAppToolsParamsSchema = z
   .object({
     ...zcodeMcpUiAppToolInstanceShape,
-    tools: z.array(mcpAppsAppToolDescriptorSchema).max(MCP_APPS_APP_TOOLS_MAX_PER_INSTANCE),
+    tools: z
+      .array(mcpAppsAppToolDescriptorSchema)
+      .max(MCP_APPS_APP_TOOLS_MAX_PER_INSTANCE),
   })
   .strict();
 export type ZCodeMcpUiRegisterAppToolsParams = z.infer<
   typeof zcodeMcpUiRegisterAppToolsParamsSchema
 >;
 export const zcodeMcpUiRegisterAppToolsResultSchema = z
-  .object({ tools: z.array(z.object({ name: z.string(), modelName: z.string() }).strict()) })
+  .object({
+    tools: z.array(
+      z.object({ name: z.string(), modelName: z.string() }).strict(),
+    ),
+  })
   .strict();
 export type ZCodeMcpUiRegisterAppToolsResult = z.infer<
   typeof zcodeMcpUiRegisterAppToolsResultSchema
@@ -1139,22 +1308,31 @@ export const zcodeMcpUiClaimAppToolCallParamsSchema = z
 export type ZCodeMcpUiClaimAppToolCallParams = z.infer<
   typeof zcodeMcpUiClaimAppToolCallParamsSchema
 >;
-export const zcodeMcpUiAppToolAcceptedResultSchema = z.object({ accepted: z.boolean() }).strict();
-export type ZCodeMcpUiAppToolAcceptedResult = z.infer<typeof zcodeMcpUiAppToolAcceptedResultSchema>;
+export const zcodeMcpUiAppToolAcceptedResultSchema = z
+  .object({ accepted: z.boolean() })
+  .strict();
+export type ZCodeMcpUiAppToolAcceptedResult = z.infer<
+  typeof zcodeMcpUiAppToolAcceptedResultSchema
+>;
 export const zcodeMcpUiResolveAppToolCallParamsSchema = z
   .object({
     ...zcodeMcpUiAppToolInstanceShape,
     callId: nonEmptyString.max(MCP_APPS_APP_TOOL_CALL_ID_MAX_CHARS),
     result: mcpAppsAppToolCallResultSchema.optional(),
     error: z
-      .object({ message: z.string().max(MCP_APPS_APP_TOOL_ERROR_MESSAGE_MAX_CHARS) })
+      .object({
+        message: z.string().max(MCP_APPS_APP_TOOL_ERROR_MESSAGE_MAX_CHARS),
+      })
       .strict()
       .optional(),
   })
   .strict()
-  .refine((value) => (value.result === undefined) !== (value.error === undefined), {
-    message: "exactly one of result or error is required",
-  });
+  .refine(
+    (value) => (value.result === undefined) !== (value.error === undefined),
+    {
+      message: "exactly one of result or error is required",
+    },
+  );
 export type ZCodeMcpUiResolveAppToolCallParams = z.infer<
   typeof zcodeMcpUiResolveAppToolCallParamsSchema
 >;
@@ -1166,7 +1344,9 @@ export const zcodeMcpUiCallToolResultSchema = z
     _meta: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
-export type ZCodeMcpUiCallToolResult = z.infer<typeof zcodeMcpUiCallToolResultSchema>;
+export type ZCodeMcpUiCallToolResult = z.infer<
+  typeof zcodeMcpUiCallToolResultSchema
+>;
 
 export const zcodeSessionImportMessageSchema = z
   .object({
@@ -1175,7 +1355,9 @@ export const zcodeSessionImportMessageSchema = z
     timestamp: timestampMsSchema.optional(),
   })
   .strict();
-export type ZCodeSessionImportMessage = z.infer<typeof zcodeSessionImportMessageSchema>;
+export type ZCodeSessionImportMessage = z.infer<
+  typeof zcodeSessionImportMessageSchema
+>;
 
 export const zcodeSessionImportHistorySchema = z.discriminatedUnion("source", [
   z
@@ -1198,7 +1380,9 @@ export const zcodeSessionImportHistorySchema = z.discriminatedUnion("source", [
           shareId: z.string().trim().min(1),
           contextId: z.string().trim().min(1).optional(),
           shareUrl: z.string().url().optional(),
-          status: z.enum(["pending", "reserved", "attached", "discarded"]).optional(),
+          status: z
+            .enum(["pending", "reserved", "attached", "discarded"])
+            .optional(),
           projectionSha256: z.string().regex(/^[0-9a-f]{64}$/u),
           artifactSetSha256: z.string().regex(/^[0-9a-f]{64}$/u),
           formatterVersion: z.literal(1),
@@ -1216,7 +1400,9 @@ export const zcodeSessionImportHistorySchema = z.discriminatedUnion("source", [
     })
     .strict(),
 ]);
-export type ZCodeSessionImportHistory = z.infer<typeof zcodeSessionImportHistorySchema>;
+export type ZCodeSessionImportHistory = z.infer<
+  typeof zcodeSessionImportHistorySchema
+>;
 
 export const zcodeThoughtLevelOptionSchema = z
   .object({
@@ -1231,13 +1417,18 @@ export const zcodeModelReasoningOptionsSchema = z
     defaultLevel: nonEmptyString.optional(),
   })
   .strict();
-export type ZCodeModelReasoningOptions = z.infer<typeof zcodeModelReasoningOptionsSchema>;
+export type ZCodeModelReasoningOptions = z.infer<
+  typeof zcodeModelReasoningOptionsSchema
+>;
 
-export const zcodeModelFormatPropertiesSchema = completeModelPropertiesDataSchema.pick({
-  inputFormat: true,
-  outputFormat: true,
-});
-export type ZCodeModelFormatProperties = z.infer<typeof zcodeModelFormatPropertiesSchema>;
+export const zcodeModelFormatPropertiesSchema =
+  completeModelPropertiesDataSchema.pick({
+    inputFormat: true,
+    outputFormat: true,
+  });
+export type ZCodeModelFormatProperties = z.infer<
+  typeof zcodeModelFormatPropertiesSchema
+>;
 
 export const zcodeModelOptionSchema = z
   .object({
@@ -1299,7 +1490,9 @@ export const zcodeProviderAccountAccessSchema = z
     entitled: z.boolean(),
   })
   .strict();
-export type ZCodeProviderAccountAccess = z.infer<typeof zcodeProviderAccountAccessSchema>;
+export type ZCodeProviderAccountAccess = z.infer<
+  typeof zcodeProviderAccountAccessSchema
+>;
 
 export type ZCodeSessionMode = z.infer<typeof zcodeSessionModeSchema>;
 export type ZCodeSessionKind = z.infer<typeof zcodeSessionKindSchema>;
@@ -1324,7 +1517,9 @@ export const zcodeSessionGoalStatsSchema = z
   })
   .strict();
 export type ZCodeSessionGoalStats = z.infer<typeof zcodeSessionGoalStatsSchema>;
-export type ZCodeSessionGoalVerification = z.infer<typeof zcodeSessionGoalVerificationSchema>;
+export type ZCodeSessionGoalVerification = z.infer<
+  typeof zcodeSessionGoalVerificationSchema
+>;
 export type ZCodeSessionGoalVerificationTimeline = z.infer<
   typeof zcodeSessionGoalVerificationTimelineSchema
 >;
@@ -1374,7 +1569,9 @@ export const zcodeSessionSettingsStateSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeSessionSettingsState = z.infer<typeof zcodeSessionSettingsStateSchema>;
+export type ZCodeSessionSettingsState = z.infer<
+  typeof zcodeSessionSettingsStateSchema
+>;
 export const zcodePendingPermissionSchema = z
   .object({
     requestId: nonEmptyString,
@@ -1388,7 +1585,9 @@ export const zcodePendingPermissionSchema = z
     requestedAt: timestampMsSchema,
   })
   .strict();
-export type ZCodePendingPermission = z.infer<typeof zcodePendingPermissionSchema>;
+export type ZCodePendingPermission = z.infer<
+  typeof zcodePendingPermissionSchema
+>;
 
 export const zcodeActiveToolCallSchema = z
   .object({
@@ -1426,7 +1625,9 @@ export const zcodeSessionProjectionSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeSessionProjection = z.infer<typeof zcodeSessionProjectionSchema>;
+export type ZCodeSessionProjection = z.infer<
+  typeof zcodeSessionProjectionSchema
+>;
 export type ZCodeToolState = z.infer<typeof zcodeToolStateSchema>;
 export const zcodeSlashCommandSchema = z
   .object({
@@ -1436,8 +1637,12 @@ export const zcodeSlashCommandSchema = z
     source: z.enum(["builtin", "custom"]).optional(),
   })
   .strict();
-export type ZCodeSessionApiRetryStatus = z.infer<typeof zcodeSessionApiRetryStatusSchema>;
-export type ZCodeSessionContextUsage = z.infer<typeof zcodeSessionContextUsageSchema>;
+export type ZCodeSessionApiRetryStatus = z.infer<
+  typeof zcodeSessionApiRetryStatusSchema
+>;
+export type ZCodeSessionContextUsage = z.infer<
+  typeof zcodeSessionContextUsageSchema
+>;
 export const zcodeModelStreamingKindSchema = z.enum([
   "start",
   "finish",
@@ -1485,7 +1690,9 @@ export const zcodeSessionStateSnapshotSchema = z
     slashCommands: z.array(zcodeSlashCommandSchema).optional(),
   })
   .strict();
-export type ZCodeSessionStateSnapshot = z.infer<typeof zcodeSessionStateSnapshotSchema>;
+export type ZCodeSessionStateSnapshot = z.infer<
+  typeof zcodeSessionStateSnapshotSchema
+>;
 
 export const zcodeEventEnvelopeSchema = z
   .object({
@@ -1508,48 +1715,59 @@ const zcodeComputerUseOperationEventBaseSchema = z
   })
   .strict();
 
-const zcodeComputerUseTurnStartedEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("turn-started"),
-  turnId: nonEmptyString,
-});
-const zcodeComputerUseTurnCompletedEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("turn-completed"),
-  turnId: nonEmptyString,
-});
-const zcodeComputerUseTurnFailedEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("turn-failed"),
-  turnId: nonEmptyString,
-});
-const zcodeComputerUseToolScheduledEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("tool-scheduled"),
-  turnId: nonEmptyString,
-  toolCallId: nonEmptyString,
-  toolName: nonEmptyString,
-  // 这个 cell 是否在用 Computer Use。只表达布尔事实，不再携带动作名——旧的
-  // operationAction 靠从模型源码里抽取动作名得到，SDK 面一变就整体失配（见
-  // bootstrap/src/zcode-protocol/computer-use-operation-event.ts 的 usesComputerUse）。
-  // 只挂在 scheduled 上：ToolCallStartedPayload 没有 input，start 时已拿不到模型源码。
-  computerUse: z.literal(true).optional(),
-});
-const zcodeComputerUseToolStartedEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("tool-started"),
-  turnId: nonEmptyString.optional(),
-  toolCallId: nonEmptyString,
-  toolName: nonEmptyString.optional(),
-});
-const zcodeComputerUseSessionClosedEventSchema = zcodeComputerUseOperationEventBaseSchema.extend({
-  kind: z.literal("session-closed"),
-});
+const zcodeComputerUseTurnStartedEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("turn-started"),
+    turnId: nonEmptyString,
+  });
+const zcodeComputerUseTurnCompletedEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("turn-completed"),
+    turnId: nonEmptyString,
+  });
+const zcodeComputerUseTurnFailedEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("turn-failed"),
+    turnId: nonEmptyString,
+  });
+const zcodeComputerUseToolScheduledEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("tool-scheduled"),
+    turnId: nonEmptyString,
+    toolCallId: nonEmptyString,
+    toolName: nonEmptyString,
+    // 这个 cell 是否在用 Computer Use。只表达布尔事实，不再携带动作名——旧的
+    // operationAction 靠从模型源码里抽取动作名得到，SDK 面一变就整体失配（见
+    // bootstrap/src/zcode-protocol/computer-use-operation-event.ts 的 usesComputerUse）。
+    // 只挂在 scheduled 上：ToolCallStartedPayload 没有 input，start 时已拿不到模型源码。
+    computerUse: z.literal(true).optional(),
+  });
+const zcodeComputerUseToolStartedEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("tool-started"),
+    turnId: nonEmptyString.optional(),
+    toolCallId: nonEmptyString,
+    toolName: nonEmptyString.optional(),
+  });
+const zcodeComputerUseSessionClosedEventSchema =
+  zcodeComputerUseOperationEventBaseSchema.extend({
+    kind: z.literal("session-closed"),
+  });
 
-export const zcodeComputerUseOperationEventSchema = z.discriminatedUnion("kind", [
-  zcodeComputerUseTurnStartedEventSchema,
-  zcodeComputerUseTurnCompletedEventSchema,
-  zcodeComputerUseTurnFailedEventSchema,
-  zcodeComputerUseToolScheduledEventSchema,
-  zcodeComputerUseToolStartedEventSchema,
-  zcodeComputerUseSessionClosedEventSchema,
-]);
-export type ZCodeComputerUseOperationEvent = z.infer<typeof zcodeComputerUseOperationEventSchema>;
+export const zcodeComputerUseOperationEventSchema = z.discriminatedUnion(
+  "kind",
+  [
+    zcodeComputerUseTurnStartedEventSchema,
+    zcodeComputerUseTurnCompletedEventSchema,
+    zcodeComputerUseTurnFailedEventSchema,
+    zcodeComputerUseToolScheduledEventSchema,
+    zcodeComputerUseToolStartedEventSchema,
+    zcodeComputerUseSessionClosedEventSchema,
+  ],
+);
+export type ZCodeComputerUseOperationEvent = z.infer<
+  typeof zcodeComputerUseOperationEventSchema
+>;
 
 export const zcodeSessionEventTypeSchema = z.enum([
   "session.created",
@@ -1655,8 +1873,15 @@ export const zcodeTurnStartedEventPayloadSchema = z
     attachments: z.array(jsonObjectSchema).optional(),
   })
   .strict();
-const zcodeTurnSteerSourceSchema = z.enum(["plan_approval_feedback", "workflow_refine_feedback"]);
-const zcodeTurnSteerCommandKindSchema = z.enum(["sendText", "sendGoalCommand", "compact"]);
+const zcodeTurnSteerSourceSchema = z.enum([
+  "plan_approval_feedback",
+  "workflow_refine_feedback",
+]);
+const zcodeTurnSteerCommandKindSchema = z.enum([
+  "sendText",
+  "sendGoalCommand",
+  "compact",
+]);
 const zcodeTurnSteerDeliverySchema = z.enum(["queue", "guide"]);
 
 export const zcodeTurnSteerQueuedEventPayloadSchema = z
@@ -1919,28 +2144,91 @@ function zcodeSessionEventEnvelopeFor<T extends ZCodeSessionEventType>(
 }
 
 export const zcodeSessionEventSchema = z.discriminatedUnion("type", [
-  zcodeSessionEventEnvelopeFor("session.created", zcodeSessionCreatedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("session.resumed", zcodeSessionResumedEventPayloadSchema),
+  zcodeSessionEventEnvelopeFor(
+    "session.created",
+    zcodeSessionCreatedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "session.resumed",
+    zcodeSessionResumedEventPayloadSchema,
+  ),
   zcodeSessionEventEnvelopeFor("session.updated", jsonObjectSchema),
-  zcodeSessionEventEnvelopeFor("session.titleUpdated", zcodeSessionTitleUpdatedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("session.closed", zcodeSessionClosedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("turn.started", zcodeTurnStartedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("turn.steerQueued", zcodeTurnSteerQueuedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("turn.steerDrained", zcodeTurnSteerDrainedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("turn.completed", zcodeTurnCompletedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("turn.failed", zcodeTurnFailedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("message.upserted", zcodeMessageUpsertedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("message.removed", zcodeMessageRemovedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("part.started", zcodeMessagePartUpsertedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("part.delta", zcodeMessagePartDeltaEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("part.upserted", zcodeMessagePartUpsertedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("part.removed", zcodeMessagePartRemovedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("model.streaming", zcodeModelStreamingEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("tool.updated", zcodeToolUpdatedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("permission.requested", zcodePermissionRequestedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("permission.resolved", zcodePermissionResolvedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("userInput.requested", zcodeUserInputRequestedEventPayloadSchema),
-  zcodeSessionEventEnvelopeFor("userInput.resolved", zcodeUserInputResolvedEventPayloadSchema),
+  zcodeSessionEventEnvelopeFor(
+    "session.titleUpdated",
+    zcodeSessionTitleUpdatedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "session.closed",
+    zcodeSessionClosedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "turn.started",
+    zcodeTurnStartedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "turn.steerQueued",
+    zcodeTurnSteerQueuedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "turn.steerDrained",
+    zcodeTurnSteerDrainedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "turn.completed",
+    zcodeTurnCompletedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "turn.failed",
+    zcodeTurnFailedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "message.upserted",
+    zcodeMessageUpsertedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "message.removed",
+    zcodeMessageRemovedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "part.started",
+    zcodeMessagePartUpsertedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "part.delta",
+    zcodeMessagePartDeltaEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "part.upserted",
+    zcodeMessagePartUpsertedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "part.removed",
+    zcodeMessagePartRemovedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "model.streaming",
+    zcodeModelStreamingEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "tool.updated",
+    zcodeToolUpdatedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "permission.requested",
+    zcodePermissionRequestedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "permission.resolved",
+    zcodePermissionResolvedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "userInput.requested",
+    zcodeUserInputRequestedEventPayloadSchema,
+  ),
+  zcodeSessionEventEnvelopeFor(
+    "userInput.resolved",
+    zcodeUserInputResolvedEventPayloadSchema,
+  ),
   zcodeSessionEventEnvelopeFor("checkpoint.created", jsonObjectSchema),
   zcodeSessionEventEnvelopeFor("rewind.triggered", jsonObjectSchema),
   zcodeSessionEventEnvelopeFor("streamRecovery.updated", jsonObjectSchema),
@@ -1968,7 +2256,9 @@ export const zcodeStateUpdatedNotificationSchema = z
     patch: z.unknown(),
   })
   .strict();
-export type ZCodeStateUpdatedNotification = z.infer<typeof zcodeStateUpdatedNotificationSchema>;
+export type ZCodeStateUpdatedNotification = z.infer<
+  typeof zcodeStateUpdatedNotificationSchema
+>;
 
 export const zcodeSessionSubscribeParamsSchema = z
   .object({
@@ -1978,7 +2268,9 @@ export const zcodeSessionSubscribeParamsSchema = z
     includeSnapshot: z.boolean().default(false),
   })
   .strict();
-export type ZCodeSessionSubscribeParams = z.infer<typeof zcodeSessionSubscribeParamsSchema>;
+export type ZCodeSessionSubscribeParams = z.infer<
+  typeof zcodeSessionSubscribeParamsSchema
+>;
 
 export const zcodeSessionSubscribeResultSchema = z
   .object({
@@ -2007,15 +2299,21 @@ const zcodeSessionSubagentBaseSchema = z
   })
   .strict();
 
-export const zcodeSessionRunningSubagentSchema = zcodeSessionSubagentBaseSchema.extend({
-  status: z.enum(["running", "waiting", "blocked"]),
-});
-export type ZCodeSessionRunningSubagent = z.infer<typeof zcodeSessionRunningSubagentSchema>;
+export const zcodeSessionRunningSubagentSchema =
+  zcodeSessionSubagentBaseSchema.extend({
+    status: z.enum(["running", "waiting", "blocked"]),
+  });
+export type ZCodeSessionRunningSubagent = z.infer<
+  typeof zcodeSessionRunningSubagentSchema
+>;
 
-export const zcodeSessionEndedSubagentSchema = zcodeSessionSubagentBaseSchema.extend({
-  status: z.enum(["success", "failed", "cancelled", "lost"]),
-});
-export type ZCodeSessionEndedSubagent = z.infer<typeof zcodeSessionEndedSubagentSchema>;
+export const zcodeSessionEndedSubagentSchema =
+  zcodeSessionSubagentBaseSchema.extend({
+    status: z.enum(["success", "failed", "cancelled", "lost"]),
+  });
+export type ZCodeSessionEndedSubagent = z.infer<
+  typeof zcodeSessionEndedSubagentSchema
+>;
 
 export const zcodeSessionSubagentsResultSchema = z
   .object({
@@ -2031,7 +2329,9 @@ export const zcodeSessionSubagentsResultSchema = z
       .strict(),
   })
   .strict();
-export type ZCodeSessionSubagentsResult = z.infer<typeof zcodeSessionSubagentsResultSchema>;
+export type ZCodeSessionSubagentsResult = z.infer<
+  typeof zcodeSessionSubagentsResultSchema
+>;
 /** 服务端 feature key 的取值域在协议里的 zod 形态（packages/shared/src/dynamic-workflow-feature.ts）。 */
 export const zcodeDynamicWorkflowModeSchema = z.enum(DYNAMIC_WORKFLOW_MODES);
 
@@ -2082,7 +2382,9 @@ export const zcodeSessionCreateParamsSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeSessionCreateParams = z.infer<typeof zcodeSessionCreateParamsSchema>;
+export type ZCodeSessionCreateParams = z.infer<
+  typeof zcodeSessionCreateParamsSchema
+>;
 
 export const zcodeSessionResumeParamsSchema = z
   .object({
@@ -2102,7 +2404,9 @@ export const zcodeSessionResumeParamsSchema = z
     dynamicWorkflowMode: zcodeDynamicWorkflowModeSchema.optional(),
   })
   .strict();
-export type ZCodeSessionResumeParams = z.infer<typeof zcodeSessionResumeParamsSchema>;
+export type ZCodeSessionResumeParams = z.infer<
+  typeof zcodeSessionResumeParamsSchema
+>;
 
 export const zcodeSessionListParamsSchema = z
   .object({
@@ -2111,7 +2415,9 @@ export const zcodeSessionListParamsSchema = z
     limit: z.number().int().positive().optional(),
   })
   .strict();
-export type ZCodeSessionListParams = z.infer<typeof zcodeSessionListParamsSchema>;
+export type ZCodeSessionListParams = z.infer<
+  typeof zcodeSessionListParamsSchema
+>;
 
 export const zcodeSessionSubagentsParamsSchema = z
   .object({
@@ -2120,7 +2426,9 @@ export const zcodeSessionSubagentsParamsSchema = z
     endedLimit: z.number().int().positive().max(100).default(20),
   })
   .strict();
-export type ZCodeSessionSubagentsParams = z.infer<typeof zcodeSessionSubagentsParamsSchema>;
+export type ZCodeSessionSubagentsParams = z.infer<
+  typeof zcodeSessionSubagentsParamsSchema
+>;
 
 export const zcodeUsageStatsParamsSchema = z
   .object({
@@ -2148,7 +2456,9 @@ export const zcodeTaskTokenUsageResultSchema = z
     inputBaselineBySource: z.record(z.string(), z.number().int().nonnegative()),
   })
   .strict();
-export type ZCodeTaskTokenUsageResult = z.infer<typeof zcodeTaskTokenUsageResultSchema>;
+export type ZCodeTaskTokenUsageResult = z.infer<
+  typeof zcodeTaskTokenUsageResultSchema
+>;
 
 export const zcodeSessionReadParamsSchema = z
   .object({
@@ -2161,7 +2471,9 @@ export const zcodeSessionReadParamsSchema = z
     contentProfile: z.enum(["full", "index"]).optional(),
   })
   .strict();
-export type ZCodeSessionReadParams = z.infer<typeof zcodeSessionReadParamsSchema>;
+export type ZCodeSessionReadParams = z.infer<
+  typeof zcodeSessionReadParamsSchema
+>;
 
 export const zcodeSessionMessagesParamsSchema = z
   .object({
@@ -2172,7 +2484,9 @@ export const zcodeSessionMessagesParamsSchema = z
     direction: z.enum(["forward", "backward"]).optional(),
   })
   .strict();
-export type ZCodeSessionMessagesParams = z.infer<typeof zcodeSessionMessagesParamsSchema>;
+export type ZCodeSessionMessagesParams = z.infer<
+  typeof zcodeSessionMessagesParamsSchema
+>;
 
 export const zcodeSessionEventsParamsSchema = z
   .object({
@@ -2181,7 +2495,9 @@ export const zcodeSessionEventsParamsSchema = z
     limit: z.number().int().positive().optional(),
   })
   .strict();
-export type ZCodeSessionEventsParams = z.infer<typeof zcodeSessionEventsParamsSchema>;
+export type ZCodeSessionEventsParams = z.infer<
+  typeof zcodeSessionEventsParamsSchema
+>;
 
 export const zcodeSessionRuntimePreferencesScopeSchema = z.enum([
   "runtime-materialization",
@@ -2197,7 +2513,10 @@ export {
   type SubagentRuntimeConfig,
 } from "../subagent-runtime-config.js";
 export const zcodeSubagentsReadRuntimeConfigParamsSchema = z
-  .object({ sessionId: nonEmptyString, workspace: zcodeWorkspaceRefSchema.optional() })
+  .object({
+    sessionId: nonEmptyString,
+    workspace: zcodeWorkspaceRefSchema.optional(),
+  })
   .strict();
 
 // session/readReplyLanguage：CLI 收集输入附件时读取 Agent 回复语言设置（docs/i18n/agent-reply-language.md）。
@@ -2225,11 +2544,17 @@ export type ZCodeSessionRequestRuntimePreferencesParams = z.infer<
   typeof zcodeSessionRequestRuntimePreferencesParamsSchema
 >;
 
-export const DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY = "preflight-v1" as const;
+export const DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY =
+  "preflight-v1" as const;
 
 // 3.12.2：legacy 仅为旧协议接收兼容；Runtime 一律归一为上面的共享默认策略。
-export const zcodeModelContextBudgetStrategySchema = z.enum(["legacy", "preflight-v1"]);
-export type ZCodeModelContextBudgetStrategy = z.infer<typeof zcodeModelContextBudgetStrategySchema>;
+export const zcodeModelContextBudgetStrategySchema = z.enum([
+  "legacy",
+  "preflight-v1",
+]);
+export type ZCodeModelContextBudgetStrategy = z.infer<
+  typeof zcodeModelContextBudgetStrategySchema
+>;
 
 export const zcodeSessionRuntimePreferencesResultSchema = z
   .object({
@@ -2266,7 +2591,9 @@ export const zcodeBrowserAmbientContextSchema = z
     currentUrl: z.string().trim().min(1).max(4096).optional(),
   })
   .strict();
-export type ZCodeBrowserAmbientContext = z.infer<typeof zcodeBrowserAmbientContextSchema>;
+export type ZCodeBrowserAmbientContext = z.infer<
+  typeof zcodeBrowserAmbientContextSchema
+>;
 
 export const zcodeSessionSendParamsSchema = z
   .object({
@@ -2317,7 +2644,9 @@ export const zcodeSessionSendResultSchema = z
     stateRevision: z.number().int().nonnegative(),
   })
   .strict();
-export type ZCodeSessionSendResult = z.infer<typeof zcodeSessionSendResultSchema>;
+export type ZCodeSessionSendResult = z.infer<
+  typeof zcodeSessionSendResultSchema
+>;
 
 export const zcodeSessionHistoryTargetSchema = z.discriminatedUnion("kind", [
   z
@@ -2344,7 +2673,9 @@ export const zcodeSessionHistoryTargetSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
-export type ZCodeSessionHistoryTarget = z.infer<typeof zcodeSessionHistoryTargetSchema>;
+export type ZCodeSessionHistoryTarget = z.infer<
+  typeof zcodeSessionHistoryTargetSchema
+>;
 
 export const zcodeSessionForkParamsSchema = z
   .object({
@@ -2355,7 +2686,9 @@ export const zcodeSessionForkParamsSchema = z
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .strict();
-export type ZCodeSessionForkParams = z.infer<typeof zcodeSessionForkParamsSchema>;
+export type ZCodeSessionForkParams = z.infer<
+  typeof zcodeSessionForkParamsSchema
+>;
 
 export const zcodeSessionForkResultSchema = z
   .object({
@@ -2367,7 +2700,9 @@ export const zcodeSessionForkResultSchema = z
     snapshot: zcodeSessionStateSnapshotSchema,
   })
   .strict();
-export type ZCodeSessionForkResult = z.infer<typeof zcodeSessionForkResultSchema>;
+export type ZCodeSessionForkResult = z.infer<
+  typeof zcodeSessionForkResultSchema
+>;
 
 export const zcodeSessionCompactParamsSchema = z
   .object({
@@ -2377,7 +2712,9 @@ export const zcodeSessionCompactParamsSchema = z
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .strict();
-export type ZCodeSessionCompactParams = z.infer<typeof zcodeSessionCompactParamsSchema>;
+export type ZCodeSessionCompactParams = z.infer<
+  typeof zcodeSessionCompactParamsSchema
+>;
 
 export const zcodeSessionCompactResultSchema = z
   .object({
@@ -2393,7 +2730,9 @@ export const zcodeSessionCompactResultSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeSessionCompactResult = z.infer<typeof zcodeSessionCompactResultSchema>;
+export type ZCodeSessionCompactResult = z.infer<
+  typeof zcodeSessionCompactResultSchema
+>;
 
 export const zcodeSessionGoalActionSchema = z.enum([
   "show",
@@ -2403,7 +2742,9 @@ export const zcodeSessionGoalActionSchema = z.enum([
   "resume",
   "clear",
 ]);
-export type ZCodeSessionGoalAction = z.infer<typeof zcodeSessionGoalActionSchema>;
+export type ZCodeSessionGoalAction = z.infer<
+  typeof zcodeSessionGoalActionSchema
+>;
 
 export const zcodeSessionGoalParamsSchema = z
   .object({
@@ -2414,7 +2755,9 @@ export const zcodeSessionGoalParamsSchema = z
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .strict();
-export type ZCodeSessionGoalParams = z.infer<typeof zcodeSessionGoalParamsSchema>;
+export type ZCodeSessionGoalParams = z.infer<
+  typeof zcodeSessionGoalParamsSchema
+>;
 
 export const zcodeSessionGoalResultSchema = z
   .object({
@@ -2423,7 +2766,9 @@ export const zcodeSessionGoalResultSchema = z
     startedTurn: z.boolean().optional(),
   })
   .strict();
-export type ZCodeSessionGoalResult = z.infer<typeof zcodeSessionGoalResultSchema>;
+export type ZCodeSessionGoalResult = z.infer<
+  typeof zcodeSessionGoalResultSchema
+>;
 
 export const zcodeSessionStopParamsSchema = z
   .object({
@@ -2500,7 +2845,9 @@ export const zcodeSessionSetModelParamsSchema = z
     persistAsWorkspaceLastUsed: z.boolean().default(true),
   })
   .strict();
-export type ZCodeSessionSetModelParams = z.infer<typeof zcodeSessionSetModelParamsSchema>;
+export type ZCodeSessionSetModelParams = z.infer<
+  typeof zcodeSessionSetModelParamsSchema
+>;
 
 export const zcodeSessionSetThoughtLevelParamsSchema = z
   .object({
@@ -2521,7 +2868,9 @@ export const zcodeSessionSetModeParamsSchema = z
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .strict();
-export type ZCodeSessionSetModeParams = z.infer<typeof zcodeSessionSetModeParamsSchema>;
+export type ZCodeSessionSetModeParams = z.infer<
+  typeof zcodeSessionSetModeParamsSchema
+>;
 
 export const zcodeSessionCloseParamsSchema = z
   .object({
@@ -2529,13 +2878,17 @@ export const zcodeSessionCloseParamsSchema = z
     expectedPersistence: zcodeSessionPersistenceSchema.optional(),
   })
   .strict();
-export type ZCodeSessionCloseParams = z.infer<typeof zcodeSessionCloseParamsSchema>;
+export type ZCodeSessionCloseParams = z.infer<
+  typeof zcodeSessionCloseParamsSchema
+>;
 export const zcodeSessionCloseResultSchema = z
   .object({
     closed: z.boolean().optional(),
   })
   .strict();
-export type ZCodeSessionCloseResult = z.infer<typeof zcodeSessionCloseResultSchema>;
+export type ZCodeSessionCloseResult = z.infer<
+  typeof zcodeSessionCloseResultSchema
+>;
 /**
  * 卸载 cwd 位于 directory 内的全部驻留会话；任一会话忙时全部不卸载（docs/git/worktree.md §8.3）。
  * 随 worktreeCwd 能力提供。
@@ -2562,7 +2915,9 @@ export const zcodeWorkspacePresentationSchema = z
     slashCommands: z.array(zcodeSlashCommandSchema),
   })
   .strict();
-export type ZCodeWorkspacePresentation = z.infer<typeof zcodeWorkspacePresentationSchema>;
+export type ZCodeWorkspacePresentation = z.infer<
+  typeof zcodeWorkspacePresentationSchema
+>;
 const workspaceHookSha256DigestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 export const zcodeWorkspaceHookTrustGrantParamsSchema = z
   .object({
@@ -2643,9 +2998,12 @@ export const zcodeWorkspaceGenerateTextParamsSchema = z
     operationId: nonEmptyString.optional(),
   })
   .strict()
-  .refine((value) => value.prompt !== undefined || value.messages !== undefined, {
-    message: "prompt 或 messages 至少需要提供一个",
-  });
+  .refine(
+    (value) => value.prompt !== undefined || value.messages !== undefined,
+    {
+      message: "prompt 或 messages 至少需要提供一个",
+    },
+  );
 export const zcodeWorkspaceGenerateTextResultSchema = z
   .object({
     text: z.string(),
@@ -2676,8 +3034,12 @@ export const zcodeWorkspaceGenerateTextResultSchema = z
 export type ZCodeWorkspaceGenerateTextParams = z.infer<
   typeof zcodeWorkspaceGenerateTextParamsSchema
 >;
-export type ZCodeWorkspaceModelMessage = z.infer<typeof zcodeWorkspaceModelMessageSchema>;
-export type ZCodeWorkspaceModelTool = z.infer<typeof zcodeWorkspaceModelToolSchema>;
+export type ZCodeWorkspaceModelMessage = z.infer<
+  typeof zcodeWorkspaceModelMessageSchema
+>;
+export type ZCodeWorkspaceModelTool = z.infer<
+  typeof zcodeWorkspaceModelToolSchema
+>;
 export type ZCodeWorkspaceGenerateTextResult = z.infer<
   typeof zcodeWorkspaceGenerateTextResultSchema
 >;
@@ -2740,15 +3102,21 @@ export const zcodeAcpProbeModelsResultSchema = z
     agentVersion: z.string().nullable().optional(),
   })
   .strict();
-export type ZCodeAcpProbeModelsParams = z.infer<typeof zcodeAcpProbeModelsParamsSchema>;
-export type ZCodeAcpProbeModelsResult = z.infer<typeof zcodeAcpProbeModelsResultSchema>;
+export type ZCodeAcpProbeModelsParams = z.infer<
+  typeof zcodeAcpProbeModelsParamsSchema
+>;
+export type ZCodeAcpProbeModelsResult = z.infer<
+  typeof zcodeAcpProbeModelsResultSchema
+>;
 
 /** 轻量 agentInfo 探针（§20）：设置页版本显示，不建会话。 */
 export const zcodeAcpProbeAgentInfoResultSchema = z.object({
   agentName: z.string().nullable(),
   agentVersion: z.string().nullable(),
 });
-export type ZCodeAcpProbeAgentInfoResult = z.infer<typeof zcodeAcpProbeAgentInfoResultSchema>;
+export type ZCodeAcpProbeAgentInfoResult = z.infer<
+  typeof zcodeAcpProbeAgentInfoResultSchema
+>;
 
 export const zcodeProviderUpdateAccountConfigParamsSchema = z
   .object({
@@ -2761,7 +3129,12 @@ export const zcodeProviderUpdateAccountConfigParamsSchema = z
       z.string(),
       z
         .object({
-          availability: z.enum(["available", "pending", "unavailable", "unknown"]),
+          availability: z.enum([
+            "available",
+            "pending",
+            "unavailable",
+            "unknown",
+          ]),
           entitled: z.boolean(),
           unavailableReason: accountProviderUnavailableReasonSchema.optional(),
           current: z.boolean().optional(),
@@ -2805,7 +3178,9 @@ export const zcodeInteractionPreferencesSchema = z
     askUserQuestionAutoResolutionEnabled: z.boolean(),
   })
   .strict();
-export type ZCodeInteractionPreferences = z.infer<typeof zcodeInteractionPreferencesSchema>;
+export type ZCodeInteractionPreferences = z.infer<
+  typeof zcodeInteractionPreferencesSchema
+>;
 
 export const zcodeWorkspaceUpdateInteractionPreferencesParamsSchema = z
   .object({
@@ -2833,7 +3208,9 @@ export const zcodeModelIoPreferencesSchema = z
     fullRetentionEnabled: z.boolean(),
   })
   .strict();
-export type ZCodeModelIoPreferences = z.infer<typeof zcodeModelIoPreferencesSchema>;
+export type ZCodeModelIoPreferences = z.infer<
+  typeof zcodeModelIoPreferencesSchema
+>;
 
 export const zcodeWorkspaceUpdateModelIoPreferencesParamsSchema = z
   .object({
@@ -2914,7 +3291,9 @@ export const zcodePermissionRequestParamsSchema = z
     options: z.array(zcodePermissionOptionSchema).min(1),
   })
   .strict();
-export type ZCodePermissionRequestParams = z.infer<typeof zcodePermissionRequestParamsSchema>;
+export type ZCodePermissionRequestParams = z.infer<
+  typeof zcodePermissionRequestParamsSchema
+>;
 
 /** Agent 请求 app 枚举当前 workspace/session 可达且已完成握手的 browser backend。 */
 export const zcodeBrowserListParamsSchema = z
@@ -2930,10 +3309,14 @@ export const zcodeBrowserListParamsSchema = z
     sessionContext: browserSessionContextKindSchema,
   })
   .strict();
-export type ZCodeBrowserListParams = z.infer<typeof zcodeBrowserListParamsSchema>;
+export type ZCodeBrowserListParams = z.infer<
+  typeof zcodeBrowserListParamsSchema
+>;
 
 export const zcodeBrowserListResultSchema = browserBackendListResultSchema;
-export type ZCodeBrowserListResult = z.infer<typeof zcodeBrowserListResultSchema>;
+export type ZCodeBrowserListResult = z.infer<
+  typeof zcodeBrowserListResultSchema
+>;
 
 /** Agent 把一条 browser-use 命令发送给 app 执行。 */
 export const zcodeBrowserExecuteParamsSchema = z
@@ -2953,12 +3336,16 @@ export const zcodeBrowserExecuteParamsSchema = z
     command: browserCommandSchema,
   })
   .strict();
-export type ZCodeBrowserExecuteParams = z.infer<typeof zcodeBrowserExecuteParamsSchema>;
+export type ZCodeBrowserExecuteParams = z.infer<
+  typeof zcodeBrowserExecuteParamsSchema
+>;
 
 // browser command result 是 app/agent 的同源协议结果；其中 duplicate_request_id 用于在真正维护
 // pending/running 生命周期的边界拒绝 correlation key 冲突，不能依赖上游 UUID 概率保证。
 export const zcodeBrowserExecuteResultSchema = browserCommandResultSchema;
-export type ZCodeBrowserExecuteResult = z.infer<typeof zcodeBrowserExecuteResultSchema>;
+export type ZCodeBrowserExecuteResult = z.infer<
+  typeof zcodeBrowserExecuteResultSchema
+>;
 
 export const zcodeUserInputOptionSchema = z
   .object({
@@ -2976,7 +3363,9 @@ export const zcodeUserInputQuestionSchema = z
     multiSelect: z.boolean().optional(),
   })
   .strict();
-export type ZCodeUserInputQuestion = z.infer<typeof zcodeUserInputQuestionSchema>;
+export type ZCodeUserInputQuestion = z.infer<
+  typeof zcodeUserInputQuestionSchema
+>;
 
 export const zcodeUserInputRequestParamsSchema = z
   .object({
@@ -2992,7 +3381,9 @@ export const zcodeUserInputRequestParamsSchema = z
     schema: z.unknown().optional(),
   })
   .strict();
-export type ZCodeUserInputRequestParams = z.infer<typeof zcodeUserInputRequestParamsSchema>;
+export type ZCodeUserInputRequestParams = z.infer<
+  typeof zcodeUserInputRequestParamsSchema
+>;
 
 export const zcodeUserInputResponseSchema = z
   .object({
@@ -3001,9 +3392,13 @@ export const zcodeUserInputResponseSchema = z
     reason: z.string().optional(),
   })
   .strict();
-export type ZCodeUserInputResponse = z.infer<typeof zcodeUserInputResponseSchema>;
+export type ZCodeUserInputResponse = z.infer<
+  typeof zcodeUserInputResponseSchema
+>;
 
-export const zcodeProviderRuntimeHeadersRequestReasonSchema = z.enum(requestVerificationReasons);
+export const zcodeProviderRuntimeHeadersRequestReasonSchema = z.enum(
+  requestVerificationReasons,
+);
 export const zcodeProviderRuntimeHeadersRequestParamsSchema = z
   .object({
     requestId: nonEmptyString,
@@ -3053,32 +3448,35 @@ export const zcodeProviderRuntimeHeadersErrorCode = {
   configInvalid: "request_verification_config_invalid",
 } as const;
 
-export const zcodeProviderRuntimeHeadersResponseSchema = z.discriminatedUnion("headersApplied", [
-  z
-    .object({
-      headersApplied: z.literal(true),
-      // 合并重接：成功必须携带当前请求的鉴权材料，不依赖旧 Registry 已被写入。
-      requestAuth: z
-        .object({
-          apiKey: nonEmptyString.optional(),
-          apiKeyId: z.string().trim().min(1).optional(),
-          accountScope: z
-            .string()
-            .regex(/^[a-f0-9]{64}$/)
-            .optional(),
-          headers: z.record(nonEmptyString, nonEmptyString).optional(),
-        })
-        .strict(),
-      errorMessage: nonEmptyString.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      headersApplied: z.literal(false),
-      errorMessage: nonEmptyString.optional(),
-    })
-    .strict(),
-]);
+export const zcodeProviderRuntimeHeadersResponseSchema = z.discriminatedUnion(
+  "headersApplied",
+  [
+    z
+      .object({
+        headersApplied: z.literal(true),
+        // 合并重接：成功必须携带当前请求的鉴权材料，不依赖旧 Registry 已被写入。
+        requestAuth: z
+          .object({
+            apiKey: nonEmptyString.optional(),
+            apiKeyId: z.string().trim().min(1).optional(),
+            accountScope: z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional(),
+            headers: z.record(nonEmptyString, nonEmptyString).optional(),
+          })
+          .strict(),
+        errorMessage: nonEmptyString.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        headersApplied: z.literal(false),
+        errorMessage: nonEmptyString.optional(),
+      })
+      .strict(),
+  ],
+);
 export type ZCodeProviderRuntimeHeadersResponse = z.infer<
   typeof zcodeProviderRuntimeHeadersResponseSchema
 >;
@@ -3133,28 +3531,37 @@ export const zcodeOfficialMcpAuthFailureReasonSchema = z.enum(
   OFFICIAL_MCP_AUTH_PORT_FAILURE_REASONS,
 );
 
-export const zcodeOfficialMcpAuthHeadersResponseSchema = z.discriminatedUnion("ok", [
-  z
-    .object({
-      ok: z.literal(true),
-      headers: z.record(z.string(), z.string()),
-    })
-    .strict(),
-  z
-    .object({
-      ok: z.literal(false),
-      reason: zcodeOfficialMcpAuthFailureReasonSchema,
-    })
-    .strict(),
-]);
+export const zcodeOfficialMcpAuthHeadersResponseSchema = z.discriminatedUnion(
+  "ok",
+  [
+    z
+      .object({
+        ok: z.literal(true),
+        headers: z.record(z.string(), z.string()),
+      })
+      .strict(),
+    z
+      .object({
+        ok: z.literal(false),
+        reason: zcodeOfficialMcpAuthFailureReasonSchema,
+      })
+      .strict(),
+  ],
+);
 export type ZCodeOfficialMcpAuthHeadersResponse = z.infer<
   typeof zcodeOfficialMcpAuthHeadersResponseSchema
 >;
 
 // ── Plugin management (list + enable/disable) ──
 // 镜像 @zcode/contracts 的 PluginMetadata, 仅保留 UI 需要的可序列化字段。
-export const zcodePluginOptionValueSchema = z.union([z.string(), z.number(), z.boolean()]);
-export type ZCodePluginOptionValue = z.infer<typeof zcodePluginOptionValueSchema>;
+export const zcodePluginOptionValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+]);
+export type ZCodePluginOptionValue = z.infer<
+  typeof zcodePluginOptionValueSchema
+>;
 export const zcodePluginScopeSchema = z.enum(["user", "workspace"]);
 export type ZCodePluginScope = z.infer<typeof zcodePluginScopeSchema>;
 export const zcodePluginHookDetailSchema = z
@@ -3180,15 +3587,27 @@ export const zcodePluginUserConfigOptionSchema = z
     required: z.boolean().optional(),
     sensitive: z.boolean().optional(),
     title: z.string().optional(),
-    type: z.enum(["string", "number", "boolean", "directory", "file"]).optional(),
+    type: z
+      .enum(["string", "number", "boolean", "directory", "file"])
+      .optional(),
   })
   .strict();
-export type ZCodePluginUserConfigOption = z.infer<typeof zcodePluginUserConfigOptionSchema>;
+export type ZCodePluginUserConfigOption = z.infer<
+  typeof zcodePluginUserConfigOptionSchema
+>;
 
 // 组件类型与详情弹窗/市场详情共用的分组顺序保持一致：agent / command / skill / hook / mcp。
 // 注意：这三个 schema 必须定义在 zcodePluginInfoSchema 之前，因为后者（.strict()）的 components 字段引用了它们。
-export const zcodePluginComponentKindSchema = z.enum(["agent", "command", "skill", "hook", "mcp"]);
-export type ZCodePluginComponentKind = z.infer<typeof zcodePluginComponentKindSchema>;
+export const zcodePluginComponentKindSchema = z.enum([
+  "agent",
+  "command",
+  "skill",
+  "hook",
+  "mcp",
+]);
+export type ZCodePluginComponentKind = z.infer<
+  typeof zcodePluginComponentKindSchema
+>;
 
 export const zcodePluginComponentItemSchema = z
   .object({
@@ -3203,7 +3622,9 @@ export const zcodePluginComponentGroupSchema = z
     items: z.array(zcodePluginComponentItemSchema),
   })
   .strict();
-export type ZCodePluginComponentGroup = z.infer<typeof zcodePluginComponentGroupSchema>;
+export type ZCodePluginComponentGroup = z.infer<
+  typeof zcodePluginComponentGroupSchema
+>;
 
 export const zcodePluginUiSurfaceSchema = z
   .object({
@@ -3232,7 +3653,9 @@ export const zcodePluginWorkspaceTrustSchema = z
     declarationDigest: z.string().regex(/^[a-f0-9]{64}$/u),
   })
   .strict();
-export type ZCodePluginWorkspaceTrust = z.infer<typeof zcodePluginWorkspaceTrustSchema>;
+export type ZCodePluginWorkspaceTrust = z.infer<
+  typeof zcodePluginWorkspaceTrustSchema
+>;
 
 export const zcodePluginInfoSchema = z
   .object({
@@ -3262,8 +3685,12 @@ export const zcodePluginInfoSchema = z
     // 插件的持久数据目录（CLI 的 PluginMetadata.dataPath，与 ${ZCODE_PLUGIN_DATA} 同值）。
     // 扩展的 ctx.extension.dataPath 只取它，App 不自己拼路径；旧 CLI 不报告时缺省。
     dataPath: z.string().optional(),
-    userConfig: z.record(z.string(), zcodePluginUserConfigOptionSchema).optional(),
-    configuredOptions: z.record(z.string(), zcodePluginOptionValueSchema).optional(),
+    userConfig: z
+      .record(z.string(), zcodePluginUserConfigOptionSchema)
+      .optional(),
+    configuredOptions: z
+      .record(z.string(), zcodePluginOptionValueSchema)
+      .optional(),
     // 缺省表示 package 可用；missing 用于保留已声明但目标 Host 尚未物化的配置行。
     packageStatus: z.literal("missing").optional(),
     rootSource: zcodePluginScopeSchema.optional(),
@@ -3296,7 +3723,9 @@ export const zcodePluginsListResultSchema = z
     diagnostics: z.array(zcodePluginDiagnosticSchema),
   })
   .strict();
-export type ZCodePluginsListResult = z.infer<typeof zcodePluginsListResultSchema>;
+export type ZCodePluginsListResult = z.infer<
+  typeof zcodePluginsListResultSchema
+>;
 
 // ── 插件 UI 面板入口──
 // 工作区级只读投影：已启用插件清单 `ui.surfaces[]` 的合法条目；插件启停后 host 重新拉取。
@@ -3383,7 +3812,9 @@ export const zcodeSkillReferenceCatalogEntrySchema = z
     pluginName: nonEmptyString.optional(),
   })
   .strict();
-export type ZCodeSkillReferenceCatalogEntry = z.infer<typeof zcodeSkillReferenceCatalogEntrySchema>;
+export type ZCodeSkillReferenceCatalogEntry = z.infer<
+  typeof zcodeSkillReferenceCatalogEntrySchema
+>;
 
 export const zcodeSkillsReferenceCatalogParamsSchema = z
   .object({
@@ -3411,8 +3842,15 @@ export type ZCodeSkillsReferenceCatalogResult = z.infer<
 // `<cwd>/.zcode/workflows/`（挂载时快照会漏掉手改的文件）。形状与 @zcode/contracts 的
 // saved-workflow.ts 逐字对齐——依赖方向是 contracts → shared，所以这里结构化地再声明一遍，
 // 而不是 import；两边的 strict 形状由 bootstrap 侧的协议测试互相钉住。
-export const zcodeSavedWorkflowArgTypeSchema = z.enum(["string", "number", "boolean", "json"]);
-export type ZCodeSavedWorkflowArgType = z.infer<typeof zcodeSavedWorkflowArgTypeSchema>;
+export const zcodeSavedWorkflowArgTypeSchema = z.enum([
+  "string",
+  "number",
+  "boolean",
+  "json",
+]);
+export type ZCodeSavedWorkflowArgType = z.infer<
+  typeof zcodeSavedWorkflowArgTypeSchema
+>;
 export const zcodeSavedWorkflowArgDeclarationSchema = z
   .object({
     type: zcodeSavedWorkflowArgTypeSchema,
@@ -3438,7 +3876,9 @@ export const zcodeSavedWorkflowMetaSchema = z
     args: zcodeSavedWorkflowArgsDeclarationSchema.optional(),
   })
   .strict();
-export type ZCodeSavedWorkflowMeta = z.infer<typeof zcodeSavedWorkflowMetaSchema>;
+export type ZCodeSavedWorkflowMeta = z.infer<
+  typeof zcodeSavedWorkflowMetaSchema
+>;
 // 声明式工作流（`.workflow.yaml`）：支持并行分组，每步独立选择执行方式、ACP/模型与技能。
 // 规格见 docs/declarative-workflows.md。
 export const zcodeDeclarativeWorkflowAcpSchema = z
@@ -3449,10 +3889,14 @@ export const zcodeDeclarativeWorkflowAcpSchema = z
     reasoningEffort: nonEmptyString.optional(),
   })
   .strict()
-  .refine((acp) => acp.thoughtLevel === undefined || acp.reasoningEffort === undefined, {
-    message: "thoughtLevel and reasoningEffort are mutually exclusive",
-    path: [],
-  });
+  .refine(
+    (acp) =>
+      acp.thoughtLevel === undefined || acp.reasoningEffort === undefined,
+    {
+      message: "thoughtLevel and reasoningEffort are mutually exclusive",
+      path: [],
+    },
+  );
 export const zcodeDeclarativeWorkflowStepSchema = z
   .object({
     name: nonEmptyString.optional(),
@@ -3467,17 +3911,27 @@ export const zcodeDeclarativeWorkflowStepSchema = z
   .strict()
   .refine(
     (step) => {
-      if (step.execution === "session" && (step.model !== undefined || step.acp !== undefined))
+      if (
+        step.execution === "session" &&
+        (step.model !== undefined || step.acp !== undefined)
+      )
         return false;
       if (step.model !== undefined && step.acp !== undefined) return false;
-      const backend = step.backend ?? (step.acp === undefined ? "native" : "acp");
-      if (backend === "inherit") return step.model === undefined && step.acp === undefined;
+      const backend =
+        step.backend ?? (step.acp === undefined ? "native" : "acp");
+      if (backend === "inherit")
+        return step.model === undefined && step.acp === undefined;
       if (backend === "acp") return step.acp !== undefined;
       return step.acp === undefined;
     },
-    { message: "invalid workflow step execution/model/acp combination", path: [] },
+    {
+      message: "invalid workflow step execution/model/acp combination",
+      path: [],
+    },
   );
-export type ZCodeDeclarativeWorkflowStep = z.infer<typeof zcodeDeclarativeWorkflowStepSchema>;
+export type ZCodeDeclarativeWorkflowStep = z.infer<
+  typeof zcodeDeclarativeWorkflowStepSchema
+>;
 export const zcodeDeclarativeWorkflowSchema = z
   .object({
     description: nonEmptyString,
@@ -3489,13 +3943,19 @@ export const zcodeDeclarativeWorkflowSchema = z
     message: "the first workflow step cannot run in parallel",
     path: ["steps", 0, "parallelWithPrevious"],
   });
-export type ZCodeDeclarativeWorkflow = z.infer<typeof zcodeDeclarativeWorkflowSchema>;
+export type ZCodeDeclarativeWorkflow = z.infer<
+  typeof zcodeDeclarativeWorkflowSchema
+>;
 // 保存定义的格式；缺省（旧数据）即脚本档。
 export const zcodeSavedWorkflowKindSchema = z.enum(["script", "declarative"]);
-export type ZCodeSavedWorkflowKind = z.infer<typeof zcodeSavedWorkflowKindSchema>;
+export type ZCodeSavedWorkflowKind = z.infer<
+  typeof zcodeSavedWorkflowKindSchema
+>;
 // 作用域两档：项目档落 `<cwd>/.zcode/workflows/`、全局档落 agent 机器的 `~/.zcode/workflows/`。作用域由文件所在目录推得，frontmatter 不存 scope。
 export const zcodeSavedWorkflowScopeSchema = z.enum(["project", "global"]);
-export type ZCodeSavedWorkflowScope = z.infer<typeof zcodeSavedWorkflowScopeSchema>;
+export type ZCodeSavedWorkflowScope = z.infer<
+  typeof zcodeSavedWorkflowScopeSchema
+>;
 /** 列表卡片缩略链的步骤摘要（docs/declarative-workflows.md「独立菜单」）：只带展示所需
  * 字段，prompt / 技能 / 思考级别不进 list 响应。声明式档才填；老 CLI 不发，缺席即退化渲染。 */
 export const zcodeSavedWorkflowStepSummarySchema = z
@@ -3511,7 +3971,9 @@ export const zcodeSavedWorkflowStepSummarySchema = z
     parallelWithPrevious: z.boolean().optional(),
   })
   .strict();
-export type ZCodeSavedWorkflowStepSummary = z.infer<typeof zcodeSavedWorkflowStepSummarySchema>;
+export type ZCodeSavedWorkflowStepSummary = z.infer<
+  typeof zcodeSavedWorkflowStepSummarySchema
+>;
 export const zcodeSavedWorkflowEntrySchema = z
   .object({
     name: nonEmptyString,
@@ -3524,11 +3986,15 @@ export const zcodeSavedWorkflowEntrySchema = z
     steps: z.array(zcodeSavedWorkflowStepSummarySchema).optional(),
   })
   .strict();
-export type ZCodeSavedWorkflowEntry = z.infer<typeof zcodeSavedWorkflowEntrySchema>;
+export type ZCodeSavedWorkflowEntry = z.infer<
+  typeof zcodeSavedWorkflowEntrySchema
+>;
 export const zcodeSavedWorkflowInvalidEntrySchema = z
   .object({ path: nonEmptyString, reason: nonEmptyString })
   .strict();
-export type ZCodeSavedWorkflowInvalidEntry = z.infer<typeof zcodeSavedWorkflowInvalidEntrySchema>;
+export type ZCodeSavedWorkflowInvalidEntry = z.infer<
+  typeof zcodeSavedWorkflowInvalidEntrySchema
+>;
 /** 名字非法 / 未找到 / frontmatter 坏 / 读错——与 core store 的 resolve 失败四态逐字对应；
  * target_exists / write_error 仅 workflows/put 使用（同名未允许覆盖 / 写盘失败）。 */
 export const zcodeSavedWorkflowFailureReasonSchema = z.enum([
@@ -3539,7 +4005,9 @@ export const zcodeSavedWorkflowFailureReasonSchema = z.enum([
   "target_exists",
   "write_error",
 ]);
-export type ZCodeSavedWorkflowFailureReason = z.infer<typeof zcodeSavedWorkflowFailureReasonSchema>;
+export type ZCodeSavedWorkflowFailureReason = z.infer<
+  typeof zcodeSavedWorkflowFailureReasonSchema
+>;
 const zcodeSavedWorkflowFailureSchema = z
   .object({
     ok: z.literal(false),
@@ -3558,7 +4026,9 @@ export const zcodeWorkflowsListParamsSchema = z
     scope: zcodeSavedWorkflowScopeSchema.optional(),
   })
   .strict();
-export type ZCodeWorkflowsListParams = z.infer<typeof zcodeWorkflowsListParamsSchema>;
+export type ZCodeWorkflowsListParams = z.infer<
+  typeof zcodeWorkflowsListParamsSchema
+>;
 export const zcodeWorkflowsListResultSchema = z
   .object({
     workflows: z.array(zcodeSavedWorkflowEntrySchema),
@@ -3567,7 +4037,9 @@ export const zcodeWorkflowsListResultSchema = z
     dir: nonEmptyString,
   })
   .strict();
-export type ZCodeWorkflowsListResult = z.infer<typeof zcodeWorkflowsListResultSchema>;
+export type ZCodeWorkflowsListResult = z.infer<
+  typeof zcodeWorkflowsListResultSchema
+>;
 
 export const zcodeWorkflowsGetParamsSchema = z
   .object({
@@ -3577,7 +4049,9 @@ export const zcodeWorkflowsGetParamsSchema = z
     scope: zcodeSavedWorkflowScopeSchema.optional(),
   })
   .strict();
-export type ZCodeWorkflowsGetParams = z.infer<typeof zcodeWorkflowsGetParamsSchema>;
+export type ZCodeWorkflowsGetParams = z.infer<
+  typeof zcodeWorkflowsGetParamsSchema
+>;
 export const zcodeWorkflowsGetResultSchema = z.union([
   z
     .object({
@@ -3602,7 +4076,9 @@ export const zcodeWorkflowsGetResultSchema = z.union([
     .strict(),
   zcodeSavedWorkflowFailureSchema,
 ]);
-export type ZCodeWorkflowsGetResult = z.infer<typeof zcodeWorkflowsGetResultSchema>;
+export type ZCodeWorkflowsGetResult = z.infer<
+  typeof zcodeWorkflowsGetResultSchema
+>;
 
 // 声明式工作流的创建 / 全量更新（GUI 编辑器保存）。只写 `.workflow.yaml`；
 // 同名已存在（任一格式）且未传 overwrite 时拒绝。
@@ -3615,7 +4091,9 @@ export const zcodeWorkflowsPutParamsSchema = z
     overwrite: z.boolean().optional(),
   })
   .strict();
-export type ZCodeWorkflowsPutParams = z.infer<typeof zcodeWorkflowsPutParamsSchema>;
+export type ZCodeWorkflowsPutParams = z.infer<
+  typeof zcodeWorkflowsPutParamsSchema
+>;
 export const zcodeWorkflowsPutResultSchema = z.union([
   z
     .object({
@@ -3627,7 +4105,9 @@ export const zcodeWorkflowsPutResultSchema = z.union([
     .strict(),
   zcodeSavedWorkflowFailureSchema,
 ]);
-export type ZCodeWorkflowsPutResult = z.infer<typeof zcodeWorkflowsPutResultSchema>;
+export type ZCodeWorkflowsPutResult = z.infer<
+  typeof zcodeWorkflowsPutResultSchema
+>;
 
 export const zcodeWorkflowsUpdateMetaParamsSchema = z
   .object({
@@ -3638,12 +4118,16 @@ export const zcodeWorkflowsUpdateMetaParamsSchema = z
     scope: zcodeSavedWorkflowScopeSchema.optional(),
   })
   .strict();
-export type ZCodeWorkflowsUpdateMetaParams = z.infer<typeof zcodeWorkflowsUpdateMetaParamsSchema>;
+export type ZCodeWorkflowsUpdateMetaParams = z.infer<
+  typeof zcodeWorkflowsUpdateMetaParamsSchema
+>;
 export const zcodeWorkflowsUpdateMetaResultSchema = z.union([
   z.object({ ok: z.literal(true), path: nonEmptyString }).strict(),
   zcodeSavedWorkflowFailureSchema,
 ]);
-export type ZCodeWorkflowsUpdateMetaResult = z.infer<typeof zcodeWorkflowsUpdateMetaResultSchema>;
+export type ZCodeWorkflowsUpdateMetaResult = z.infer<
+  typeof zcodeWorkflowsUpdateMetaResultSchema
+>;
 
 export const zcodeWorkflowsDeleteParamsSchema = z
   .object({
@@ -3653,12 +4137,16 @@ export const zcodeWorkflowsDeleteParamsSchema = z
     scope: zcodeSavedWorkflowScopeSchema.optional(),
   })
   .strict();
-export type ZCodeWorkflowsDeleteParams = z.infer<typeof zcodeWorkflowsDeleteParamsSchema>;
+export type ZCodeWorkflowsDeleteParams = z.infer<
+  typeof zcodeWorkflowsDeleteParamsSchema
+>;
 export const zcodeWorkflowsDeleteResultSchema = z.union([
   z.object({ ok: z.literal(true), path: nonEmptyString }).strict(),
   zcodeSavedWorkflowFailureSchema,
 ]);
-export type ZCodeWorkflowsDeleteResult = z.infer<typeof zcodeWorkflowsDeleteResultSchema>;
+export type ZCodeWorkflowsDeleteResult = z.infer<
+  typeof zcodeWorkflowsDeleteResultSchema
+>;
 
 export const ZCODE_WORKFLOWS_RUNS_MAX_LIMIT = 50;
 export const zcodeWorkflowsRunsParamsSchema = z
@@ -3673,7 +4161,9 @@ export const zcodeWorkflowsRunsParamsSchema = z
     scope: zcodeSavedWorkflowScopeSchema.optional(),
   })
   .strict();
-export type ZCodeWorkflowsRunsParams = z.infer<typeof zcodeWorkflowsRunsParamsSchema>;
+export type ZCodeWorkflowsRunsParams = z.infer<
+  typeof zcodeWorkflowsRunsParamsSchema
+>;
 // 三终态词汇：errored = 脚本之错，stopped = 被停下（可恢复）。
 export const zcodeSavedWorkflowRunStatusSchema = z.enum([
   "pending",
@@ -3682,7 +4172,9 @@ export const zcodeSavedWorkflowRunStatusSchema = z.enum([
   "errored",
   "stopped",
 ]);
-export type ZCodeSavedWorkflowRunStatus = z.infer<typeof zcodeSavedWorkflowRunStatusSchema>;
+export type ZCodeSavedWorkflowRunStatus = z.infer<
+  typeof zcodeSavedWorkflowRunStatusSchema
+>;
 export const zcodeSavedWorkflowRunStopReasonSchema = z.enum([
   "user",
   "model",
@@ -3699,7 +4191,9 @@ export const zcodeSavedWorkflowRunProgressSchema = z
     currentPhase: z.string().min(1).max(256).optional(),
   })
   .strict();
-export type ZCodeSavedWorkflowRunProgress = z.infer<typeof zcodeSavedWorkflowRunProgressSchema>;
+export type ZCodeSavedWorkflowRunProgress = z.infer<
+  typeof zcodeSavedWorkflowRunProgressSchema
+>;
 export const zcodeSavedWorkflowRunSchema = z
   .object({
     runId: nonEmptyString,
@@ -3729,7 +4223,14 @@ export const zcodeSavedWorkflowRunSchema = z
         z
           .object({
             id: nonEmptyString,
-            kind: z.enum(["file", "markdown", "chart", "table", "metrics", "board"]),
+            kind: z.enum([
+              "file",
+              "markdown",
+              "chart",
+              "table",
+              "metrics",
+              "board",
+            ]),
             title: z.string().optional(),
             version: z.number(),
             contentType: z.string().optional(),
@@ -3748,7 +4249,9 @@ export const zcodeWorkflowsRunsResultSchema = z
     truncated: z.literal(true).optional(),
   })
   .strict();
-export type ZCodeWorkflowsRunsResult = z.infer<typeof zcodeWorkflowsRunsResultSchema>;
+export type ZCodeWorkflowsRunsResult = z.infer<
+  typeof zcodeWorkflowsRunsResultSchema
+>;
 
 // workflows/move：把本机全局根的同名文件搬到 `workspace` 项目根。**只此一向**：项目→全局不是搬文件而是模型的概括（「提升为
 // 全局」在该项目开新会话、经 SaveWorkflow 另存），所以没有 `to` 参数。同机同用户，rename 优先、EXDEV
@@ -3760,7 +4263,9 @@ export const zcodeWorkflowsMoveParamsSchema = z
     name: nonEmptyString,
   })
   .strict();
-export type ZCodeWorkflowsMoveParams = z.infer<typeof zcodeWorkflowsMoveParamsSchema>;
+export type ZCodeWorkflowsMoveParams = z.infer<
+  typeof zcodeWorkflowsMoveParamsSchema
+>;
 export const zcodeWorkflowsMoveResultSchema = z.union([
   z
     .object({
@@ -3776,13 +4281,21 @@ export const zcodeWorkflowsMoveResultSchema = z.union([
       ok: z.literal(false),
       // target_exists：目标档已有同名（move 不覆盖）；not_found：源档没有这个名字；
       // read_error / write_error：搬运时的 I/O 失败；invalid_name：名字先验没过。
-      reason: z.enum(["invalid_name", "not_found", "target_exists", "read_error", "write_error"]),
+      reason: z.enum([
+        "invalid_name",
+        "not_found",
+        "target_exists",
+        "read_error",
+        "write_error",
+      ]),
       path: z.string().optional(),
       detail: z.string().optional(),
     })
     .strict(),
 ]);
-export type ZCodeWorkflowsMoveResult = z.infer<typeof zcodeWorkflowsMoveResultSchema>;
+export type ZCodeWorkflowsMoveResult = z.infer<
+  typeof zcodeWorkflowsMoveResultSchema
+>;
 
 // ── 从一次 run 保存工作流（docs/dynamic-workflow/transcript-and-notifications.md「Saving the
 // run, and running it again」）──
@@ -3791,8 +4304,13 @@ export type ZCodeWorkflowsMoveResult = z.infer<typeof zcodeWorkflowsMoveResultSc
 // 修订过的 run 存下的是**结算它的**那一份，而工具行入参被快照裁成预览的老对话也照样存得出
 // 同样的字节。名字合法性、覆盖、遮��与类型检查全部复用 SaveWorkflow 的同一套实现（不变式 3）。
 /** 另一档已有同名定义（遮蔽事实）；与 contracts 的 SavedWorkflowShadowing 逐字对齐。 */
-export const zcodeSavedWorkflowShadowingSchema = z.enum(["hides_global", "hidden_by_project"]);
-export type ZCodeSavedWorkflowShadowing = z.infer<typeof zcodeSavedWorkflowShadowingSchema>;
+export const zcodeSavedWorkflowShadowingSchema = z.enum([
+  "hides_global",
+  "hidden_by_project",
+]);
+export type ZCodeSavedWorkflowShadowing = z.infer<
+  typeof zcodeSavedWorkflowShadowingSchema
+>;
 
 export const zcodeWorkflowsSaveParamsSchema = z
   .object({
@@ -3809,7 +4327,9 @@ export const zcodeWorkflowsSaveParamsSchema = z
     overwrite: z.boolean().optional(),
   })
   .strict();
-export type ZCodeWorkflowsSaveParams = z.infer<typeof zcodeWorkflowsSaveParamsSchema>;
+export type ZCodeWorkflowsSaveParams = z.infer<
+  typeof zcodeWorkflowsSaveParamsSchema
+>;
 export const zcodeWorkflowsSaveResultSchema = z.union([
   z
     .object({
@@ -3840,7 +4360,9 @@ export const zcodeWorkflowsSaveResultSchema = z.union([
     })
     .strict(),
 ]);
-export type ZCodeWorkflowsSaveResult = z.infer<typeof zcodeWorkflowsSaveResultSchema>;
+export type ZCodeWorkflowsSaveResult = z.infer<
+  typeof zcodeWorkflowsSaveResultSchema
+>;
 
 // ── 一次 run 对应哪个已保存工作流 ──
 // 完成卡的「已保存」芯片与「再次运行」都问这一个问题，而答案**推导得来、不记在卡上**：重开
@@ -3849,9 +4371,14 @@ export type ZCodeWorkflowsSaveResult = z.infer<typeof zcodeWorkflowsSaveResultSc
 // 因此会自动不再算数。
 /** 转写自对话的候选：模型用 `SaveWorkflow` 存过、并在入参里认领了这次 run。 */
 export const zcodeWorkflowsForRunCandidateSchema = z
-  .object({ name: nonEmptyString, scope: zcodeSavedWorkflowScopeSchema.optional() })
+  .object({
+    name: nonEmptyString,
+    scope: zcodeSavedWorkflowScopeSchema.optional(),
+  })
   .strict();
-export type ZCodeWorkflowsForRunCandidate = z.infer<typeof zcodeWorkflowsForRunCandidateSchema>;
+export type ZCodeWorkflowsForRunCandidate = z.infer<
+  typeof zcodeWorkflowsForRunCandidateSchema
+>;
 /** 候选上界：一次 run 在一段对话里被存过的次数远小于它。 */
 export const ZCODE_WORKFLOWS_FOR_RUN_MAX_CANDIDATES = 8;
 export const zcodeWorkflowsForRunParamsSchema = z
@@ -3864,7 +4391,9 @@ export const zcodeWorkflowsForRunParamsSchema = z
       .optional(),
   })
   .strict();
-export type ZCodeWorkflowsForRunParams = z.infer<typeof zcodeWorkflowsForRunParamsSchema>;
+export type ZCodeWorkflowsForRunParams = z.infer<
+  typeof zcodeWorkflowsForRunParamsSchema
+>;
 export const zcodeWorkflowsForRunResultSchema = z
   .object({
     /** 命中的定义；缺席即这次 run 还没有对应的已保存工作流。 */
@@ -3875,7 +4404,9 @@ export const zcodeWorkflowsForRunResultSchema = z
     runArgs: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
-export type ZCodeWorkflowsForRunResult = z.infer<typeof zcodeWorkflowsForRunResultSchema>;
+export type ZCodeWorkflowsForRunResult = z.infer<
+  typeof zcodeWorkflowsForRunResultSchema
+>;
 
 // 推荐 Prompt 的可信插件解析：UI 不拆解 stableId，也不从旧目录快照推断可安装性。
 export const zcodePluginSuggestedReferenceStatusSchema = z.enum([
@@ -3898,7 +4429,9 @@ export const zcodePluginOperationStateSchema = z.enum([
   "complete",
   "failed",
 ]);
-export type ZCodePluginOperationState = z.infer<typeof zcodePluginOperationStateSchema>;
+export type ZCodePluginOperationState = z.infer<
+  typeof zcodePluginOperationStateSchema
+>;
 export const zcodePluginOperationProgressNotificationSchema = z
   .object({
     operationId: nonEmptyString,
@@ -3935,7 +4468,9 @@ export const zcodePluginsSetEnabledResultSchema = z
     enabled: z.boolean(),
   })
   .strict();
-export type ZCodePluginsSetEnabledResult = z.infer<typeof zcodePluginsSetEnabledResultSchema>;
+export type ZCodePluginsSetEnabledResult = z.infer<
+  typeof zcodePluginsSetEnabledResultSchema
+>;
 
 /** 信任或撤销一个项目目录插件；只写目标 Host 的用户域记录，对新会话生效。 */
 export const zcodePluginsWorkspaceTrustParamsSchema = z
@@ -3950,7 +4485,10 @@ export const zcodePluginsWorkspaceTrustResultSchema = z
   .object({
     accepted: z.boolean(),
     reasonCode: z
-      .enum(["workspace_plugin_declaration_changed", "workspace_plugin_trust_unavailable"])
+      .enum([
+        "workspace_plugin_declaration_changed",
+        "workspace_plugin_trust_unavailable",
+      ])
       .optional(),
   })
   .strict();
@@ -3969,14 +4507,18 @@ export const zcodePluginExtensionSummarySchema = z
     grants: z.array(z.string()),
   })
   .strict();
-export type ZCodePluginExtensionSummary = z.infer<typeof zcodePluginExtensionSummarySchema>;
+export type ZCodePluginExtensionSummary = z.infer<
+  typeof zcodePluginExtensionSummarySchema
+>;
 
 // 商店信息（Store Listing）：目录条目携带的展示性元数据（显示名/icon/分类/作者/链接/hero/
 // 示例提示词），全部可选，UI 缺失时按降级矩阵处理（字母头像/隐藏区块/省略信息行）。
 // i18n 采用 `<字段>I18n` map，locale 解析复用 shared 的 plugin-display-name helper。
 /** 插件商店定向展示的区域：`cn` 国内登录入口，`global` 海外登录入口。 */
 export const zcodePluginStoreRegionSchema = z.enum(["cn", "global"]);
-export type ZCodePluginStoreRegion = z.infer<typeof zcodePluginStoreRegionSchema>;
+export type ZCodePluginStoreRegion = z.infer<
+  typeof zcodePluginStoreRegionSchema
+>;
 
 export const zcodePluginStoreListingSchema = z
   .object({
@@ -4012,7 +4554,9 @@ export const zcodePluginStoreListingSchema = z
     regions: z.array(zcodePluginStoreRegionSchema).optional(),
   })
   .strict();
-export type ZCodePluginStoreListing = z.infer<typeof zcodePluginStoreListingSchema>;
+export type ZCodePluginStoreListing = z.infer<
+  typeof zcodePluginStoreListingSchema
+>;
 
 export const zcodePluginsResolveSuggestedReferenceResultSchema = z
   .object({
@@ -4028,13 +4572,22 @@ export const zcodePluginsResolveSuggestedReferenceResultSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if (value.status !== "ready" && value.status !== "disabled" && value.status !== "missing") {
+    if (
+      value.status !== "ready" &&
+      value.status !== "disabled" &&
+      value.status !== "missing"
+    ) {
       return;
     }
-    if (!value.marketplace || !value.pluginName || value.sourceTrust !== "official") {
+    if (
+      !value.marketplace ||
+      !value.pluginName ||
+      value.sourceTrust !== "official"
+    ) {
       context.addIssue({
         code: "custom",
-        message: "actionable suggested Plugin results require trusted install identity",
+        message:
+          "actionable suggested Plugin results require trusted install identity",
       });
     }
   });
@@ -4063,7 +4616,9 @@ export const zcodePluginMarketplaceSummarySchema = z
       .optional(),
   })
   .strict();
-export type ZCodePluginMarketplaceSummary = z.infer<typeof zcodePluginMarketplaceSummarySchema>;
+export type ZCodePluginMarketplaceSummary = z.infer<
+  typeof zcodePluginMarketplaceSummarySchema
+>;
 
 export const zcodeAvailablePluginSummarySchema = z
   .object({
@@ -4077,7 +4632,9 @@ export const zcodeAvailablePluginSummarySchema = z
     listing: zcodePluginStoreListingSchema.optional(),
   })
   .strict();
-export type ZCodeAvailablePluginSummary = z.infer<typeof zcodeAvailablePluginSummarySchema>;
+export type ZCodeAvailablePluginSummary = z.infer<
+  typeof zcodeAvailablePluginSummarySchema
+>;
 
 export const zcodeInstalledPluginSummarySchema = z
   .object({
@@ -4092,12 +4649,16 @@ export const zcodeInstalledPluginSummarySchema = z
     installedAt: z.string().optional(),
     componentTypes: z.array(z.string()).optional(),
     hookDetails: z.array(zcodePluginHookDetailSchema).optional(),
-    updateStatus: z.enum(["none", "update-available", "version-changed"]).optional(),
+    updateStatus: z
+      .enum(["none", "update-available", "version-changed"])
+      .optional(),
     latestVersion: z.string().optional(),
     listing: zcodePluginStoreListingSchema.optional(),
   })
   .strict();
-export type ZCodeInstalledPluginSummary = z.infer<typeof zcodeInstalledPluginSummarySchema>;
+export type ZCodeInstalledPluginSummary = z.infer<
+  typeof zcodeInstalledPluginSummarySchema
+>;
 
 export const zcodePluginsOverviewParamsSchema = z
   .object({
@@ -4122,7 +4683,9 @@ export const zcodePluginsOverviewResultSchema = z
       .strict(),
   })
   .strict();
-export type ZCodePluginsOverviewResult = z.infer<typeof zcodePluginsOverviewResultSchema>;
+export type ZCodePluginsOverviewResult = z.infer<
+  typeof zcodePluginsOverviewResultSchema
+>;
 
 export const zcodePluginsMarketplaceAddParamsSchema = z
   .object({
@@ -4200,7 +4763,9 @@ export const zcodePluginsInstallResultSchema = z
     diagnostics: z.array(zcodePluginDiagnosticSchema),
   })
   .strict();
-export type ZCodePluginsInstallResult = z.infer<typeof zcodePluginsInstallResultSchema>;
+export type ZCodePluginsInstallResult = z.infer<
+  typeof zcodePluginsInstallResultSchema
+>;
 
 export const zcodePluginsUninstallResultSchema = z
   .object({
@@ -4208,7 +4773,9 @@ export const zcodePluginsUninstallResultSchema = z
     diagnostics: z.array(zcodePluginDiagnosticSchema),
   })
   .strict();
-export type ZCodePluginsUninstallResult = z.infer<typeof zcodePluginsUninstallResultSchema>;
+export type ZCodePluginsUninstallResult = z.infer<
+  typeof zcodePluginsUninstallResultSchema
+>;
 
 export const zcodePluginsUpdateParamsSchema = z
   .object({
@@ -4249,7 +4816,9 @@ export const zcodePluginsConfigureResultSchema = z
     diagnostics: z.array(zcodePluginDiagnosticSchema),
   })
   .strict();
-export type ZCodePluginsConfigureResult = z.infer<typeof zcodePluginsConfigureResultSchema>;
+export type ZCodePluginsConfigureResult = z.infer<
+  typeof zcodePluginsConfigureResultSchema
+>;
 
 export const zcodePluginsResetConfigParamsSchema = z
   .object({
@@ -4258,7 +4827,9 @@ export const zcodePluginsResetConfigParamsSchema = z
     scope: zcodePluginScopeSchema.optional(),
   })
   .strict();
-export type ZCodePluginsResetConfigParams = z.infer<typeof zcodePluginsResetConfigParamsSchema>;
+export type ZCodePluginsResetConfigParams = z.infer<
+  typeof zcodePluginsResetConfigParamsSchema
+>;
 
 export const zcodePluginsValidateParamsSchema = z
   .object({
@@ -4281,7 +4852,9 @@ export const zcodePluginsValidateResultSchema = z
       .strict(),
   })
   .strict();
-export type ZCodePluginsValidateResult = z.infer<typeof zcodePluginsValidateResultSchema>;
+export type ZCodePluginsValidateResult = z.infer<
+  typeof zcodePluginsValidateResultSchema
+>;
 
 // plugins/describe：按需枚举单个插件的组件「名称 + 描述」。
 // 已安装插件读本地缓存目录；未安装候选按需解析/临时 clone 源后枚举再清理。
@@ -4308,7 +4881,9 @@ export const zcodePluginsDescribeResultSchema = z
       .optional(),
   })
   .strict();
-export type ZCodePluginsDescribeResult = z.infer<typeof zcodePluginsDescribeResultSchema>;
+export type ZCodePluginsDescribeResult = z.infer<
+  typeof zcodePluginsDescribeResultSchema
+>;
 
 export const zcodeAutomationScheduleRuleSchema = z
   .object({
@@ -4324,7 +4899,9 @@ export const zcodeAutomationScheduleRuleSchema = z
     monthlyMode: z.enum(["date", "weekday"]).optional(),
   })
   .strict();
-export type ZCodeAutomationScheduleRuleProtocol = z.infer<typeof zcodeAutomationScheduleRuleSchema>;
+export type ZCodeAutomationScheduleRuleProtocol = z.infer<
+  typeof zcodeAutomationScheduleRuleSchema
+>;
 
 /** 会话侧长间隔周期 carrier 的 unit 枚举（与 scheduleRule.unit 同集）。 */
 export const zcodeAutomationIntervalUnitSchema = z.enum([
@@ -4357,7 +4934,9 @@ export const zcodeAutomationProtocolSchema = z
     scheduleRule: zcodeAutomationScheduleRuleSchema.optional(),
   })
   .strict();
-export type ZCodeAutomationProtocol = z.infer<typeof zcodeAutomationProtocolSchema>;
+export type ZCodeAutomationProtocol = z.infer<
+  typeof zcodeAutomationProtocolSchema
+>;
 
 export const zcodeAutomationCreateParamsSchema = z
   .object({
@@ -4379,29 +4958,50 @@ export const zcodeAutomationCreateParamsSchema = z
   })
   .strict()
   // intervalUnit 与 interval 必须配对提交（只传一个无法确定真实间隔）。
-  .refine((input) => (input.intervalUnit === undefined) === (input.interval === undefined), {
-    message: "intervalUnit and interval must be set together",
-    path: ["interval"],
-  })
+  .refine(
+    (input) =>
+      (input.intervalUnit === undefined) === (input.interval === undefined),
+    {
+      message: "intervalUnit and interval must be set together",
+      path: ["interval"],
+    },
+  )
   // 周期 carrier 与一次性相对延迟语义冲突，禁止同传。
-  .refine((input) => input.intervalUnit === undefined || input.relativeDelayMinutes === undefined, {
-    message: "intervalUnit cannot combine with a relative delayMinutes",
-    path: ["intervalUnit"],
-  })
-  .refine((input) => input.intervalUnit === undefined || input.recurring !== false, {
-    message: "intervalUnit is a recurring carrier and cannot combine with recurring=false",
-    path: ["recurring"],
-  })
-  .refine((input) => input.intervalUnit === undefined || input.maxRuns === undefined, {
-    message: "intervalUnit is a recurring carrier and cannot combine with maxRuns",
-    path: ["maxRuns"],
-  });
-export type ZCodeAutomationCreateProtocolParams = z.infer<typeof zcodeAutomationCreateParamsSchema>;
+  .refine(
+    (input) =>
+      input.intervalUnit === undefined ||
+      input.relativeDelayMinutes === undefined,
+    {
+      message: "intervalUnit cannot combine with a relative delayMinutes",
+      path: ["intervalUnit"],
+    },
+  )
+  .refine(
+    (input) => input.intervalUnit === undefined || input.recurring !== false,
+    {
+      message:
+        "intervalUnit is a recurring carrier and cannot combine with recurring=false",
+      path: ["recurring"],
+    },
+  )
+  .refine(
+    (input) => input.intervalUnit === undefined || input.maxRuns === undefined,
+    {
+      message:
+        "intervalUnit is a recurring carrier and cannot combine with maxRuns",
+      path: ["maxRuns"],
+    },
+  );
+export type ZCodeAutomationCreateProtocolParams = z.infer<
+  typeof zcodeAutomationCreateParamsSchema
+>;
 
 export const zcodeAutomationCreateResultSchema = z
   .object({ automation: zcodeAutomationProtocolSchema })
   .strict();
-export type ZCodeAutomationCreateProtocolResult = z.infer<typeof zcodeAutomationCreateResultSchema>;
+export type ZCodeAutomationCreateProtocolResult = z.infer<
+  typeof zcodeAutomationCreateResultSchema
+>;
 
 export const zcodeAutomationUpdateParamsSchema = z
   .object({
@@ -4431,19 +5031,30 @@ export const zcodeAutomationUpdateParamsSchema = z
     message: "clearing maxRuns requires recurring=true",
     path: ["maxRuns"],
   })
-  .refine((input) => input.recurring !== true || typeof input.maxRuns !== "number", {
-    message: "recurring=true cannot be combined with a numeric maxRuns",
-    path: ["maxRuns"],
-  })
+  .refine(
+    (input) => input.recurring !== true || typeof input.maxRuns !== "number",
+    {
+      message: "recurring=true cannot be combined with a numeric maxRuns",
+      path: ["maxRuns"],
+    },
+  )
   // intervalUnit 与 interval 必须配对提交（同 create 侧语义）。
-  .refine((input) => (input.intervalUnit === undefined) === (input.interval === undefined), {
-    message: "intervalUnit and interval must be set together",
-    path: ["interval"],
-  })
-  .refine((input) => input.intervalUnit === undefined || input.recurring !== false, {
-    message: "intervalUnit is a recurring carrier and cannot combine with recurring=false",
-    path: ["recurring"],
-  })
+  .refine(
+    (input) =>
+      (input.intervalUnit === undefined) === (input.interval === undefined),
+    {
+      message: "intervalUnit and interval must be set together",
+      path: ["interval"],
+    },
+  )
+  .refine(
+    (input) => input.intervalUnit === undefined || input.recurring !== false,
+    {
+      message:
+        "intervalUnit is a recurring carrier and cannot combine with recurring=false",
+      path: ["recurring"],
+    },
+  )
   .refine(
     (input) =>
       input.intervalUnit === undefined ||
@@ -4455,23 +5066,34 @@ export const zcodeAutomationUpdateParamsSchema = z
       path: ["maxRuns"],
     },
   );
-export type ZCodeAutomationUpdateProtocolParams = z.infer<typeof zcodeAutomationUpdateParamsSchema>;
+export type ZCodeAutomationUpdateProtocolParams = z.infer<
+  typeof zcodeAutomationUpdateParamsSchema
+>;
 export const zcodeAutomationUpdateResultSchema = z
   .object({ automation: zcodeAutomationProtocolSchema })
   .strict();
-export type ZCodeAutomationUpdateProtocolResult = z.infer<typeof zcodeAutomationUpdateResultSchema>;
+export type ZCodeAutomationUpdateProtocolResult = z.infer<
+  typeof zcodeAutomationUpdateResultSchema
+>;
 
 export const zcodeAutomationListParamsSchema = z
   .object({ workspace: zcodeWorkspaceRefSchema.optional() })
   .strict();
-export type ZCodeAutomationListProtocolParams = z.infer<typeof zcodeAutomationListParamsSchema>;
+export type ZCodeAutomationListProtocolParams = z.infer<
+  typeof zcodeAutomationListParamsSchema
+>;
 export const zcodeAutomationListResultSchema = z
   .object({ automations: z.array(zcodeAutomationProtocolSchema) })
   .strict();
-export type ZCodeAutomationListProtocolResult = z.infer<typeof zcodeAutomationListResultSchema>;
+export type ZCodeAutomationListProtocolResult = z.infer<
+  typeof zcodeAutomationListResultSchema
+>;
 
 export const zcodeAutomationCheckTaskBindingParamsSchema = z
-  .object({ workspace: zcodeWorkspaceRefSchema.optional(), targetTaskId: nonEmptyString })
+  .object({
+    workspace: zcodeWorkspaceRefSchema.optional(),
+    targetTaskId: nonEmptyString,
+  })
   .strict();
 export type ZCodeAutomationCheckTaskBindingProtocolParams = z.infer<
   typeof zcodeAutomationCheckTaskBindingParamsSchema
@@ -4484,20 +5106,38 @@ export type ZCodeAutomationCheckTaskBindingProtocolResult = z.infer<
 >;
 
 export const zcodeAutomationDeleteParamsSchema = z
-  .object({ workspace: zcodeWorkspaceRefSchema.optional(), automationId: nonEmptyString })
+  .object({
+    workspace: zcodeWorkspaceRefSchema.optional(),
+    automationId: nonEmptyString,
+  })
   .strict();
-export type ZCodeAutomationDeleteProtocolParams = z.infer<typeof zcodeAutomationDeleteParamsSchema>;
-export const zcodeAutomationDeleteResultSchema = z.object({ deleted: z.boolean() }).strict();
-export type ZCodeAutomationDeleteProtocolResult = z.infer<typeof zcodeAutomationDeleteResultSchema>;
+export type ZCodeAutomationDeleteProtocolParams = z.infer<
+  typeof zcodeAutomationDeleteParamsSchema
+>;
+export const zcodeAutomationDeleteResultSchema = z
+  .object({ deleted: z.boolean() })
+  .strict();
+export type ZCodeAutomationDeleteProtocolResult = z.infer<
+  typeof zcodeAutomationDeleteResultSchema
+>;
 
 // 执行轮自暂停（CronPauseSelf）：automationId 来自 CLI loop state，Host 只在当前 workspace
 // 内做条件暂停（active 且 enabled 才转 paused）并回报是否生效。
 export const zcodeAutomationPauseParamsSchema = z
-  .object({ workspace: zcodeWorkspaceRefSchema.optional(), automationId: nonEmptyString })
+  .object({
+    workspace: zcodeWorkspaceRefSchema.optional(),
+    automationId: nonEmptyString,
+  })
   .strict();
-export type ZCodeAutomationPauseProtocolParams = z.infer<typeof zcodeAutomationPauseParamsSchema>;
-export const zcodeAutomationPauseResultSchema = z.object({ paused: z.boolean() }).strict();
-export type ZCodeAutomationPauseProtocolResult = z.infer<typeof zcodeAutomationPauseResultSchema>;
+export type ZCodeAutomationPauseProtocolParams = z.infer<
+  typeof zcodeAutomationPauseParamsSchema
+>;
+export const zcodeAutomationPauseResultSchema = z
+  .object({ paused: z.boolean() })
+  .strict();
+export type ZCodeAutomationPauseProtocolResult = z.infer<
+  typeof zcodeAutomationPauseResultSchema
+>;
 
 // ---- Off-Peak（闲时任务）会话内创建协议----
 // 与 automation 兄弟并列（独立域，禁止互相复用标记/表）。workspace 由 host 端从
@@ -4510,7 +5150,9 @@ export const zcodeOffPeakPermissionModeSchema = z.enum([
   "yolo",
   "guarded",
 ]);
-export type ZCodeOffPeakProtocolPermissionMode = z.infer<typeof zcodeOffPeakPermissionModeSchema>;
+export type ZCodeOffPeakProtocolPermissionMode = z.infer<
+  typeof zcodeOffPeakPermissionModeSchema
+>;
 
 export const zcodeOffPeakCreateParamsSchema = z
   .object({
@@ -4524,7 +5166,9 @@ export const zcodeOffPeakCreateParamsSchema = z
     boundSessionId: nonEmptyString.optional(),
   })
   .strict();
-export type ZCodeOffPeakCreateProtocolParams = z.infer<typeof zcodeOffPeakCreateParamsSchema>;
+export type ZCodeOffPeakCreateProtocolParams = z.infer<
+  typeof zcodeOffPeakCreateParamsSchema
+>;
 
 // 协议侧任务快照：轮尾卡片与 OffPeakList 的最小字段面。
 // 不暴露 serverTicketId（跨边界禁带）。
@@ -4532,22 +5176,37 @@ export const zcodeOffPeakTaskSnapshotSchema = z
   .object({
     offPeakTaskId: nonEmptyString,
     title: z.string(),
-    status: z.enum(["queued", "paused", "running", "completed", "failed", "cancelled"]),
+    status: z.enum([
+      "queued",
+      "paused",
+      "running",
+      "completed",
+      "failed",
+      "cancelled",
+    ]),
     queuePosition: z.number().int().positive().optional(),
     sessionId: nonEmptyString.optional(),
     createdAt: z.number().int().nonnegative(),
   })
   .strict();
-export type ZCodeOffPeakTaskProtocolSnapshot = z.infer<typeof zcodeOffPeakTaskSnapshotSchema>;
+export type ZCodeOffPeakTaskProtocolSnapshot = z.infer<
+  typeof zcodeOffPeakTaskSnapshotSchema
+>;
 
 // 失败分类跨协议保真（镜像 shared OffPeakTaskCreateResult 的判别联合，错误不降级为字符串）。
 // model 白名单预校失败复用 client_validation 分类 + errorCode "model_not_allowed"，不扩分类枚举。
 export const zcodeOffPeakCreateResultSchema = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), task: zcodeOffPeakTaskSnapshotSchema }).strict(),
+  z
+    .object({ ok: z.literal(true), task: zcodeOffPeakTaskSnapshotSchema })
+    .strict(),
   z
     .object({
       ok: z.literal(false),
-      failureStage: z.enum(["client_validation", "ticket_request", "local_persist"]),
+      failureStage: z.enum([
+        "client_validation",
+        "ticket_request",
+        "local_persist",
+      ]),
       errorCategory: z.enum([
         "client_validation",
         "eligibility_3101",
@@ -4561,22 +5220,31 @@ export const zcodeOffPeakCreateResultSchema = z.discriminatedUnion("ok", [
     })
     .strict(),
 ]);
-export type ZCodeOffPeakCreateProtocolResult = z.infer<typeof zcodeOffPeakCreateResultSchema>;
+export type ZCodeOffPeakCreateProtocolResult = z.infer<
+  typeof zcodeOffPeakCreateResultSchema
+>;
 
 export const zcodeOffPeakListParamsSchema = z
   .object({ workspace: zcodeWorkspaceRefSchema.optional() })
   .strict();
-export type ZCodeOffPeakListProtocolParams = z.infer<typeof zcodeOffPeakListParamsSchema>;
+export type ZCodeOffPeakListProtocolParams = z.infer<
+  typeof zcodeOffPeakListParamsSchema
+>;
 export const zcodeOffPeakListResultSchema = z
   .object({ tasks: z.array(zcodeOffPeakTaskSnapshotSchema) })
   .strict();
-export type ZCodeOffPeakListProtocolResult = z.infer<typeof zcodeOffPeakListResultSchema>;
+export type ZCodeOffPeakListProtocolResult = z.infer<
+  typeof zcodeOffPeakListResultSchema
+>;
 
 // Session 运行实例生命周期；不同于 session/stop（停止生成）。
-export const sessionLifecycleParamsSchema = z.object({ sessionId: z.string().min(1) }).strict();
-export const sessionLifecycleActivationParamsSchema = sessionLifecycleParamsSchema.extend({
-  workspace: zcodeWorkspaceRefSchema.optional(),
-});
+export const sessionLifecycleParamsSchema = z
+  .object({ sessionId: z.string().min(1) })
+  .strict();
+export const sessionLifecycleActivationParamsSchema =
+  sessionLifecycleParamsSchema.extend({
+    workspace: zcodeWorkspaceRefSchema.optional(),
+  });
 export const sessionLifecycleStateSchema = z.enum([
   "unloaded",
   "starting",
@@ -4584,7 +5252,11 @@ export const sessionLifecycleStateSchema = z.enum([
   "stopping",
   "faulted",
 ]);
-export const sessionLifecycleOperationSchema = z.enum(["ensureReady", "stop", "restart"]);
+export const sessionLifecycleOperationSchema = z.enum([
+  "ensureReady",
+  "stop",
+  "restart",
+]);
 export const sessionLifecycleFailureSchema = z
   .object({
     operation: sessionLifecycleOperationSchema,
@@ -4601,11 +5273,19 @@ export const sessionLifecycleSnapshotSchema = z
     lastError: sessionLifecycleFailureSchema.nullable(),
   })
   .strict();
-export const sessionLifecycleResultSchema = z.object({ completed: z.literal(true) }).strict();
+export const sessionLifecycleResultSchema = z
+  .object({ completed: z.literal(true) })
+  .strict();
 export type SessionLifecycleState = z.infer<typeof sessionLifecycleStateSchema>;
-export type SessionLifecycleOperation = z.infer<typeof sessionLifecycleOperationSchema>;
-export type SessionLifecycleFailure = z.infer<typeof sessionLifecycleFailureSchema>;
-export type SessionLifecycleSnapshot = z.infer<typeof sessionLifecycleSnapshotSchema>;
+export type SessionLifecycleOperation = z.infer<
+  typeof sessionLifecycleOperationSchema
+>;
+export type SessionLifecycleFailure = z.infer<
+  typeof sessionLifecycleFailureSchema
+>;
+export type SessionLifecycleSnapshot = z.infer<
+  typeof sessionLifecycleSnapshotSchema
+>;
 
 export const zcodeProtocolMethods = {
   appControlListProjects: appControlProtocol.listProjects.method,
@@ -4673,7 +5353,8 @@ export const zcodeProtocolMethods = {
   // 进程级 Account Provider Config 与 workspace 运行目录分离。
   providerUpdateAccountConfig: "provider/updateAccountConfig",
   providerRefreshRegistry: "provider/refreshRegistry",
-  workspaceUpdateInteractionPreferences: "workspace/updateInteractionPreferences",
+  workspaceUpdateInteractionPreferences:
+    "workspace/updateInteractionPreferences",
   workspaceUpdateModelIoPreferences: "workspace/updateModelIoPreferences",
   // Off-Peak 工具面门禁是 workspace 级事实（灰度 + 本地/远程），由 host 在 agent 就绪时同步；
   // CLI 对 legacy create/resume 与 v4 冷恢复统一读取。旧 CLI method-not-found → host 降级忽略。
@@ -4766,15 +5447,18 @@ export const zcodeProtocolMethods = {
   processNetworkCapture: "process/networkCapture",
   interactionRequestPermission: "interaction/requestPermission",
   interactionRequestUserInput: "interaction/requestUserInput",
-  interactionRequestProviderRuntimeHeaders: "interaction/requestProviderRuntimeHeaders",
-  interactionRequestOfficialMcpAuthHeaders: "interaction/requestOfficialMcpAuthHeaders",
+  interactionRequestProviderRuntimeHeaders:
+    "interaction/requestProviderRuntimeHeaders",
+  interactionRequestOfficialMcpAuthHeaders:
+    "interaction/requestOfficialMcpAuthHeaders",
   interactionRequestCredentialCipher: "interaction/requestCredentialCipher",
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。
   interactionBrowserList: "interaction/browserList",
   interactionBrowserExecute: "interaction/browserExecute",
 } as const;
 
-export type ZCodeProtocolMethod = (typeof zcodeProtocolMethods)[keyof typeof zcodeProtocolMethods];
+export type ZCodeProtocolMethod =
+  (typeof zcodeProtocolMethods)[keyof typeof zcodeProtocolMethods];
 
 export const zcodeProtocolEmptyResultSchema = z.object({}).strict();
 
@@ -4883,22 +5567,34 @@ export {
 } from "../sqlite-migrations/contract.js";
 
 /** 仅存储准备子进程的私有控制帧，原始路径不进入业务事件或遥测。 */
-export const zcodeStoragePreparationFrameSchema = z.discriminatedUnion("method", [
-  z
-    .object({
-      method: z.literal("startup/storagePath"),
-      params: z.object({ path: z.string().min(1).max(32768) }).strict(),
-    })
-    .strict(),
-  z
-    .object({ method: z.literal("startup/storagePrepared"), params: z.object({}).strict() })
-    .strict(),
-  z
-    .object({ method: z.literal("startup/storageState"), params: zcodeStorageStartupStateSchema })
-    .strict(),
-]);
+export const zcodeStoragePreparationFrameSchema = z.discriminatedUnion(
+  "method",
+  [
+    z
+      .object({
+        method: z.literal("startup/storagePath"),
+        params: z.object({ path: z.string().min(1).max(32768) }).strict(),
+      })
+      .strict(),
+    z
+      .object({
+        method: z.literal("startup/storagePrepared"),
+        params: z.object({}).strict(),
+      })
+      .strict(),
+    z
+      .object({
+        method: z.literal("startup/storageState"),
+        params: zcodeStorageStartupStateSchema,
+      })
+      .strict(),
+  ],
+);
 export const zcodeStoragePathReadySchema = z
-  .object({ method: z.literal("startup/storagePathReady"), reuse: z.boolean().optional() })
+  .object({
+    method: z.literal("startup/storagePathReady"),
+    reuse: z.boolean().optional(),
+  })
   .strict();
 
 // 桌面本地 TTFT 的严格事实合同；检查点不能替代实际内容帧。

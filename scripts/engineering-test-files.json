@@ -172,6 +172,7 @@
   "packages/server/test/remoteOfficialPluginAssets.test.ts",
   "packages/server/test/serverWorkspaceIdentity.test.ts",
   "packages/server/test/tsupConfig.test.ts",
+  "packages/services/test/acpAgentRegistry.test.ts",
   "packages/services/test/projectLocalHostAlias.test.ts",
   "packages/shared/test/remoteWorkspaceIdentityPath.test.ts",
   "packages/web/test/viteConfigLoad.test.ts",

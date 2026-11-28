@@ -369,6 +369,8 @@ import {
   saveCustomAcpAgent,
   listDisabledAcpAgentIds,
   setAcpAgentEnabled,
+  getDefaultAcpAgent,
+  setDefaultAcpAgent,
 } from "./acpAgentRegistry.js";
 import {
   getAcpRegistry,
@@ -8242,6 +8244,14 @@ export function createZCodeAgentService(
 
     async setAcpAgentEnabled(params) {
       await setAcpAgentEnabled(params.agentBackendId, params.enabled);
+    },
+
+    async getDefaultAcpAgent() {
+      return getDefaultAcpAgent();
+    },
+
+    async setDefaultAcpAgent(params) {
+      await setDefaultAcpAgent(params.agent);
     },
 
     disposeAll(): void {

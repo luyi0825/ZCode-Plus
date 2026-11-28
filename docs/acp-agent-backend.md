@@ -1030,3 +1030,21 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 36. 新建任务选择内置或自定义 ACP 智能体后，将工具栏收窄到图标态，悬停触发器显示所选智能体名称；切回原生后显示原生名称。
 37. 自定义条目尚未加载或已删除时，悬停提示回退当前 id；停用但已选中的条目仍显示原名称，不因候选过滤退化成空白。
 38. 键盘聚焦触发器时无障碍名称包含当前选择；菜单打开时不显示悬停提示，关闭后恢复，且不改变草稿或子智能体配置。
+
+## 24. 默认智能体（新会话预选）
+
+### 24.1 产品规则
+
+- 注册表新增 `defaultAgent`（`~/.zcode/v2/acp-agents.json`）双分支结构：`kind: "native"`（可选 `modelSelection` = 原生模型 + reasoningLevel）与 `kind: "acp"`（`agentBackendId` + 可选 `modelId`/`thoughtLevel`）；缺席 = 无默认（新会话保持现状）。设置页「智能体」分区新增「默认智能体」一栏（`AcpDefaultAgentConfig`）：智能体/模型/思考程度三连选，native 与 acp 两种后端都可选模型与思考程度，每个字段悬停显示提示；切后端清空模型/思考（与草稿 §15.3 一致），同一时刻至多一个默认。
+- native 分支模型选「跟随 Recent」（或缺席 `modelSelection`）= 不覆盖新会话模型（保持 Recent/首可用行为）；acp 分支 `modelId` 缺席 = Agent 默认模型。可用性由创建期校验，读取端不设词表。
+- 新任务草稿打开时按默认配置预填：acp 分支预填后端+模型+思考三元组（一次写入，含 prewarm 重建）；native 分支预填 `modelSelection`。仅预填不锁定：以「本次打开时的初始配置」为基准，用户改选后不覆盖，下一个新草稿仍按默认预填。
+- 预填前校验 acp 后端可用性：候选不存在（已删除）或处于停用名单（§21）时不预填，回落原生；停用期间默认配置保留，重新启用即恢复预填。
+- 删除默认条目时联动清除默认配置（仅 acp 分支命中 backendId）；保存其他条目、启停切换不影响已有默认。设置前 Host 校验 acp 后端候选存在，未知 id 可读拒绝（fail-fast）。
+- 默认配置栏的模型/思考候选：native 来自 workspace 路由的 ModelSelectionView（复用子智能体的 `ModelConfigSelect`/`SubagentReasoningField` 与目录状态口径），acp 来自模型探测（§15.2）；无 workspace 上下文时仅显示后端选择。旧 Host 缺 `getDefaultAcpAgent`/`setDefaultAcpAgent` 方法时按无默认处理：不渲染配置栏，新会话不预填。默认读取失败（离线）同样按无默认处理，不阻断草稿初始化。
+
+### 24.2 验收
+
+1. 设置页「默认智能体」栏选「ZCode 原生」仍可继续选原生模型与思考程度（含「跟随 Recent」项），悬停有提示；选 ACP 后端出现该后端的模型/思考候选。
+2. 配置默认（原生或 ACP，含模型与思考程度）后新建会话，composer 按默认预填；手动改选只影响当前草稿，再新建仍按默认预填。
+3. native 选「跟随 Recent」或未配模型时，新会话模型保持既有 Recent/首可用行为。
+4. 默认 acp 后端停用后新建会话回落原生；重新启用后新草稿恢复预填；删除默认的自定义条目后默认配置清除；未知后端 id 设默认被可读拒绝。

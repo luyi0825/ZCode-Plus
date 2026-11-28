@@ -58,7 +58,8 @@ export const TID_WORKFLOW_ARTIFACT_PANE = "workflow-artifact-pane";
 export const TID_WORKFLOW_ARTIFACT_CHIP = "workflow-run-artifact-chip";
 /** 会话里终态通知行折叠头部上的 chip——与中枢那枚**刻意不同 id**：两处的载荷来源不同，
  *  e2e 要能分别指到「通知行上出现了 chips」和「中枢历史行上出现了 chips」。 */
-export const TID_CHAT_WORKFLOW_ARTIFACT_CHIP = "workflow-notification-artifact-chip";
+export const TID_CHAT_WORKFLOW_ARTIFACT_CHIP =
+  "workflow-notification-artifact-chip";
 
 // 声明式工作流编辑器（docs/declarative-workflows.md「GUI」）。步骤级 id 的动态后缀 = 步骤 key。
 export const TID_WORKFLOWS_CREATE = "workflows-create";
@@ -72,10 +73,13 @@ export const TID_WORKFLOW_EDITOR_STEP = "workflow-editor-step";
 export const TID_WORKFLOW_EDITOR_STEP_SUMMARY = "workflow-editor-step-summary";
 export const TID_WORKFLOW_EDITOR_STEP_NAME = "workflow-editor-step-name";
 export const TID_WORKFLOW_EDITOR_STEP_THOUGHT = "workflow-editor-step-thought";
-export const TID_WORKFLOW_EDITOR_STEP_EXECUTION = "workflow-editor-step-execution";
+export const TID_WORKFLOW_EDITOR_STEP_EXECUTION =
+  "workflow-editor-step-execution";
 export const TID_WORKFLOW_EDITOR_STEP_ACP = "workflow-editor-step-acp";
-export const TID_WORKFLOW_EDITOR_STEP_ACP_MODEL = "workflow-editor-step-acp-model";
-export const TID_WORKFLOW_EDITOR_STEP_PARALLEL = "workflow-editor-step-parallel";
+export const TID_WORKFLOW_EDITOR_STEP_ACP_MODEL =
+  "workflow-editor-step-acp-model";
+export const TID_WORKFLOW_EDITOR_STEP_PARALLEL =
+  "workflow-editor-step-parallel";
 export const TID_WORKFLOW_EDITOR_STEP_PROMPT = "workflow-editor-step-prompt";
 export const TID_WORKFLOW_EDITOR_STEP_SKILLS = "workflow-editor-step-skills";
 export const TID_WORKFLOW_EDITOR_STEP_MODEL = "workflow-editor-step-model";
@@ -102,7 +106,9 @@ export const TID_WORKFLOW_PLUS_CARD_STEPS = "workflow-plus-card-steps";
 export const TID_WORKFLOW_PLUS_EMPTY = "workflow-plus-empty";
 
 // 动态工作流模式设置行与中枢跳转（docs/dynamic-workflow/launch.md「The user's choice」）。
-export const TID_SETTINGS_DYNAMIC_WORKFLOW_MODE_TRIGGER = "settings-dynamic-workflow-mode-trigger";
+export const TID_SETTINGS_DYNAMIC_WORKFLOW_MODE_TRIGGER =
+  "settings-dynamic-workflow-mode-trigger";
 /** 动态后缀为模式（disabled / onDemand / alwaysOn）。 */
-export const TID_SETTINGS_DYNAMIC_WORKFLOW_MODE_ITEM = "settings-dynamic-workflow-mode-item";
+export const TID_SETTINGS_DYNAMIC_WORKFLOW_MODE_ITEM =
+  "settings-dynamic-workflow-mode-item";
 export const TID_WORKFLOWS_OPEN_SETTINGS = "workflows-open-settings";

@@ -4045,6 +4045,17 @@ const ruRU: Record<string, string> = {
   "settings.acp.builtinGroup": "Встроенные",
   "settings.acp.customGroup": "Пользовательские",
   "settings.acp.builtinBadge": "Встроенный",
+  "settings.acp.defaultGroup": "Агент по умолчанию",
+  "settings.acp.defaultAgentLabel": "Агент",
+  "settings.acp.defaultAgentHint":
+    "Агент, выбираемый по умолчанию в новых сессиях; «ZCode native» возвращает нативное значение.",
+  "settings.acp.defaultModelLabel": "Модель",
+  "settings.acp.defaultModelHint":
+    "Модель для новых сессий; нативный «Как в недавних» не переопределяет, для ACP без выбора — модель агента по умолчанию.",
+  "settings.acp.defaultThoughtLabel": "Уровень мышления",
+  "settings.acp.defaultThoughtHint":
+    "Уровень мышления для новых сессий; если не выбран — значения по умолчанию.",
+  "settings.acp.defaultModelInherit": "Как в недавних",
   "settings.acp.available": "Доступно",
   "settings.acp.add": "Зарегистрировать агента",
   "settings.acp.edit": "Изменить",

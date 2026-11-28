@@ -85,7 +85,9 @@ const NO_PROJECT = { workspacePath: "", projectId: null } as const;
 function optionKey(option: AutomationWorkspaceOption): string {
   return resolveWorkspaceKey({
     workspacePath: option.workspacePath,
-    ...(option.workspaceIdentity ? { workspaceIdentity: option.workspaceIdentity } : {}),
+    ...(option.workspaceIdentity
+      ? { workspaceIdentity: option.workspaceIdentity }
+      : {}),
   });
 }
 
@@ -103,7 +105,9 @@ export function SavedWorkflowEditor({
   const [scope, setScope] = useState<"project" | "global">(target.scope);
   const [projectKey, setProjectKey] = useState<string | null>(() => {
     if (target.scope === "project") return target.workspaceKey;
-    const active = projects.find((project) => optionKey(project) === activeProjectKey);
+    const active = projects.find(
+      (project) => optionKey(project) === activeProjectKey,
+    );
     const first = active ?? projects[0];
     return first ? optionKey(first) : null;
   });
@@ -113,10 +117,14 @@ export function SavedWorkflowEditor({
   const [loadState, setLoadState] = useState<EditorLoad>(() =>
     editing ? { status: "loading" } : { status: "ready" },
   );
-  const [errors, setErrors] = useState<SavedWorkflowEditorErrors | undefined>(undefined);
+  const [errors, setErrors] = useState<SavedWorkflowEditorErrors | undefined>(
+    undefined,
+  );
   const [saveError, setSaveError] = useState<EditorSaveError | null>(null);
   const [saving, setSaving] = useState(false);
-  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>(
+    {},
+  );
   const [yamlOpen, setYamlOpen] = useState(false);
 
   // 新建档默认展开第一步，让首屏同时呈现「摘要 + 一张已展开的表单」；编辑已有档保持全折叠。
@@ -130,7 +138,9 @@ export function SavedWorkflowEditor({
   }, [draft, editing]);
 
   const selectedProject =
-    scope === "project" ? projects.find((project) => optionKey(project) === projectKey) : undefined;
+    scope === "project"
+      ? projects.find((project) => optionKey(project) === projectKey)
+      : undefined;
   // 全局档的清单取自「修订 / 创建」同一个落点规则：活动本地项目，否则第一个本地项目。
   const localProjects = useMemo(
     () => projects.filter((project) => !project.workspaceIdentity),
@@ -139,8 +149,9 @@ export function SavedWorkflowEditor({
   const catalogProject =
     scope === "project"
       ? selectedProject
-      : (localProjects.find((project) => optionKey(project) === activeProjectKey) ??
-        localProjects[0]);
+      : (localProjects.find(
+          (project) => optionKey(project) === activeProjectKey,
+        ) ?? localProjects[0]);
 
   const resolution = useWorkspaceServicesResolution(
     selectedProject?.workspacePath ?? null,
@@ -150,14 +161,17 @@ export function SavedWorkflowEditor({
   );
   const baseServices = useServices();
   const saveService =
-    scope === "project" ? resolution.services.zcodeAgentService : baseServices.zcodeAgentService;
+    scope === "project"
+      ? resolution.services.zcodeAgentService
+      : baseServices.zcodeAgentService;
   const acpChoices = useWorkflowAcpChoices(saveService);
   const { target: projectRpcTarget } = useSavedWorkflowProjectTargets(
     selectedProject ?? NO_PROJECT,
     resolution.remoteSessionId,
   );
   const saveTarget = useMemo(
-    () => (scope === "project" ? projectRpcTarget : GLOBAL_SAVED_WORKFLOW_TARGET),
+    () =>
+      scope === "project" ? projectRpcTarget : GLOBAL_SAVED_WORKFLOW_TARGET,
     [projectRpcTarget, scope],
   );
 
@@ -177,7 +191,9 @@ export function SavedWorkflowEditor({
     ...(catalogProject?.workspaceIdentity
       ? { workspaceIdentity: catalogProject.workspaceIdentity }
       : {}),
-    ...(catalogProject?.remoteSessionId ? { remoteSessionId: catalogProject.remoteSessionId } : {}),
+    ...(catalogProject?.remoteSessionId
+      ? { remoteSessionId: catalogProject.remoteSessionId }
+      : {}),
   });
 
   const name = target.name;
@@ -207,7 +223,10 @@ export function SavedWorkflowEditor({
       .catch((error: unknown) => {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : String(error);
-        logger.warn("[SavedWorkflows] 读取声明式工作流失败", { name, error: message });
+        logger.warn("[SavedWorkflows] 读取声明式工作流失败", {
+          name,
+          error: message,
+        });
         setLoadState({ status: "failed", reason: message });
       });
     return () => {
@@ -216,7 +235,11 @@ export function SavedWorkflowEditor({
   }, [name, rpcReady, saveService, saveTarget, scope]);
 
   const updateMeta = useCallback(
-    (patch: Partial<Pick<SavedWorkflowEditorDraft, "name" | "description" | "whenToUse">>) => {
+    (
+      patch: Partial<
+        Pick<SavedWorkflowEditorDraft, "name" | "description" | "whenToUse">
+      >,
+    ) => {
       setDraft((current) => (current ? { ...current, ...patch } : current));
       setErrors(undefined);
     },
@@ -228,7 +251,9 @@ export function SavedWorkflowEditor({
         current
           ? {
               ...current,
-              steps: current.steps.map((step) => (step.key === key ? { ...step, ...patch } : step)),
+              steps: current.steps.map((step) =>
+                step.key === key ? { ...step, ...patch } : step,
+              ),
             }
           : current,
       );
@@ -238,7 +263,9 @@ export function SavedWorkflowEditor({
   );
   const moveStep = useCallback((key: string, delta: -1 | 1) => {
     setDraft((current) =>
-      current ? { ...current, steps: moveEditorStep(current.steps, key, delta) } : current,
+      current
+        ? { ...current, steps: moveEditorStep(current.steps, key, delta) }
+        : current,
     );
   }, []);
   const removeStep = useCallback((key: string) => {
@@ -246,7 +273,8 @@ export function SavedWorkflowEditor({
       if (!current) return current;
       const steps = current.steps.filter((step) => step.key !== key);
       const first = steps[0];
-      if (first?.parallelWithPrevious) steps[0] = { ...first, parallelWithPrevious: false };
+      if (first?.parallelWithPrevious)
+        steps[0] = { ...first, parallelWithPrevious: false };
       return { ...current, steps };
     });
     setExpandedSteps((current) => {
@@ -259,7 +287,9 @@ export function SavedWorkflowEditor({
   }, []);
   const addStep = useCallback(() => {
     const step = createEditorStep();
-    setDraft((current) => (current ? { ...current, steps: [...current.steps, step] } : current));
+    setDraft((current) =>
+      current ? { ...current, steps: [...current.steps, step] } : current,
+    );
     setExpandedSteps((current) => ({ ...current, [step.key]: true }));
     setErrors(undefined);
   }, []);
@@ -274,8 +304,14 @@ export function SavedWorkflowEditor({
       setSaveError(null);
       if (next === "project") {
         setProjectKey((current) => {
-          if (current && projects.some((project) => optionKey(project) === current)) return current;
-          const active = projects.find((project) => optionKey(project) === activeProjectKey);
+          if (
+            current &&
+            projects.some((project) => optionKey(project) === current)
+          )
+            return current;
+          const active = projects.find(
+            (project) => optionKey(project) === activeProjectKey,
+          );
           const first = active ?? projects[0];
           return first ? optionKey(first) : null;
         });
@@ -312,7 +348,9 @@ export function SavedWorkflowEditor({
             { id: "workflows.editor.overwrite.description" },
             { path },
           ),
-          confirmLabel: intl.formatMessage({ id: "workflows.editor.overwrite.confirm" }),
+          confirmLabel: intl.formatMessage({
+            id: "workflows.editor.overwrite.confirm",
+          }),
         });
         if (!confirmed) return;
         result = await saveService.putSavedWorkflow({
@@ -329,7 +367,12 @@ export function SavedWorkflowEditor({
         });
         return;
       }
-      toast(intl.formatMessage({ id: "workflows.editor.saved" }, { name: workflowName }));
+      toast(
+        intl.formatMessage(
+          { id: "workflows.editor.saved" },
+          { name: workflowName },
+        ),
+      );
       onSaved();
     } catch (error) {
       setSaveError({
@@ -339,27 +382,40 @@ export function SavedWorkflowEditor({
     } finally {
       setSaving(false);
     }
-  }, [draft, intl, onSaved, requestConfirmation, saveService, saveTarget, saving]);
+  }, [
+    draft,
+    intl,
+    onSaved,
+    requestConfirmation,
+    saveService,
+    saveTarget,
+    saving,
+  ]);
 
   const title = intl.formatMessage({
     id: editing ? "workflows.editor.title.edit" : "workflows.editor.title.new",
   });
   const saveDisabled =
-    saving || loadState.status !== "ready" || (scope === "project" && !resolution.rpcReady);
+    saving ||
+    loadState.status !== "ready" ||
+    (scope === "project" && !resolution.rpcReady);
 
   const blocks = useMemo(
     () => (draft ? editorStepBlocks(draft.steps) : []),
     [draft],
   );
   const yamlText = useMemo(
-    () => (draft ? serializeDeclarativeYaml(editorDraftToDefinition(draft)) : ""),
+    () =>
+      draft ? serializeDeclarativeYaml(editorDraftToDefinition(draft)) : "",
     [draft],
   );
   const yamlFileName = `${draft?.name.trim() || "workflow"}.workflow.yaml`;
 
   const renderStepCard = (step: SavedWorkflowEditorStep, inGroup: boolean) => {
     if (!draft) return null;
-    const index = draft.steps.findIndex((candidate) => candidate.key === step.key);
+    const index = draft.steps.findIndex(
+      (candidate) => candidate.key === step.key,
+    );
     return (
       <SavedWorkflowEditorStepCard
         key={step.key}
@@ -378,7 +434,6 @@ export function SavedWorkflowEditor({
           ? { workspaceIdentity: catalogProject.workspaceIdentity }
           : {})}
         skills={skills}
-        catalogAvailable={catalogProject !== undefined}
         onChange={updateStep}
         onMove={moveStep}
         onRemove={removeStep}
@@ -389,13 +444,21 @@ export function SavedWorkflowEditor({
   return (
     <div
       data-testid={TID_WORKFLOW_EDITOR}
-      className={cn(SETTINGS_FRAME_CONTENT_CLASSNAME, "flex max-w-6xl flex-col gap-5")}
+      className={cn(
+        SETTINGS_FRAME_CONTENT_CLASSNAME,
+        "flex max-w-7xl flex-col gap-5",
+      )}
     >
-      <SettingsBreadcrumbReporter items={[{ label: title }]} onSectionSelect={onBack} />
+      <SettingsBreadcrumbReporter
+        items={[{ label: title }]}
+        onSectionSelect={onBack}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-ui-lg font-medium leading-6 text-foreground">{title}</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="text-ui-lg font-medium leading-6 text-foreground">
+            {title}
+          </h1>
           {editing ? (
             <span className="min-w-0 truncate font-mono text-ui-base text-foreground-subtle">
               {target.name}
@@ -405,17 +468,39 @@ export function SavedWorkflowEditor({
             {intl.formatMessage({ id: "workflows.editor.intro" })}
           </span>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-icon="inline-start"
-          aria-pressed={yamlOpen}
-          onClick={() => setYamlOpen((open) => !open)}
-        >
-          <Braces className="size-4" aria-hidden="true" />
-          {intl.formatMessage({ id: "workflows.editor.yaml.toggle" })}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-icon="inline-start"
+            aria-pressed={yamlOpen}
+            onClick={() => setYamlOpen((open) => !open)}
+          >
+            <Braces className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "workflows.editor.yaml.toggle" })}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={saving}
+            onClick={onBack}
+          >
+            {intl.formatMessage({ id: "workflows.hub.launch.cancel" })}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-icon="inline-start"
+            data-testid={TID_WORKFLOW_EDITOR_SAVE}
+            disabled={saveDisabled}
+            onClick={() => void save()}
+          >
+            {saving ? <Spinner className="size-4" /> : null}
+            {intl.formatMessage({ id: "workflows.editor.save" })}
+          </Button>
+        </div>
       </div>
 
       {loadState.status === "loading" ? (
@@ -427,7 +512,9 @@ export function SavedWorkflowEditor({
           {loadState.reason === "not_found"
             ? intl.formatMessage({ id: "workflows.hub.detail.notFound" })
             : loadState.reason === "not_declarative"
-              ? intl.formatMessage({ id: "workflows.editor.error.notDeclarative" })
+              ? intl.formatMessage({
+                  id: "workflows.editor.error.notDeclarative",
+                })
               : intl.formatMessage(
                   { id: "workflows.hub.detail.loadError" },
                   { reason: loadState.reason },
@@ -455,7 +542,9 @@ export function SavedWorkflowEditor({
                 />
                 {errors?.name === "required" ? (
                   <p className="text-ui-sm text-destructive">
-                    {intl.formatMessage({ id: "workflows.editor.error.nameRequired" })}
+                    {intl.formatMessage({
+                      id: "workflows.editor.error.nameRequired",
+                    })}
                   </p>
                 ) : null}
               </div>
@@ -465,18 +554,24 @@ export function SavedWorkflowEditor({
                   htmlFor="workflow-editor-description"
                   className="text-ui-sm font-medium text-foreground"
                 >
-                  {intl.formatMessage({ id: "workflows.hub.detail.description" })}
+                  {intl.formatMessage({
+                    id: "workflows.hub.detail.description",
+                  })}
                 </label>
                 <Input
                   id="workflow-editor-description"
                   data-testid={TID_WORKFLOW_EDITOR_DESCRIPTION}
                   value={draft.description}
                   aria-invalid={errors?.description !== undefined}
-                  onChange={(event) => updateMeta({ description: event.target.value })}
+                  onChange={(event) =>
+                    updateMeta({ description: event.target.value })
+                  }
                 />
                 {errors?.description === "required" ? (
                   <p className="text-ui-sm text-destructive">
-                    {intl.formatMessage({ id: "workflows.hub.detail.meta.descriptionRequired" })}
+                    {intl.formatMessage({
+                      id: "workflows.hub.detail.meta.descriptionRequired",
+                    })}
                   </p>
                 ) : null}
               </div>
@@ -491,7 +586,9 @@ export function SavedWorkflowEditor({
                 <Input
                   id="workflow-editor-when-to-use"
                   value={draft.whenToUse}
-                  onChange={(event) => updateMeta({ whenToUse: event.target.value })}
+                  onChange={(event) =>
+                    updateMeta({ whenToUse: event.target.value })
+                  }
                 />
               </div>
 
@@ -515,10 +612,14 @@ export function SavedWorkflowEditor({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="project">
-                        {intl.formatMessage({ id: "workflows.hub.launch.scope.project" })}
+                        {intl.formatMessage({
+                          id: "workflows.hub.launch.scope.project",
+                        })}
                       </SelectItem>
                       <SelectItem value="global">
-                        {intl.formatMessage({ id: "workflows.hub.launch.scope.global" })}
+                        {intl.formatMessage({
+                          id: "workflows.hub.launch.scope.global",
+                        })}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -547,7 +648,10 @@ export function SavedWorkflowEditor({
                       </SelectTrigger>
                       <SelectContent>
                         {projects.map((project) => (
-                          <SelectItem key={optionKey(project)} value={optionKey(project)}>
+                          <SelectItem
+                            key={optionKey(project)}
+                            value={optionKey(project)}
+                          >
                             {project.label}
                           </SelectItem>
                         ))}
@@ -560,7 +664,10 @@ export function SavedWorkflowEditor({
           </section>
 
           <div
-            className={cn("grid items-start gap-4", yamlOpen && "xl:grid-cols-[minmax(0,1fr)_22rem]")}
+            className={cn(
+              "grid items-start gap-4",
+              yamlOpen && "xl:grid-cols-[minmax(0,1fr)_24rem]",
+            )}
           >
             <section className="flex min-w-0 flex-col gap-3">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -571,7 +678,9 @@ export function SavedWorkflowEditor({
                   </span>
                 </h2>
                 <p className="text-ui-sm text-foreground-subtle">
-                  {intl.formatMessage({ id: "workflows.hub.detail.steps.note" })}
+                  {intl.formatMessage({
+                    id: "workflows.hub.detail.steps.note",
+                  })}
                 </p>
               </div>
 
@@ -579,7 +688,8 @@ export function SavedWorkflowEditor({
                 {blocks.map((block, blockIndex) => {
                   const firstStep = block[0];
                   const acpBlock = block.some(
-                    (step) => step.execution !== "session" && step.backend === "acp",
+                    (step) =>
+                      step.execution !== "session" && step.backend === "acp",
                   );
                   return (
                     <li
@@ -606,7 +716,9 @@ export function SavedWorkflowEditor({
                         <span
                           className={cn(
                             "w-px flex-1",
-                            blockIndex === blocks.length - 1 ? "bg-transparent" : "bg-border",
+                            blockIndex === blocks.length - 1
+                              ? "bg-transparent"
+                              : "bg-border",
                           )}
                         />
                       </div>
@@ -616,7 +728,9 @@ export function SavedWorkflowEditor({
                         ) : (
                           <div className="flex flex-col gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-2.5">
                             <p className="px-1 text-ui-sm font-medium text-primary">
-                              {intl.formatMessage({ id: "workflows.editor.block.parallel.title" })}
+                              {intl.formatMessage({
+                                id: "workflows.editor.block.parallel.title",
+                              })}
                             </p>
                             {block.map((step, stepIndex) => (
                               <Fragment key={step.key}>
@@ -661,10 +775,12 @@ export function SavedWorkflowEditor({
                 <div className="flex items-center gap-2 border-b border-border px-3 py-2 font-mono text-ui-sm text-foreground-subtle">
                   <span className="min-w-0 truncate">{yamlFileName}</span>
                   <span className="ml-auto shrink-0 text-foreground-subtlest">
-                    {intl.formatMessage({ id: "workflows.editor.yaml.readonly" })}
+                    {intl.formatMessage({
+                      id: "workflows.editor.yaml.readonly",
+                    })}
                   </span>
                 </div>
-                <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-ui-sm leading-relaxed text-foreground-subtle">
+                <pre className="max-h-[28rem] overflow-auto whitespace-pre p-3 font-mono text-ui-sm leading-relaxed text-foreground-subtle">
                   {yamlText}
                 </pre>
               </aside>
@@ -695,23 +811,6 @@ export function SavedWorkflowEditor({
               ) : null}
             </div>
           ) : null}
-
-          <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
-            <Button type="button" variant="outline" size="lg" disabled={saving} onClick={onBack}>
-              {intl.formatMessage({ id: "workflows.hub.launch.cancel" })}
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              data-icon="inline-start"
-              data-testid={TID_WORKFLOW_EDITOR_SAVE}
-              disabled={saveDisabled}
-              onClick={() => void save()}
-            >
-              {saving ? <Spinner className="size-4" /> : null}
-              {intl.formatMessage({ id: "workflows.editor.save" })}
-            </Button>
-          </div>
         </>
       ) : null}
     </div>

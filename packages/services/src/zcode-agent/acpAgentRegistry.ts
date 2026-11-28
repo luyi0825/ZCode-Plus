@@ -12,6 +12,7 @@ import {
   acpCustomAgentSaveInputSchema,
   type AcpCustomAgent,
   type AcpCustomAgentSaveInput,
+  type AcpDefaultAgentSelection,
 } from "@zcode/shared";
 import { atomicWritePrivateTextFile, withFileLock } from "@zcode/shared/node";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
@@ -66,9 +67,11 @@ async function readAgentsUnlocked(path: string): Promise<AcpCustomAgent[]> {
   return parsed.agents;
 }
 
-async function readFileUnlocked(
-  path: string,
-): Promise<{ agents: AcpCustomAgent[]; disabledAgentIds: string[] }> {
+async function readFileUnlocked(path: string): Promise<{
+  agents: AcpCustomAgent[];
+  disabledAgentIds: string[];
+  defaultAgent?: AcpDefaultAgentSelection;
+}> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(path, "utf8"));
@@ -88,6 +91,7 @@ async function readFileUnlocked(
   return {
     agents: parsed.data.agents,
     disabledAgentIds: parsed.data.disabledAgentIds ?? [],
+    defaultAgent: parsed.data.defaultAgent,
   };
 }
 
@@ -95,11 +99,13 @@ async function writeAgentsUnlocked(
   path: string,
   agents: AcpCustomAgent[],
   disabledAgentIds: string[],
+  defaultAgent?: AcpDefaultAgentSelection,
 ): Promise<void> {
   const file = acpAgentsFileSchema.parse({
     version: 1,
     agents,
     ...(disabledAgentIds.length > 0 ? { disabledAgentIds } : {}),
+    ...(defaultAgent ? { defaultAgent } : {}),
   });
   await atomicWritePrivateTextFile(path, `${JSON.stringify(file, null, 2)}\n`);
 }
@@ -119,11 +125,35 @@ export async function listDisabledAcpAgentIds(): Promise<string[]> {
 export async function setAcpAgentEnabled(id: string, enabled: boolean): Promise<void> {
   const path = agentsFilePath();
   await withFileLock(path, async () => {
-    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
     const next = enabled
       ? disabledAgentIds.filter((candidate) => candidate !== id)
       : [...new Set([...disabledAgentIds, id])];
-    await writeAgentsUnlocked(path, agents, next);
+    await writeAgentsUnlocked(path, agents, next, defaultAgent);
+  });
+}
+
+/** 默认智能体（§24）：null = 清除默认，新会话回到 ZCode 原生。 */
+export async function getDefaultAcpAgent(): Promise<AcpDefaultAgentSelection | null> {
+  const path = agentsFilePath();
+  return withFileLock(path, async () => (await readFileUnlocked(path)).defaultAgent ?? null);
+}
+
+export async function setDefaultAcpAgent(agent: AcpDefaultAgentSelection | null): Promise<void> {
+  const path = agentsFilePath();
+  await withFileLock(path, async () => {
+    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    // ACP 分支设置前校验后端候选存在（fail-fast）：内置目录或已注册条目；停用项允许设置，
+    // 预选时校验可用性回落原生，重新启用即恢复默认。modelId/thoughtLevel 由创建期校验；
+    // native 分支的 modelSelection 可用性同样由创建期校验，读取端不设词表。
+    if (
+      agent?.kind === "acp" &&
+      !isBuiltinAcpAgentId(agent.agentBackendId) &&
+      !agents.some((entry) => entry.id === agent.agentBackendId)
+    ) {
+      throw new Error(`未知的 ACP agent「${agent.agentBackendId}」，无法设为默认。`);
+    }
+    await writeAgentsUnlocked(path, agents, disabledAgentIds, agent ?? undefined);
   });
 }
 
@@ -132,7 +162,7 @@ export async function saveCustomAcpAgent(input: AcpCustomAgentSaveInput): Promis
   const path = agentsFilePath();
   // 锁覆盖完整读改写，避免并发保存互相覆盖条目。
   return withFileLock(path, async () => {
-    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
     const id = parsedInput.id ?? `custom:${randomUUID()}`;
     if (isBuiltinAcpAgentId(id)) {
       throw new Error(`「${id}」是内置 ACP agent id，不可占用。`);
@@ -144,7 +174,7 @@ export async function saveCustomAcpAgent(input: AcpCustomAgentSaveInput): Promis
     }
     if (index === -1) agents.push(entry);
     else agents[index] = entry;
-    await writeAgentsUnlocked(path, agents, disabledAgentIds);
+    await writeAgentsUnlocked(path, agents, disabledAgentIds, defaultAgent);
     return entry;
   });
 }
@@ -155,12 +185,19 @@ export async function deleteCustomAcpAgent(id: string): Promise<void> {
   }
   const path = agentsFilePath();
   await withFileLock(path, async () => {
-    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
     const next = agents.filter((agent) => agent.id !== id);
     const nextDisabled = disabledAgentIds.filter((candidate) => candidate !== id);
+    // 删除默认智能体时联动清除，避免悬挂引用。
+    const nextDefault =
+      defaultAgent?.kind === "acp" && defaultAgent.agentBackendId === id ? undefined : defaultAgent;
     // 未知 id 幂等成功，不产生写盘。
-    if (next.length !== agents.length || nextDisabled.length !== disabledAgentIds.length) {
-      await writeAgentsUnlocked(path, next, nextDisabled);
+    if (
+      next.length !== agents.length ||
+      nextDisabled.length !== disabledAgentIds.length ||
+      nextDefault !== defaultAgent
+    ) {
+      await writeAgentsUnlocked(path, next, nextDisabled, nextDefault);
     }
   });
 }

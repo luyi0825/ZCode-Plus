@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpCircle, LoaderCircle, Pencil, PlugZap, Trash2 } from "lucide-react";
-import { ACP_AGENT_CATALOG, type AcpCustomAgent } from "@zcode/shared";
+import {
+  ACP_AGENT_CATALOG,
+  type AcpCustomAgent,
+  type AcpDefaultAgentSelection,
+} from "@zcode/shared";
 import type { AcpAgentVersionInfo } from "./contract.js";
+import { AcpDefaultAgentConfig } from "./AcpDefaultAgentConfig.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -78,6 +83,7 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
 
   const [agents, setAgents] = useState<AcpCustomAgent[] | null>(null);
   const [versions, setVersions] = useState<AcpAgentVersionInfo[] | null>(null);
+  const [defaultAgent, setDefaultAgent] = useState<AcpDefaultAgentSelection | null>(null);
   const [upgradingId, setUpgradingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -100,6 +106,14 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
       setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       setRefreshing(false);
+    }
+    // 默认智能体（§24）：与版本清单同源独立读取，失败不阻断注册列表。
+    if (agentService.getDefaultAcpAgent) {
+      try {
+        setDefaultAgent(await agentService.getDefaultAcpAgent());
+      } catch {
+        setDefaultAgent(null);
+      }
     }
     // 版本清单独立失败不阻断注册列表（§20）：registry 离线时仅缺版本徽章。
     if (agentService.listAcpAgentVersions && workspacePath) {
@@ -259,6 +273,22 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
     [agentService, refresh],
   );
 
+  // 默认智能体（§24）：三元组（后端+模型+思考）任一变更即整组保存；失败回滚并提示。
+  // 选「ZCode 原生」= null 恢复原生默认；切后端清空模型/思考（与草稿 §15.3 一致）。
+  const persistDefaultAgent = useCallback(
+    async (next: AcpDefaultAgentSelection | null) => {
+      if (!agentService.setDefaultAcpAgent) return;
+      const previous = defaultAgent;
+      setDefaultAgent(next);
+      try {
+        await agentService.setDefaultAcpAgent({ agent: next });
+      } catch (error) {
+        setDefaultAgent(previous);
+        toast(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [agentService, defaultAgent],
+  );
   const renderAgentRow = (entry: { id: string; displayName: string }, custom?: AcpCustomAgent) => {
     const info = versions?.find((row) => row.id === entry.id);
     const enabled = info?.enabled ?? true;
@@ -427,6 +457,16 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
       <p className="text-ui-base/relaxed text-foreground-subtle">
         {intl.formatMessage({ id: "settings.acp.description" })}
       </p>
+
+      {agentService.setDefaultAcpAgent && agentService.getDefaultAcpAgent ? (
+        <AcpDefaultAgentConfig
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          agentService={agentService}
+          defaultAgent={defaultAgent}
+          onChange={(next) => void persistDefaultAgent(next)}
+        />
+      ) : null}
 
       {crudSupported ? null : (
         <div className="rounded-lg border border-border bg-input/30 px-3 py-2 text-ui-base text-foreground-subtle">

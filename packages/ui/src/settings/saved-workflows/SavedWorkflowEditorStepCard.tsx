@@ -1,9 +1,19 @@
+/* oxlint-disable eslint(max-lines) -- 步骤卡集中承载折叠摘要与展开表单；摘要徽章与原生/ACP 模型列后续按子组件边界拆分（本目录未登记受管模块，暂不新增文件）。 */
 // 声明式编辑器里的一步：折叠为单行摘要，展开后是 执行方式 → 智能体 → 模型 → 思考程度 → 指令 → 技能 → 并行关系。
 // “跟主 Agent 一致”是子 Agent 的默认后端；ZCode 原生与显式 ACP 是独立选项。
 // 默认会话步骤智能体/模型/思考程度全部跟随主 Agent（spec「GUI」），三个字段不渲染而非置灰。
 
 import { useCallback, useMemo } from "react";
-import { Check, ChevronDown, ChevronUp, Info, Plus, Trash2, TriangleAlertIcon, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Plus,
+  Trash2,
+  TriangleAlertIcon,
+  X,
+} from "lucide-react";
 import {
   TID_WORKFLOW_EDITOR_STEP,
   TID_WORKFLOW_EDITOR_STEP_ACP,
@@ -25,7 +35,11 @@ import type { IZCodeAgentService } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover.js";
 import {
   Select,
   SelectContent,
@@ -58,8 +72,12 @@ const DEFAULT_ACP_MODEL_VALUE = "workflow-editor:default-acp-model";
 const DEFAULT_THOUGHT_VALUE = "workflow-editor:default-thought";
 const MODEL_ITEM_NEVER_LOCKED = () => false;
 
-export type SavedWorkflowEditorModelChoices = ReturnType<typeof useWorkflowSettingsModelChoices>;
-export type SavedWorkflowEditorAcpChoices = ReturnType<typeof useWorkflowAcpChoices>;
+export type SavedWorkflowEditorModelChoices = ReturnType<
+  typeof useWorkflowSettingsModelChoices
+>;
+export type SavedWorkflowEditorAcpChoices = ReturnType<
+  typeof useWorkflowAcpChoices
+>;
 
 interface SavedWorkflowEditorStepCardProps {
   step: SavedWorkflowEditorStep;
@@ -76,8 +94,10 @@ interface SavedWorkflowEditorStepCardProps {
   workspacePath: string;
   workspaceIdentity?: string;
   skills: ConversationSkillCatalogState;
-  catalogAvailable: boolean;
-  onChange: (key: string, patch: Partial<Omit<SavedWorkflowEditorStep, "key">>) => void;
+  onChange: (
+    key: string,
+    patch: Partial<Omit<SavedWorkflowEditorStep, "key">>,
+  ) => void;
   onMove: (key: string, delta: -1 | 1) => void;
   onRemove: (key: string) => void;
 }
@@ -96,7 +116,6 @@ export function SavedWorkflowEditorStepCard({
   workspacePath,
   workspaceIdentity,
   skills,
-  catalogAvailable,
   onChange,
   onMove,
   onRemove,
@@ -105,8 +124,12 @@ export function SavedWorkflowEditorStepCard({
   const session = step.execution === "session";
   const inherit = step.backend === "inherit";
   const native = step.backend === "native";
-  const defaultModelLabel = intl.formatMessage({ id: "workflows.hub.detail.steps.modelDefault" });
-  const inheritLabel = intl.formatMessage({ id: "workflows.editor.step.acp.inherit" });
+  const defaultModelLabel = intl.formatMessage({
+    id: "workflows.hub.detail.steps.modelDefault",
+  });
+  const inheritLabel = intl.formatMessage({
+    id: "workflows.editor.step.acp.inherit",
+  });
   const defaultAcpModelLabel = intl.formatMessage({
     id: "workflows.editor.step.acp.model.default",
   });
@@ -117,19 +140,29 @@ export function SavedWorkflowEditorStepCard({
     acpService,
   );
   const acpThoughtOption = acpModels.configOptions.find(
-    (option) => option.category === "thought_level" && option.options !== undefined,
+    (option) =>
+      option.category === "thought_level" && option.options !== undefined,
   );
   const acpThoughtOptions =
     acpThoughtOption?.options ??
     acpModels.effortLevels.map((level) => ({ value: level, name: level }));
   const acpThoughtValue = step.acp?.thoughtLevel ?? step.acp?.reasoningEffort;
   const leadingItems = useMemo<readonly ModelSelectGroupItem[]>(
-    () => [{ key: DEFAULT_MODEL_VALUE, value: DEFAULT_MODEL_VALUE, name: defaultModelLabel }],
+    () => [
+      {
+        key: DEFAULT_MODEL_VALUE,
+        value: DEFAULT_MODEL_VALUE,
+        name: defaultModelLabel,
+      },
+    ],
     [defaultModelLabel],
   );
   const acpOptions = useMemo(() => {
     const selected = step.acp?.backendId;
-    if (selected === undefined || acpChoices.entries.some((entry) => entry.id === selected)) {
+    if (
+      selected === undefined ||
+      acpChoices.entries.some((entry) => entry.id === selected)
+    ) {
       return acpChoices.entries;
     }
     const missing = acpChoices.all.find((entry) => entry.id === selected);
@@ -139,7 +172,10 @@ export function SavedWorkflowEditorStepCard({
   }, [acpChoices.all, acpChoices.entries, step.acp?.backendId]);
   const acpModelOptions = useMemo(() => {
     const selected = step.acp?.modelId;
-    if (selected === undefined || acpModels.models.some((model) => model.modelId === selected)) {
+    if (
+      selected === undefined ||
+      acpModels.models.some((model) => model.modelId === selected)
+    ) {
       return acpModels.models;
     }
     return [...acpModels.models, { modelId: selected, name: selected }];
@@ -150,18 +186,28 @@ export function SavedWorkflowEditorStepCard({
   const handleModelChange = useCallback(
     (value: string) => {
       const model: WorkflowRunSettingsModel =
-        value === DEFAULT_MODEL_VALUE ? { kind: "session" } : pick(value, stepModel);
+        value === DEFAULT_MODEL_VALUE
+          ? { kind: "session" }
+          : pick(value, stepModel);
       onChange(stepKey, { backend: "native", acp: undefined, model });
     },
     [onChange, pick, stepKey, stepModel],
   );
   const handleBackendChange = (value: string) => {
     if (value === INHERIT_BACKEND_VALUE) {
-      onChange(stepKey, { backend: "inherit", acp: undefined, model: { kind: "session" } });
+      onChange(stepKey, {
+        backend: "inherit",
+        acp: undefined,
+        model: { kind: "session" },
+      });
       return;
     }
     if (value === NATIVE_BACKEND_VALUE) {
-      onChange(stepKey, { backend: "native", acp: undefined, model: { kind: "session" } });
+      onChange(stepKey, {
+        backend: "native",
+        acp: undefined,
+        model: { kind: "session" },
+      });
       return;
     }
     onChange(stepKey, {
@@ -184,19 +230,28 @@ export function SavedWorkflowEditorStepCard({
     const level = value === DEFAULT_THOUGHT_VALUE ? "" : value;
     const { level: _level, ...model } = step.model;
     void _level;
-    onChange(stepKey, { model: level.length === 0 ? model : { ...model, level } });
+    onChange(stepKey, {
+      model: level.length === 0 ? model : { ...model, level },
+    });
   };
   const handleAcpThoughtChange = (value: string) => {
     if (step.acp === undefined) return;
     const level = value === DEFAULT_THOUGHT_VALUE ? "" : value;
-    const { thoughtLevel: _thoughtLevel, reasoningEffort: _reasoningEffort, ...acp } = step.acp;
+    const {
+      thoughtLevel: _thoughtLevel,
+      reasoningEffort: _reasoningEffort,
+      ...acp
+    } = step.acp;
     void _thoughtLevel;
     void _reasoningEffort;
     onChange(stepKey, {
       acp:
         acpThoughtOption !== undefined
           ? { ...acp, ...(level.length === 0 ? {} : { thoughtLevel: level }) }
-          : { ...acp, ...(level.length === 0 ? {} : { reasoningEffort: level }) },
+          : {
+              ...acp,
+              ...(level.length === 0 ? {} : { reasoningEffort: level }),
+            },
     });
   };
   const face = choices.describe(step.model);
@@ -218,7 +273,8 @@ export function SavedWorkflowEditorStepCard({
 
   // 摘要徽章：默认会话一步概括；子 Agent 展开后端/模型/思考程度，让全流程不必展开即可读。
   const acpBackendLabel =
-    acpOptions.find((entry) => entry.id === step.acp?.backendId)?.label ?? step.acp?.backendId;
+    acpOptions.find((entry) => entry.id === step.acp?.backendId)?.label ??
+    step.acp?.backendId;
   const modelText = isDefaultModel
     ? defaultModelLabel
     : (face.triggerLabel ?? defaultModelLabel);
@@ -228,7 +284,9 @@ export function SavedWorkflowEditorStepCard({
       ? inheritLabel
       : native
         ? `${intl.formatMessage({ id: "workflows.editor.step.backend.nativeShort" })} / ${modelText}${
-            step.model.kind === "model" && step.model.level ? ` · ${step.model.level}` : ""
+            step.model.kind === "model" && step.model.level
+              ? ` · ${step.model.level}`
+              : ""
           }`
         : `${acpBackendLabel} / ${step.acp?.modelId ?? defaultAcpModelLabel}${
             acpThoughtValue ? ` · ${acpThoughtValue}` : ""
@@ -261,10 +319,14 @@ export function SavedWorkflowEditorStepCard({
           className="flex min-w-0 flex-1 flex-col gap-1 text-left"
         >
           <span className="flex flex-wrap items-center gap-2">
-            <span className="text-ui-base font-medium text-foreground">{displayName}</span>
+            <span className="text-ui-base font-medium text-foreground">
+              {displayName}
+            </span>
             {session ? null : (
               <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "workflows.editor.step.execution.subagent" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.step.execution.subagent",
+                })}
               </span>
             )}
             <span
@@ -279,16 +341,22 @@ export function SavedWorkflowEditorStepCard({
             </span>
             {skillCount > 0 ? (
               <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "workflows.editor.step.skills" })}×{skillCount}
+                {intl.formatMessage({ id: "workflows.editor.step.skills" })}×
+                {skillCount}
               </span>
             ) : null}
             {step.parallelWithPrevious ? (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-ui-sm text-primary">
-                {intl.formatMessage({ id: "workflows.editor.step.parallel.badge" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.step.parallel.badge",
+                })}
               </span>
             ) : null}
             {hasErrors ? (
-              <TriangleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+              <TriangleAlertIcon
+                className="size-4 shrink-0 text-destructive"
+                aria-hidden="true"
+              />
             ) : null}
           </span>
           {firstPromptLine.length > 0 ? (
@@ -313,7 +381,9 @@ export function SavedWorkflowEditorStepCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={intl.formatMessage({ id: "workflows.editor.step.down" })}
+            aria-label={intl.formatMessage({
+              id: "workflows.editor.step.down",
+            })}
             data-testid={testId(TID_WORKFLOW_EDITOR_STEP_DOWN, step.key)}
             disabled={index === total - 1}
             onClick={() => onMove(step.key, 1)}
@@ -324,7 +394,9 @@ export function SavedWorkflowEditorStepCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={intl.formatMessage({ id: "workflows.editor.step.remove" })}
+            aria-label={intl.formatMessage({
+              id: "workflows.editor.step.remove",
+            })}
             data-testid={testId(TID_WORKFLOW_EDITOR_STEP_REMOVE, step.key)}
             className="text-destructive hover:text-destructive"
             onClick={() => onRemove(step.key)}
@@ -332,7 +404,10 @@ export function SavedWorkflowEditorStepCard({
             <Trash2 className="size-4" aria-hidden="true" />
           </Button>
           <ChevronDown
-            className={cn("size-4 shrink-0 text-foreground-subtlest", expanded && "rotate-180")}
+            className={cn(
+              "size-4 shrink-0 text-foreground-subtlest",
+              expanded && "rotate-180",
+            )}
             aria-hidden="true"
           />
         </div>
@@ -352,13 +427,19 @@ export function SavedWorkflowEditorStepCard({
               data-testid={testId(TID_WORKFLOW_EDITOR_STEP_NAME, step.key)}
               className="font-mono"
               value={step.name}
-              placeholder={intl.formatMessage({ id: "workflows.editor.step.name.placeholder" })}
+              placeholder={intl.formatMessage({
+                id: "workflows.editor.step.name.placeholder",
+              })}
               aria-invalid={errors?.name !== undefined}
-              onChange={(event) => onChange(step.key, { name: event.target.value })}
+              onChange={(event) =>
+                onChange(step.key, { name: event.target.value })
+              }
             />
             {errors?.name === "duplicate" ? (
               <p className="text-ui-sm text-destructive">
-                {intl.formatMessage({ id: "workflows.editor.error.stepNameDuplicate" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.error.stepNameDuplicate",
+                })}
               </p>
             ) : null}
           </div>
@@ -366,7 +447,8 @@ export function SavedWorkflowEditorStepCard({
           <div
             className={cn(
               "grid gap-4",
-              !session && "lg:grid-cols-[minmax(9rem,0.8fr)_minmax(13rem,1fr)_minmax(15rem,1.3fr)]",
+              !session &&
+                "lg:grid-cols-[minmax(9rem,0.8fr)_minmax(13rem,1fr)_minmax(15rem,1.3fr)]",
             )}
           >
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -374,7 +456,9 @@ export function SavedWorkflowEditorStepCard({
                 htmlFor={`workflow-step-execution-${step.key}`}
                 className="text-ui-sm font-medium text-foreground-subtle"
               >
-                {intl.formatMessage({ id: "workflows.editor.step.execution.label" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.step.execution.label",
+                })}
               </label>
               <Select
                 value={step.execution}
@@ -393,16 +477,23 @@ export function SavedWorkflowEditorStepCard({
               >
                 <SelectTrigger
                   id={`workflow-step-execution-${step.key}`}
-                  data-testid={testId(TID_WORKFLOW_EDITOR_STEP_EXECUTION, step.key)}
+                  data-testid={testId(
+                    TID_WORKFLOW_EDITOR_STEP_EXECUTION,
+                    step.key,
+                  )}
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="subagent">
-                    {intl.formatMessage({ id: "workflows.editor.step.execution.subagent" })}
+                    {intl.formatMessage({
+                      id: "workflows.editor.step.execution.subagent",
+                    })}
                   </SelectItem>
                   <SelectItem value="session">
-                    {intl.formatMessage({ id: "workflows.editor.step.execution.session" })}
+                    {intl.formatMessage({
+                      id: "workflows.editor.step.execution.session",
+                    })}
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -415,19 +506,31 @@ export function SavedWorkflowEditorStepCard({
                     htmlFor={`workflow-step-backend-${step.key}`}
                     className="text-ui-sm font-medium text-foreground-subtle"
                   >
-                    {intl.formatMessage({ id: "workflows.editor.step.acp.label" })}
+                    {intl.formatMessage({
+                      id: "workflows.editor.step.acp.label",
+                    })}
                   </label>
-                  <Select value={backendValue} onValueChange={handleBackendChange}>
+                  <Select
+                    value={backendValue}
+                    onValueChange={handleBackendChange}
+                  >
                     <SelectTrigger
                       id={`workflow-step-backend-${step.key}`}
-                      data-testid={testId(TID_WORKFLOW_EDITOR_STEP_ACP, step.key)}
+                      data-testid={testId(
+                        TID_WORKFLOW_EDITOR_STEP_ACP,
+                        step.key,
+                      )}
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={INHERIT_BACKEND_VALUE}>{inheritLabel}</SelectItem>
+                      <SelectItem value={INHERIT_BACKEND_VALUE}>
+                        {inheritLabel}
+                      </SelectItem>
                       <SelectItem value={NATIVE_BACKEND_VALUE}>
-                        {intl.formatMessage({ id: "workflows.editor.step.acp.native" })}
+                        {intl.formatMessage({
+                          id: "workflows.editor.step.acp.native",
+                        })}
                       </SelectItem>
                       {acpOptions.map((entry) => (
                         <SelectItem
@@ -444,122 +547,75 @@ export function SavedWorkflowEditorStepCard({
 
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <span className="text-ui-sm font-medium text-foreground-subtle">
-                    {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
+                    {intl.formatMessage({
+                      id: "settings.subagents.form.model.label",
+                    })}
                   </span>
                   {inherit ? (
                     <span className="flex h-9 items-center rounded-md border border-border bg-muted/30 px-3 text-ui-sm text-foreground-subtle">
                       {inheritLabel}
                     </span>
                   ) : native ? (
-                    catalogAvailable ? (
-                      <>
-                        <ModelConfigSelect
-                          contentAlign="start"
-                          contentSide="bottom"
-                          disabled={choices.loading}
-                          focusSelectorOnClose={null}
-                          isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-                          labelVisibilityClassName="inline-flex min-w-0"
-                          leadingItems={leadingItems}
-                          lockReasonMessage=""
-                          modelGroups={choices.groups}
-                          normalizedValue={isDefaultModel ? DEFAULT_MODEL_VALUE : face.value}
-                          onValueChange={handleModelChange}
-                          showManageModelsAction={false}
-                          triggerLabel={isDefaultModel ? defaultModelLabel : face.triggerLabel}
-                          triggerTestId={testId(TID_WORKFLOW_EDITOR_STEP_MODEL, step.key)}
-                          {...(!isDefaultModel && face.unavailable
-                            ? {
-                                triggerBadge: (
-                                  <span
-                                    className={cn(
-                                      MODEL_CONFIG_SELECT_BADGE_CLASS_NAME,
-                                      "text-warning",
-                                    )}
-                                  >
-                                    {intl.formatMessage({
-                                      id: "chat.toolCall.workflow.run.settings.model.unavailable",
-                                    })}
-                                  </span>
-                                ),
-                              }
-                            : {})}
-                        />
-                        {nativeThoughtOptions.length > 0 ? (
-                          <label className="mt-1 flex flex-col gap-1.5">
-                            <span className="text-ui-sm font-medium text-foreground-subtle">
-                              {intl.formatMessage({ id: "workflows.editor.step.thought.label" })}
-                            </span>
-                            <Select
-                              value={
-                                step.model.kind === "model"
-                                  ? (step.model.level ?? DEFAULT_THOUGHT_VALUE)
-                                  : DEFAULT_THOUGHT_VALUE
-                              }
-                              onValueChange={handleNativeThoughtChange}
-                            >
-                              <SelectTrigger
-                                data-testid={testId(TID_WORKFLOW_EDITOR_STEP_THOUGHT, step.key)}
-                              >
-                                <SelectValue
-                                  placeholder={intl.formatMessage({
-                                    id: "workflows.editor.step.thought.default",
-                                  })}
-                                />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value={DEFAULT_THOUGHT_VALUE}>
-                                  {intl.formatMessage({ id: "workflows.editor.step.thought.default" })}
-                                </SelectItem>
-                                {nativeThoughtOptions.map((option) => (
-                                  <SelectItem key={option.value} value={option.value}>
-                                    {option.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </label>
-                        ) : null}
-                      </>
-                    ) : (
-                      <span className="rounded-full border border-border px-2 py-0.5 text-ui-sm text-foreground-subtle">
-                        {isDefaultModel ? defaultModelLabel : face.triggerLabel}
-                      </span>
-                    )
-                  ) : (
                     <>
-                      <Select
-                        value={step.acp?.modelId ?? DEFAULT_ACP_MODEL_VALUE}
-                        disabled={acpModels.loading}
-                        onValueChange={handleAcpModelChange}
-                      >
-                        <SelectTrigger
-                          data-testid={testId(TID_WORKFLOW_EDITOR_STEP_ACP_MODEL, step.key)}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={DEFAULT_ACP_MODEL_VALUE}>
-                            {defaultAcpModelLabel}
-                          </SelectItem>
-                          {acpModelOptions.map((model) => (
-                            <SelectItem key={model.modelId} value={model.modelId}>
-                              {model.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {acpThoughtOptions.length > 0 ? (
+                      <ModelConfigSelect
+                        contentAlign="start"
+                        contentSide="bottom"
+                        disabled={choices.loading}
+                        focusSelectorOnClose={null}
+                        isItemLocked={MODEL_ITEM_NEVER_LOCKED}
+                        labelVisibilityClassName="inline-flex min-w-0"
+                        leadingItems={leadingItems}
+                        lockReasonMessage=""
+                        modelGroups={choices.groups}
+                        normalizedValue={
+                          isDefaultModel ? DEFAULT_MODEL_VALUE : face.value
+                        }
+                        onValueChange={handleModelChange}
+                        showManageModelsAction={false}
+                        triggerLabel={
+                          isDefaultModel ? defaultModelLabel : face.triggerLabel
+                        }
+                        triggerTestId={testId(
+                          TID_WORKFLOW_EDITOR_STEP_MODEL,
+                          step.key,
+                        )}
+                        {...(!isDefaultModel && face.unavailable
+                          ? {
+                              triggerBadge: (
+                                <span
+                                  className={cn(
+                                    MODEL_CONFIG_SELECT_BADGE_CLASS_NAME,
+                                    "text-warning",
+                                  )}
+                                >
+                                  {intl.formatMessage({
+                                    id: "chat.toolCall.workflow.run.settings.model.unavailable",
+                                  })}
+                                </span>
+                              ),
+                            }
+                          : {})}
+                      />
+                      {nativeThoughtOptions.length > 0 ? (
                         <label className="mt-1 flex flex-col gap-1.5">
                           <span className="text-ui-sm font-medium text-foreground-subtle">
-                            {intl.formatMessage({ id: "workflows.editor.step.thought.label" })}
+                            {intl.formatMessage({
+                              id: "workflows.editor.step.thought.label",
+                            })}
                           </span>
                           <Select
-                            value={acpThoughtValue ?? DEFAULT_THOUGHT_VALUE}
-                            onValueChange={handleAcpThoughtChange}
+                            value={
+                              step.model.kind === "model"
+                                ? (step.model.level ?? DEFAULT_THOUGHT_VALUE)
+                                : DEFAULT_THOUGHT_VALUE
+                            }
+                            onValueChange={handleNativeThoughtChange}
                           >
                             <SelectTrigger
-                              data-testid={testId(TID_WORKFLOW_EDITOR_STEP_THOUGHT, step.key)}
+                              data-testid={testId(
+                                TID_WORKFLOW_EDITOR_STEP_THOUGHT,
+                                step.key,
+                              )}
                             >
                               <SelectValue
                                 placeholder={intl.formatMessage({
@@ -569,10 +625,86 @@ export function SavedWorkflowEditorStepCard({
                             </SelectTrigger>
                             <SelectContent>
                               <SelectItem value={DEFAULT_THOUGHT_VALUE}>
-                                {intl.formatMessage({ id: "workflows.editor.step.thought.default" })}
+                                {intl.formatMessage({
+                                  id: "workflows.editor.step.thought.default",
+                                })}
+                              </SelectItem>
+                              {nativeThoughtOptions.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </label>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <Select
+                        value={step.acp?.modelId ?? DEFAULT_ACP_MODEL_VALUE}
+                        disabled={acpModels.loading}
+                        onValueChange={handleAcpModelChange}
+                      >
+                        <SelectTrigger
+                          data-testid={testId(
+                            TID_WORKFLOW_EDITOR_STEP_ACP_MODEL,
+                            step.key,
+                          )}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={DEFAULT_ACP_MODEL_VALUE}>
+                            {defaultAcpModelLabel}
+                          </SelectItem>
+                          {acpModelOptions.map((model) => (
+                            <SelectItem
+                              key={model.modelId}
+                              value={model.modelId}
+                            >
+                              {model.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {acpThoughtOptions.length > 0 ? (
+                        <label className="mt-1 flex flex-col gap-1.5">
+                          <span className="text-ui-sm font-medium text-foreground-subtle">
+                            {intl.formatMessage({
+                              id: "workflows.editor.step.thought.label",
+                            })}
+                          </span>
+                          <Select
+                            value={acpThoughtValue ?? DEFAULT_THOUGHT_VALUE}
+                            onValueChange={handleAcpThoughtChange}
+                          >
+                            <SelectTrigger
+                              data-testid={testId(
+                                TID_WORKFLOW_EDITOR_STEP_THOUGHT,
+                                step.key,
+                              )}
+                            >
+                              <SelectValue
+                                placeholder={intl.formatMessage({
+                                  id: "workflows.editor.step.thought.default",
+                                })}
+                              />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={DEFAULT_THOUGHT_VALUE}>
+                                {intl.formatMessage({
+                                  id: "workflows.editor.step.thought.default",
+                                })}
                               </SelectItem>
                               {acpThoughtOptions.map((option) => (
-                                <SelectItem key={option.value} value={option.value}>
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
                                   {option.name}
                                 </SelectItem>
                               ))}
@@ -582,12 +714,16 @@ export function SavedWorkflowEditorStepCard({
                       ) : null}
                       {acpModels.loading ? (
                         <p className="text-ui-sm text-foreground-subtlest">
-                          {intl.formatMessage({ id: "workflows.editor.step.acp.model.loading" })}
+                          {intl.formatMessage({
+                            id: "workflows.editor.step.acp.model.loading",
+                          })}
                         </p>
                       ) : acpModels.error ? (
                         <div className="flex items-center gap-2 text-ui-sm text-destructive">
                           <span>
-                            {intl.formatMessage({ id: "workflows.editor.step.acp.model.error" })}
+                            {intl.formatMessage({
+                              id: "workflows.editor.step.acp.model.error",
+                            })}
                           </span>
                           <Button
                             type="button"
@@ -595,7 +731,9 @@ export function SavedWorkflowEditorStepCard({
                             size="sm"
                             onClick={acpModels.retry}
                           >
-                            {intl.formatMessage({ id: "workflows.editor.step.acp.model.retry" })}
+                            {intl.formatMessage({
+                              id: "workflows.editor.step.acp.model.retry",
+                            })}
                           </Button>
                         </div>
                       ) : null}
@@ -609,7 +747,9 @@ export function SavedWorkflowEditorStepCard({
           {session ? (
             <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-ui-sm text-foreground-subtle">
               <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {intl.formatMessage({ id: "workflows.editor.step.execution.session.help" })}
+              {intl.formatMessage({
+                id: "workflows.editor.step.execution.session.help",
+              })}
             </p>
           ) : null}
 
@@ -621,16 +761,24 @@ export function SavedWorkflowEditorStepCard({
               data-testid={testId(TID_WORKFLOW_EDITOR_STEP_PROMPT, step.key)}
               className="min-h-20"
               value={step.prompt}
-              placeholder={intl.formatMessage({ id: "workflows.editor.step.prompt.placeholder" })}
+              placeholder={intl.formatMessage({
+                id: "workflows.editor.step.prompt.placeholder",
+              })}
               aria-invalid={errors?.prompt !== undefined}
-              onChange={(event) => onChange(step.key, { prompt: event.target.value })}
+              onChange={(event) =>
+                onChange(step.key, { prompt: event.target.value })
+              }
             />
             <p className="text-ui-sm text-foreground-subtlest">
-              {intl.formatMessage({ id: "workflows.editor.step.prompt.prevResult" })}
+              {intl.formatMessage({
+                id: "workflows.editor.step.prompt.prevResult",
+              })}
             </p>
             {errors?.prompt === "required" ? (
               <p className="text-ui-sm text-destructive">
-                {intl.formatMessage({ id: "workflows.editor.error.promptRequired" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.error.promptRequired",
+                })}
               </p>
             ) : null}
           </div>
@@ -649,7 +797,9 @@ export function SavedWorkflowEditorStepCard({
                     {skill}
                     <button
                       type="button"
-                      aria-label={intl.formatMessage({ id: "workflows.editor.step.skills.remove" })}
+                      aria-label={intl.formatMessage({
+                        id: "workflows.editor.step.skills.remove",
+                      })}
                       className="text-foreground-subtlest hover:text-foreground"
                       onClick={() => toggleSkill(skill)}
                     >
@@ -664,12 +814,17 @@ export function SavedWorkflowEditorStepCard({
                     type="button"
                     variant="outline"
                     size="sm"
-                    data-testid={testId(TID_WORKFLOW_EDITOR_STEP_SKILLS, step.key)}
+                    data-testid={testId(
+                      TID_WORKFLOW_EDITOR_STEP_SKILLS,
+                      step.key,
+                    )}
                   >
                     <Plus className="size-3.5" aria-hidden="true" />
                     {intl.formatMessage({ id: "workflows.editor.step.skills" })}
                     {skillCount > 0 ? (
-                      <span className={MODEL_CONFIG_SELECT_BADGE_CLASS_NAME}>{skillCount}</span>
+                      <span className={MODEL_CONFIG_SELECT_BADGE_CLASS_NAME}>
+                        {skillCount}
+                      </span>
                     ) : null}
                   </Button>
                 </PopoverTrigger>
@@ -677,11 +832,15 @@ export function SavedWorkflowEditorStepCard({
                   <div className="max-h-60 overflow-y-auto">
                     {skills.loading ? (
                       <p className="px-2 py-1.5 text-ui-sm text-foreground-subtlest">
-                        {intl.formatMessage({ id: "workflows.editor.step.skills.loading" })}
+                        {intl.formatMessage({
+                          id: "workflows.editor.step.skills.loading",
+                        })}
                       </p>
                     ) : skills.skills.length === 0 ? (
                       <p className="px-2 py-1.5 text-ui-sm text-foreground-subtlest">
-                        {intl.formatMessage({ id: "workflows.editor.step.skills.empty" })}
+                        {intl.formatMessage({
+                          id: "workflows.editor.step.skills.empty",
+                        })}
                       </p>
                     ) : (
                       skills.skills.map((skill) => {
@@ -735,22 +894,31 @@ export function SavedWorkflowEditorStepCard({
                 onCheckedChange={(checked) =>
                   onChange(step.key, { parallelWithPrevious: checked === true })
                 }
-                data-testid={testId(TID_WORKFLOW_EDITOR_STEP_PARALLEL, step.key)}
+                data-testid={testId(
+                  TID_WORKFLOW_EDITOR_STEP_PARALLEL,
+                  step.key,
+                )}
               />
               <label
                 htmlFor={`workflow-step-parallel-${step.key}`}
                 className="text-ui-sm text-foreground-subtle"
               >
-                {intl.formatMessage({ id: "workflows.editor.step.parallel.label" })}
+                {intl.formatMessage({
+                  id: "workflows.editor.step.parallel.label",
+                })}
               </label>
               {errors?.parallel === "first" ? (
                 <span className="text-ui-sm text-destructive">
-                  {intl.formatMessage({ id: "workflows.editor.error.stepParallelFirst" })}
+                  {intl.formatMessage({
+                    id: "workflows.editor.error.stepParallelFirst",
+                  })}
                 </span>
               ) : null}
             </div>
             <p className="text-ui-sm text-foreground-subtlest">
-              {intl.formatMessage({ id: "workflows.editor.step.parallel.help" })}
+              {intl.formatMessage({
+                id: "workflows.editor.step.parallel.help",
+              })}
             </p>
           </div>
         </div>

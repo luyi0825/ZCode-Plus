@@ -301,7 +301,9 @@ export function isSubagentThoughtLevelAvailable(
   );
 }
 
-function resolvedSubagentThoughtLevel(state: SubagentThoughtOptionState): string | undefined {
+export function resolvedSubagentThoughtLevel(
+  state: SubagentThoughtOptionState,
+): string | undefined {
   return state.kind === "supported" && typeof state.option.currentValue === "string"
     ? state.option.currentValue
     : undefined;

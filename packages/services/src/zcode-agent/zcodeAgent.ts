@@ -23,6 +23,7 @@ import type {
   ZCodeSessionContentProfile,
   AcpCustomAgent,
   AcpCustomAgentSaveInput,
+  AcpDefaultAgentSelection,
   ZCodeAcpProbeModelsResult,
 } from "@zcode/shared";
 /* eslint-disable max-lines -- ZCode agent service 接口集中声明 protocol/session/workspace 方法，拆分会增加 service descriptor 迁移成本。 */
@@ -812,6 +813,10 @@ export interface IZCodeAgentService {
   listAcpAgentDisabledIds?(): Promise<string[]>;
   /** 启停开关（§21）：Host 持久化；已创建会话不受影响。 */
   setAcpAgentEnabled?(params: { agentBackendId: string; enabled: boolean }): Promise<void>;
+  /** 默认智能体三元组（§24：后端+模型+思考程度）：null = ZCode 原生；缺席方法（旧 Host）按无默认处理。 */
+  getDefaultAcpAgent?(): Promise<AcpDefaultAgentSelection | null>;
+  /** 设置默认智能体（§24）：null = 清除默认；设置前 Host 校验后端候选存在。 */
+  setDefaultAcpAgent?(params: { agent: AcpDefaultAgentSelection | null }): Promise<void>;
   getTaskTokenUsage(params: ZCodeAgentTaskTokenUsageParams): Promise<ZCodeTaskTokenUsageResult>;
   readSession(params: ZCodeAgentReadSessionParams): Promise<ZCodeSessionStateSnapshot>;
   readSessionMessages(

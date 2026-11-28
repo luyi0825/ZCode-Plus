@@ -21,7 +21,12 @@ export interface SavedWorkflowEditorStep {
   skills: string[];
   model: WorkflowRunSettingsModel;
   acp?:
-    | { backendId: string; modelId?: string; thoughtLevel?: string; reasoningEffort?: string }
+    | {
+        backendId: string;
+        modelId?: string;
+        thoughtLevel?: string;
+        reasoningEffort?: string;
+      }
     | undefined;
 }
 
@@ -59,7 +64,9 @@ export function editorStepBlocks<T extends { parallelWithPrevious?: boolean }>(
  * （core/src/tool/handlers/saved-workflows/declarative.ts）逐字段一致，同为 `yaml` 库
  * stringify，同输入即同输出；键序若调整须两处同步（单点下沉 shared 的方向见 spec）。
  */
-export function serializeDeclarativeYaml(definition: ZCodeDeclarativeWorkflow): string {
+export function serializeDeclarativeYaml(
+  definition: ZCodeDeclarativeWorkflow,
+): string {
   const body: Record<string, unknown> = { description: definition.description };
   if (definition.whenToUse !== undefined) body.whenToUse = definition.whenToUse;
   body.steps = definition.steps.map((step) => {
@@ -99,7 +106,12 @@ export function createEditorStep(): SavedWorkflowEditorStep {
 }
 
 export function createEditorDraft(): SavedWorkflowEditorDraft {
-  return { name: "", description: "", whenToUse: "", steps: [createEditorStep()] };
+  return {
+    name: "",
+    description: "",
+    whenToUse: "",
+    steps: [createEditorStep()],
+  };
 }
 
 /** 已有声明式档 → 草稿；模型规范串经既有解析回到表单形状（坏串保留成查不到的具体模型）。 */
@@ -159,10 +171,13 @@ export function validateEditorDraft(
   for (const step of draft.steps) {
     const stepErrors: SavedWorkflowEditorStepErrors = {};
     if (step.prompt.trim().length === 0) stepErrors.prompt = "required";
-    if (draft.steps[0] === step && step.parallelWithPrevious) stepErrors.parallel = "first";
+    if (draft.steps[0] === step && step.parallelWithPrevious)
+      stepErrors.parallel = "first";
     const name = step.name.trim();
-    if (name.length > 0 && (nameCounts.get(name) ?? 0) > 1) stepErrors.name = "duplicate";
-    if (Object.keys(stepErrors).length > 0) errors.stepErrors[step.key] = stepErrors;
+    if (name.length > 0 && (nameCounts.get(name) ?? 0) > 1)
+      stepErrors.name = "duplicate";
+    if (Object.keys(stepErrors).length > 0)
+      errors.stepErrors[step.key] = stepErrors;
   }
   const hasErrors =
     errors.name !== undefined ||
@@ -173,7 +188,9 @@ export function validateEditorDraft(
 }
 
 /** 草稿 → 落盘定义：trim、技能去重、空的可选项一律省略（与 CLI 序列化同一条 strict schema）。 */
-export function editorDraftToDefinition(draft: SavedWorkflowEditorDraft): ZCodeDeclarativeWorkflow {
+export function editorDraftToDefinition(
+  draft: SavedWorkflowEditorDraft,
+): ZCodeDeclarativeWorkflow {
   const whenToUse = draft.whenToUse.trim();
   return {
     description: draft.description.trim(),
@@ -190,7 +207,9 @@ export function editorDraftToDefinition(draft: SavedWorkflowEditorDraft): ZCodeD
         ...(step.parallelWithPrevious ? { parallelWithPrevious: true } : {}),
         prompt: step.prompt.trim(),
         ...(skills.length === 0 ? {} : { skills }),
-        ...(session || step.backend !== "native" || model === undefined ? {} : { model }),
+        ...(session || step.backend !== "native" || model === undefined
+          ? {}
+          : { model }),
         ...(session || step.backend !== "acp" || step.acp === undefined
           ? {}
           : { acp: { ...step.acp } }),
@@ -215,6 +234,7 @@ export function moveEditorStep(
   next[index] = displaced;
   next[target] = moved;
   const first = next[0];
-  if (first?.parallelWithPrevious) next[0] = { ...first, parallelWithPrevious: false };
+  if (first?.parallelWithPrevious)
+    next[0] = { ...first, parallelWithPrevious: false };
   return next;
 }

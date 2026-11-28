@@ -1,7 +1,14 @@
 // 「工作流plus」的单个分组（全局或一个项目），只列声明式档
 // （docs/declarative-workflows.md「独立菜单」）。加载 / 目录监听 / 启动 / 删除沿用原中枢
 // 的既有 hook 与命令，但数据走 selectDeclarativeWorkflowState 投影，与原「工作流」中枢隔离。
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ChevronRight, Pencil, Play, Trash2 } from "lucide-react";
 import {
   TID_WORKFLOW_PLUS_CARD,
@@ -61,7 +68,9 @@ function stepSummaryBadge(
   }
   if (step.backend === "acp") {
     const backendId = step.acp?.backendId ?? "";
-    return step.acp?.modelId === undefined ? backendId : `${backendId}/${step.acp.modelId}`;
+    return step.acp?.modelId === undefined
+      ? backendId
+      : `${backendId}/${step.acp.modelId}`;
   }
   if (step.backend === "native" && step.model !== undefined) return step.model;
   return intl.formatMessage({ id: "workflows.plus.steps.inherit" });
@@ -108,7 +117,10 @@ function SavedWorkflowStepChain({
   if (steps === undefined || steps.length === 0) return null;
   const blocks = editorStepBlocks(steps);
   return (
-    <div data-testid={TID_WORKFLOW_PLUS_CARD_STEPS} className="flex flex-wrap items-center gap-1.5">
+    <div
+      data-testid={TID_WORKFLOW_PLUS_CARD_STEPS}
+      className="flex flex-wrap items-center gap-1.5"
+    >
       {blocks.map((block, blockIndex) => (
         <Fragment key={blockIndex}>
           {blockIndex > 0 ? (
@@ -197,19 +209,28 @@ export function WorkflowPlusGroup({
         ? "global"
         : resolveWorkspaceKey({
             workspacePath: project?.workspacePath ?? "",
-            ...(project?.workspaceIdentity ? { workspaceIdentity: project.workspaceIdentity } : {}),
+            ...(project?.workspaceIdentity
+              ? { workspaceIdentity: project.workspaceIdentity }
+              : {}),
           }),
     [project?.workspaceIdentity, project?.workspacePath, scope],
   );
 
   const { target: projectRpcTarget, launchTarget: projectLaunchTarget } =
-    useSavedWorkflowProjectTargets(project ?? NO_PROJECT, resolution.remoteSessionId);
-  const target = scope === "global" ? GLOBAL_SAVED_WORKFLOW_TARGET : projectRpcTarget;
+    useSavedWorkflowProjectTargets(
+      project ?? NO_PROJECT,
+      resolution.remoteSessionId,
+    );
+  const target =
+    scope === "global" ? GLOBAL_SAVED_WORKFLOW_TARGET : projectRpcTarget;
 
-  const state = useSavedWorkflowStore((store) => selectDeclarativeWorkflowState(store, target));
+  const state = useSavedWorkflowStore((store) =>
+    selectDeclarativeWorkflowState(store, target),
+  );
   const load = useSavedWorkflowStore((store) => store.load);
   const [busyName, setBusyName] = useState<string | null>(null);
-  const [launchEntry, setLaunchEntry] = useState<ZCodeSavedWorkflowEntry | null>(null);
+  const [launchEntry, setLaunchEntry] =
+    useState<ZCodeSavedWorkflowEntry | null>(null);
 
   const refresh = useCallback(
     async (options: { bypassCache?: boolean } = {}) => {
@@ -238,14 +259,18 @@ export function WorkflowPlusGroup({
     refresh,
   });
 
-  const empty = state.loaded && state.entries.length === 0 && state.invalid.length === 0;
+  const empty =
+    state.loaded && state.entries.length === 0 && state.invalid.length === 0;
   const count = state.loaded ? state.entries.length : 0;
   useEffect(() => {
     onStateChange(workspaceKey, { loaded: state.loaded, empty, count });
   }, [count, empty, onStateChange, state.loaded, workspaceKey]);
 
   const launcher = useSavedWorkflowLauncher({ agentService });
-  const activeRuns = useMemo(() => activeRunByWorkflowName(state.runs), [state.runs]);
+  const activeRuns = useMemo(
+    () => activeRunByWorkflowName(state.runs),
+    [state.runs],
+  );
   const hasLiveRuns = state.runs.some(
     (run) => run.status === "pending" || run.status === "running",
   );
@@ -257,8 +282,12 @@ export function WorkflowPlusGroup({
   }, [hasLiveRuns, refresh]);
 
   const launchWorkflow = useCallback(
-    async (entry: ZCodeSavedWorkflowEntry, target?: AutomationWorkspaceOption) => {
-      const resolvedTarget = target ?? (scope === "project" ? projectLaunchTarget : undefined);
+    async (
+      entry: ZCodeSavedWorkflowEntry,
+      target?: AutomationWorkspaceOption,
+    ) => {
+      const resolvedTarget =
+        target ?? (scope === "project" ? projectLaunchTarget : undefined);
       if (!resolvedTarget?.workspacePath) return false;
       const result = await launcher.launch(
         {
@@ -276,7 +305,11 @@ export function WorkflowPlusGroup({
       );
       if (!result.ok) {
         if (scope === "project") {
-          toast(intl.formatMessage({ id: `workflows.hub.launch.error.${result.error.reason}` }));
+          toast(
+            intl.formatMessage({
+              id: `workflows.hub.launch.error.${result.error.reason}`,
+            }),
+          );
         }
         return false;
       }
@@ -302,7 +335,8 @@ export function WorkflowPlusGroup({
   const handleOpenProgress = useCallback(
     (run: ZCodeSavedWorkflowRun) => {
       if (!onOpenWorkflowRun || !run.parentSessionId || !run.toolCallId) return;
-      const runProject = scope === "project" ? project : findProjectByCwd(projects, run.cwd);
+      const runProject =
+        scope === "project" ? project : findProjectByCwd(projects, run.cwd);
       if (!runProject?.workspacePath) return;
       onOpenWorkflowRun({
         sessionId: run.parentSessionId,
@@ -321,28 +355,45 @@ export function WorkflowPlusGroup({
   const handleDelete = useCallback(
     async (entry: ZCodeSavedWorkflowEntry) => {
       const confirmed = await requestConfirmation({
-        title: intl.formatMessage({ id: "workflows.hub.delete.title" }, { name: entry.name }),
+        title: intl.formatMessage(
+          { id: "workflows.hub.delete.title" },
+          { name: entry.name },
+        ),
         description: intl.formatMessage(
           { id: "workflows.hub.delete.description" },
           { path: entry.path },
         ),
-        confirmLabel: intl.formatMessage({ id: "workflows.hub.delete.confirm" }),
+        confirmLabel: intl.formatMessage({
+          id: "workflows.hub.delete.confirm",
+        }),
         confirmVariant: "destructive",
       });
       if (!confirmed) return;
       setBusyName(entry.name);
       try {
-        const result = await agentService.deleteSavedWorkflow({ ...target, name: entry.name });
+        const result = await agentService.deleteSavedWorkflow({
+          ...target,
+          name: entry.name,
+        });
         if (!result.ok) {
           toast(
             intl.formatMessage(
               { id: "workflows.hub.deleteFailed" },
-              { reason: intl.formatMessage({ id: `workflows.hub.reason.${result.reason}` }) },
+              {
+                reason: intl.formatMessage({
+                  id: `workflows.hub.reason.${result.reason}`,
+                }),
+              },
             ),
           );
           return;
         }
-        toast(intl.formatMessage({ id: "workflows.hub.deleted" }, { name: entry.name }));
+        toast(
+          intl.formatMessage(
+            { id: "workflows.hub.deleted" },
+            { name: entry.name },
+          ),
+        );
         await refresh({ bypassCache: true });
       } catch (error) {
         logger.warn("[WorkflowPlus] 删除声明式工作流失败", {
@@ -458,7 +509,10 @@ export function WorkflowPlusGroup({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    data-testid={testId(TID_WORKFLOW_PLUS_CARD_EDIT, entry.name)}
+                    data-testid={testId(
+                      TID_WORKFLOW_PLUS_CARD_EDIT,
+                      entry.name,
+                    )}
                     onClick={() => handleEdit(entry)}
                   >
                     <Pencil className="size-3.5" aria-hidden="true" />
@@ -480,7 +534,10 @@ export function WorkflowPlusGroup({
                     variant="ghost"
                     size="sm"
                     className={cn("text-destructive hover:text-destructive")}
-                    data-testid={testId(TID_WORKFLOW_PLUS_CARD_DELETE, entry.name)}
+                    data-testid={testId(
+                      TID_WORKFLOW_PLUS_CARD_DELETE,
+                      entry.name,
+                    )}
                     disabled={busyName === entry.name}
                     onClick={() => void handleDelete(entry)}
                   >

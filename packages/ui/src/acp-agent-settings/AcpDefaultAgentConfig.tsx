@@ -1,0 +1,310 @@
+import { useCallback, useMemo, useState } from "react";
+import {
+  ZCODE_AGENT_PROVIDER,
+  type AcpDefaultAgentSelection,
+  type ModelSelection,
+} from "@zcode/shared";
+import { completeNewModelSelection } from "@zcode/provider";
+import type { IZCodeAgentService } from "@zcode/services";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { useAcpAgentModels } from "@/acp-composer-model/useAcpAgentModels.js";
+import { V4ComposerAcpModelSelect } from "@/acp-composer-model/V4ComposerAcpModelSelect.js";
+import { V4ComposerAcpThoughtSelect } from "@/acp-composer-model/V4ComposerAcpThoughtSelect.js";
+import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
+import { ModelConfigSelect, type ModelSelectFooterAction } from "@/ModelConfigSelect.js";
+import { SubagentReasoningField } from "@/settings/SubagentReasoningField.js";
+import {
+  isSubagentModelAvailable,
+  resolveSubagentThoughtOptionState,
+  resolvedSubagentThoughtLevel,
+  type SubagentModelCatalogStatus,
+} from "@/settings/SubagentsSection.js";
+import {
+  buildRegistryModelSelectGroups,
+  resolveModelDisplayName,
+} from "@/lib/modelSelectionGroups.js";
+import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
+import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
+import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
+
+// 默认智能体原生分支（§24）：模型候选值「inherit」= 不覆盖新会话模型（保持 Recent/首可用）。
+const DEFAULT_NATIVE_INHERIT_MODEL_VALUE = "inherit";
+const defaultNativeItemNeverLocked = () => false;
+
+/**
+ * 默认智能体一栏配置（docs/acp-agent-backend.md §24）：智能体/模型/思考程度三连选，
+ * 每个字段悬停显示提示；配置持久化归 Host（acp-agents.json defaultAgent），本组件
+ * 只读注册表候选、只提交整组变更，失败回滚由父级的持久化回调负责。
+ */
+export function AcpDefaultAgentConfig({
+  workspacePath,
+  workspaceIdentity,
+  agentService,
+  defaultAgent,
+  onChange,
+}: {
+  workspacePath?: string | null;
+  workspaceIdentity?: string;
+  agentService: Pick<
+    IZCodeAgentService,
+    | "getDefaultAcpAgent"
+    | "setDefaultAcpAgent"
+    | "listCustomAcpAgents"
+    | "listAcpAgentDisabledIds"
+    | "listAcpAgentModels"
+  >;
+  defaultAgent: AcpDefaultAgentSelection | null;
+  onChange: (next: AcpDefaultAgentSelection | null) => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const [picker, setPicker] = useState<V4ComposerConfigPicker | null>(null);
+  const handlePickerOpenChange = useCallback(
+    (candidate: V4ComposerConfigPicker, open: boolean) => setPicker(open ? candidate : null),
+    [],
+  );
+  // ACP 分支的模型/思考候选（§15/§18）：探测走 workspace 路由服务；
+  // 无 workspace 不探测（模型/思考入口隐藏，仅配置后端）。
+  const acpProbe = useAcpAgentModels(
+    workspacePath ?? "",
+    workspaceIdentity,
+    defaultAgent?.kind === "acp" && workspacePath ? defaultAgent.agentBackendId : undefined,
+    agentService,
+  );
+  const acpThoughtOptions = useMemo(
+    () =>
+      acpProbe.configOptions.find(
+        (option) => option.category === "thought_level" && option.type === "select",
+      )?.options ?? [],
+    [acpProbe.configOptions],
+  );
+  // 原生分支（§24）：模型候选与 reasoning 能力来自 workspace 路由的 ModelSelectionView。
+  const workspaceServices = useWorkspaceServices(workspacePath ?? undefined, null, workspaceIdentity);
+  const nativeModelRead = useModelSelectionServiceView(
+    workspaceServices.modelSelectionService,
+    true,
+    "remote-waiting",
+  );
+  const nativeModelState = nativeModelRead.state;
+  const nativeModelView = nativeModelState.status === "ready" ? nativeModelState.view : null;
+  // 非 Ready 生命周期沿用子智能体目录口径：首读/等待远端算 loading，读取失败算不可用。
+  const nativeCatalogStatus: SubagentModelCatalogStatus =
+    nativeModelState.status === "ready"
+      ? "ready"
+      : nativeModelState.status === "loading" ||
+          (nativeModelState.status === "unavailable" &&
+            nativeModelState.reason === "remote-waiting")
+        ? "loading"
+        : "unavailable";
+  const nativeModelGroups = useMemo(() => {
+    if (!nativeModelView) return [];
+    return buildRegistryModelSelectGroups(ZCODE_AGENT_PROVIDER, nativeModelView, {
+      startPlanBadgeLabel: intl.formatMessage({
+        id: "settings.modelProvider.connectionMode.startPlanBadge",
+      }),
+      apiKeyLabel: intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
+      codingPlanLabel: intl.formatMessage({
+        id: "settings.modelProvider.connectionMode.codingPlan",
+      }),
+    });
+  }, [intl, nativeModelView]);
+  const nativeDefault = defaultAgent?.kind === "native" ? defaultAgent : null;
+  const nativeModelValue = nativeDefault?.modelSelection
+    ? `${nativeDefault.modelSelection.providerId}/${nativeDefault.modelSelection.modelId}`
+    : DEFAULT_NATIVE_INHERIT_MODEL_VALUE;
+  const nativeModelAvailable = isSubagentModelAvailable(
+    nativeModelGroups,
+    nativeModelValue,
+    nativeCatalogStatus,
+  );
+  const nativeThoughtState = resolveSubagentThoughtOptionState({
+    model: nativeModelValue,
+    modelAvailable: nativeModelAvailable,
+    modelSelectionView: nativeModelView,
+    modelCatalogStatus: nativeCatalogStatus,
+    thoughtLevel: nativeDefault?.modelSelection?.options?.reasoningLevel,
+  });
+  const nativeModelTriggerLabel =
+    nativeModelValue === DEFAULT_NATIVE_INHERIT_MODEL_VALUE
+      ? intl.formatMessage({ id: "settings.acp.defaultModelInherit" })
+      : (resolveModelDisplayName(nativeModelGroups, nativeModelValue) ?? nativeModelValue);
+  // 原生分支选模型（§24）：落盘保存控件展示的正常默认档位，避免界面有值而持久化缺少 reasoningLevel。
+  const handleNativeModelChange = useCallback(
+    (nextValue: string) => {
+      if (nextValue === DEFAULT_NATIVE_INHERIT_MODEL_VALUE) {
+        void onChange({ kind: "native" });
+        return;
+      }
+      if (!nativeModelView) return;
+      const parsed = parseModelPickerValue(nextValue);
+      const completed = completeNewModelSelection(nativeModelView, parsed) ?? parsed;
+      const thoughtState = resolveSubagentThoughtOptionState({
+        model: nextValue,
+        modelAvailable: true,
+        modelSelectionView: nativeModelView,
+        modelCatalogStatus: "ready",
+        thoughtLevel: completed.options?.reasoningLevel,
+      });
+      const reasoningLevel = resolvedSubagentThoughtLevel(thoughtState);
+      const modelSelection: ModelSelection = reasoningLevel
+        ? { ...completed, options: { ...completed.options, reasoningLevel } }
+        : completed;
+      void onChange({ kind: "native", modelSelection });
+    },
+    [nativeModelView, onChange],
+  );
+  const handleNativeThoughtCommit = useCallback(
+    (thoughtLevel: string) => {
+      const base = nativeDefault?.modelSelection;
+      if (!base) return;
+      const reasoningLevel = thoughtLevel.trim() || undefined;
+      void onChange({
+        kind: "native",
+        modelSelection: reasoningLevel
+          ? { ...base, options: { ...base.options, reasoningLevel } }
+          : { providerId: base.providerId, modelId: base.modelId },
+      });
+    },
+    [nativeDefault, onChange],
+  );
+  const nativeFooterActions = useMemo<ModelSelectFooterAction[]>(
+    () => [
+      {
+        key: "acp-default:native-inherit",
+        label: intl.formatMessage({ id: "settings.acp.defaultModelInherit" }),
+        onSelect: () => handleNativeModelChange(DEFAULT_NATIVE_INHERIT_MODEL_VALUE),
+        selected: nativeModelValue === DEFAULT_NATIVE_INHERIT_MODEL_VALUE,
+      },
+    ],
+    [handleNativeModelChange, intl, nativeModelValue],
+  );
+  return (
+    <div className="space-y-2" data-testid="acp-default-agent-section">
+      <h3 className="text-ui-sm font-medium text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.acp.defaultGroup" })}
+      </h3>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <ControlHintTooltip title={intl.formatMessage({ id: "settings.acp.defaultAgentHint" })}>
+            <span className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.acp.defaultAgentLabel" })}
+            </span>
+          </ControlHintTooltip>
+          <V4ComposerBackendSwitch
+            agentBackendId={defaultAgent?.kind === "acp" ? defaultAgent.agentBackendId : undefined}
+            disabled={false}
+            agentService={agentService}
+            returnFocusSelector={null}
+            activeConfigPicker={picker}
+            onConfigPickerOpenChange={handlePickerOpenChange}
+            onSelectAgentBackend={(backendId) =>
+              // 切回原生保留已配置的原生模型/思考；首次切原生落空配置（不覆盖新会话）。
+              void onChange(
+                backendId
+                  ? { kind: "acp", agentBackendId: backendId }
+                  : (defaultAgent?.kind === "native" ? defaultAgent : { kind: "native" }),
+              )
+            }
+          />
+        </div>
+        {defaultAgent && workspacePath && defaultAgent.kind === "acp" ? (
+          <>
+            <div className="flex items-center gap-2">
+              <ControlHintTooltip
+                title={intl.formatMessage({ id: "settings.acp.defaultModelHint" })}
+              >
+                <span className="text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({ id: "settings.acp.defaultModelLabel" })}
+                </span>
+              </ControlHintTooltip>
+              <V4ComposerAcpModelSelect
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                agentBackendId={defaultAgent.agentBackendId}
+                agentBackendModelId={defaultAgent.modelId}
+                disabled={false}
+                agentService={agentService}
+                activeConfigPicker={picker}
+                onConfigPickerOpenChange={handlePickerOpenChange}
+                onSelectAgentBackendModel={(modelId) => {
+                  const { modelId: _omit, ...rest } = defaultAgent;
+                  void onChange(modelId ? { ...rest, modelId } : rest);
+                }}
+              />
+            </div>
+            {acpThoughtOptions.length > 0 || acpProbe.effortLevels.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <ControlHintTooltip
+                  title={intl.formatMessage({ id: "settings.acp.defaultThoughtHint" })}
+                >
+                  <span className="text-ui-sm text-foreground-subtle">
+                    {intl.formatMessage({ id: "settings.acp.defaultThoughtLabel" })}
+                  </span>
+                </ControlHintTooltip>
+                <V4ComposerAcpThoughtSelect
+                  thoughtOptions={acpThoughtOptions}
+                  effortLevels={acpProbe.effortLevels}
+                  currentValue={defaultAgent.thoughtLevel}
+                  disabled={false}
+                  activeConfigPicker={picker}
+                  onConfigPickerOpenChange={handlePickerOpenChange}
+                  onSelect={(value) => void onChange({ ...defaultAgent, thoughtLevel: value })}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {defaultAgent?.kind === "native" ? (
+          <>
+            <div className="flex items-center gap-2">
+              <ControlHintTooltip
+                title={intl.formatMessage({ id: "settings.acp.defaultModelHint" })}
+              >
+                <span className="text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({ id: "settings.acp.defaultModelLabel" })}
+                </span>
+              </ControlHintTooltip>
+              <ModelConfigSelect
+                modelGroups={nativeModelGroups}
+                normalizedValue={nativeModelValue}
+                triggerLabel={nativeModelTriggerLabel}
+                showManageModelsAction={false}
+                lockReasonMessage=""
+                isItemLocked={defaultNativeItemNeverLocked}
+                onValueChange={handleNativeModelChange}
+                footerActions={nativeFooterActions}
+                manageModelsLabel=""
+                contentSide="top"
+                contentAlign="end"
+                focusSelectorOnClose={null}
+                labelVisibilityClassName="inline-flex min-w-0"
+                triggerClassName="h-8 w-fit max-w-52 min-w-0 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+                triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+                disabled={nativeCatalogStatus !== "ready"}
+              />
+            </div>
+            {nativeThoughtState.kind !== "not-applicable" ? (
+              <div className="flex items-center gap-2">
+                <ControlHintTooltip
+                  title={intl.formatMessage({ id: "settings.acp.defaultThoughtHint" })}
+                >
+                  <span className="text-ui-sm text-foreground-subtle">
+                    {intl.formatMessage({ id: "settings.acp.defaultThoughtLabel" })}
+                  </span>
+                </ControlHintTooltip>
+                <SubagentReasoningField
+                  intl={intl}
+                  state={nativeThoughtState}
+                  disabled={nativeCatalogStatus !== "ready"}
+                  labelVisibilityClassName="hidden sm:inline-flex"
+                  onValueCommit={handleNativeThoughtCommit}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}

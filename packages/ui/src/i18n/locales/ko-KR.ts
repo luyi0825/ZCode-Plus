@@ -3971,6 +3971,17 @@ const koKR: Record<string, string> = {
   "settings.acp.builtinGroup": "기본 제공",
   "settings.acp.customGroup": "사용자 지정",
   "settings.acp.builtinBadge": "기본 제공",
+  "settings.acp.defaultGroup": "기본 에이전트",
+  "settings.acp.defaultAgentLabel": "에이전트",
+  "settings.acp.defaultAgentHint":
+    "새 세션에서 기본 선택되는 에이전트입니다. \"ZCode 네이티브\"를 선택하면 네이티브 기본값으로 돌아갑니다.",
+  "settings.acp.defaultModelLabel": "모델",
+  "settings.acp.defaultModelHint":
+    "새 세션에서 기본 사용할 모델입니다. 네이티브는 \"최근 사용 따르기\"로 덮어쓰지 않고, ACP 미선택 시 에이전트 기본 모델을 사용합니다.",
+  "settings.acp.defaultThoughtLabel": "사고 수준",
+  "settings.acp.defaultThoughtHint":
+    "새 세션에서 기본 사용할 사고 수준입니다. 선택하지 않으면 각 기본값을 사용합니다.",
+  "settings.acp.defaultModelInherit": "최근 사용 따르기",
   "settings.acp.available": "사용 가능",
   "settings.acp.add": "에이전트 등록",
   "settings.acp.edit": "편집",

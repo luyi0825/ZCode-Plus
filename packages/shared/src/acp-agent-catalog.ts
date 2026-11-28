@@ -2,6 +2,7 @@
 // displayName 为产品专名，不做 i18n。command/args 只存在于 Host 受控注册表
 // （packages/services/src/zcode-agent/acpAgentRegistry.ts），renderer 永不接触可执行路径。
 import { z } from "zod";
+import { modelSelectionSchema } from "./model-selection.js";
 
 export interface AcpAgentCatalogEntry {
   id: string;
@@ -66,6 +67,27 @@ export type AcpCustomAgent = z.infer<typeof acpCustomAgentSchema>;
 export const acpCustomAgentSaveInputSchema = acpCustomAgentSchema.partial({ id: true });
 export type AcpCustomAgentSaveInput = z.infer<typeof acpCustomAgentSaveInputSchema>;
 
+/** 默认智能体（docs/acp-agent-backend.md §24）：设置页一栏配置，新会话草稿据此预选。 */
+export const acpDefaultAgentSelectionSchema = z.discriminatedUnion("kind", [
+  // ZCode 原生：modelSelection 缺席 = 不覆盖新会话模型（保持 Recent/首可用行为）。
+  z
+    .object({
+      kind: z.literal("native"),
+      modelSelection: modelSelectionSchema.optional(),
+    })
+    .strict(),
+  // ACP 后端：modelId/thoughtLevel 可用性由创建期校验（§15.4/§18），读取端不设词表。
+  z
+    .object({
+      kind: z.literal("acp"),
+      agentBackendId: z.string().min(1).max(128),
+      modelId: z.string().min(1).max(256).optional(),
+      thoughtLevel: z.string().min(1).max(256).optional(),
+    })
+    .strict(),
+]);
+export type AcpDefaultAgentSelection = z.infer<typeof acpDefaultAgentSelectionSchema>;
+
 /** ~/.zcode/v2/acp-agents.json 的文件形态；读写归 Host acpAgentRegistry。 */
 export const acpAgentsFileSchema = z.object({
   version: z.literal(1),
@@ -73,6 +95,9 @@ export const acpAgentsFileSchema = z.object({
   // 启停开关（docs/acp-agent-backend.md §21）：内置与自定义条目共用停用名单；
   // 缺席 = 全部启用（旧文件兼容）。只影响新建会话候选，已创建会话回显/运行不受影响。
   disabledAgentIds: z.array(z.string().min(1).max(128)).max(256).optional(),
+  // 默认智能体（§24）：缺席 = ZCode 原生。只约束预选，不锁定；
+  // 预选时校验候选存在且未停用，失效回落原生；modelId/thoughtLevel 由创建期校验。
+  defaultAgent: acpDefaultAgentSelectionSchema.optional(),
 });
 export type AcpAgentsFile = z.infer<typeof acpAgentsFileSchema>;
 
