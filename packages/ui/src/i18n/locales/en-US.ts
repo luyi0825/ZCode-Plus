@@ -6341,6 +6341,7 @@ const enUS: Record<string, string> = {
     "SKILL.md too large; content truncated",
   "settings.skills.diagnostics.code.skill_not_found": "Skill not found",
   "settings.subagents.title": "Subagents",
+  "settings.pluginStore.title": "Plugin Marketplace",
   "settings.subagents.description":
     "Manage user-level subagent Markdown files consumed by ZCode Agent.",
   "settings.subagents.workspaceScopeUnsupported":

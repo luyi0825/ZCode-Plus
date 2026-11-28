@@ -5482,6 +5482,7 @@ const jaJP: Record<string, string> = {
     "SKILL.md が大きすぎるため、内容が切り詰められました",
   "settings.skills.diagnostics.code.skill_not_found": "スキルが見つかりません",
   "settings.subagents.title": "サブエージェント",
+  "settings.pluginStore.title": "プラグインマーケットプレイス",
   "settings.subagents.description":
     "ZCode Agent が使用するユーザーレベルのサブエージェント Markdown ファイルを管理します。",
   "settings.subagents.workspaceScopeUnsupported":

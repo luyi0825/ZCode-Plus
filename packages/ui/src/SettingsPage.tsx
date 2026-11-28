@@ -724,6 +724,13 @@ export function SettingsPage({
     [activeSection],
   );
   const navigateToSettingsSection = (section: SettingsSectionId, setting?: SettingsSearchId) => {
+    // 「插件市场」不是设置分区而是 Workspace 主视图入口:点击即退出设置层并打开商店,
+    // 与原侧边栏插件市场按钮行为一致(2026-11-28 从侧边栏移到设置导航「子智能体」下方)。
+    if (section === "pluginStore") {
+      requestPluginStoreOpen({ returnScopeKey: "user" });
+      onBack?.();
+      return;
+    }
     setPluginNavigationOrigin(undefined);
     setTargetSourceServerId(undefined);
     // SG-01：worktree 审核上下文只属于「去审核」那次导航；侧栏或搜索进入钩子时按普通入口。

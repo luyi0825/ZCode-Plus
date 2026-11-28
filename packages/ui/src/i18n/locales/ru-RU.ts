@@ -5466,6 +5466,7 @@ const ruRU: Record<string, string> = {
     "SKILL.md слишком большой; содержимое обрезано",
   "settings.skills.diagnostics.code.skill_not_found": "Навык не найден",
   "settings.subagents.title": "Субагенты",
+  "settings.pluginStore.title": "Маркетплейс плагинов",
   "settings.subagents.description":
     "Управление Markdown-файлами субагентов уровня пользователя, которые использует ZCode Agent.",
   "settings.subagents.workspaceScopeUnsupported":

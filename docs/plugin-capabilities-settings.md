@@ -113,7 +113,7 @@ cancel/save ─────────────> restore unchanged parent sc
 ## 验收
 
 1. 设置页只显示一个「插件」能力管理入口，不显示 Plugin 或旧插件市场入口。
-2. 插件设置内容默认显示 User + Plugins；插件市场主页面统一经设置页「插件」分区的「浏览插件市场」进入（2026-11-28 起侧边栏不再保留直达按钮，主视图本身保留）。
+2. 插件设置内容默认显示 User + Plugins；插件市场主页面经设置导航「Agent 能力 → 插件市场」项进入（2026-11-28 起侧边栏不再保留直达按钮；该导航项位于「子智能体」下方，点击即退出设置层打开商店主视图；「插件」分区页头的「浏览插件市场」按钮保留）。
 3. Scope 菜单列出 User 与所有已打开 workspace，并按 workspace identity 隔离。
 4. 三个 Tab 的选择在 Scope 切换后保持，列表只展示目标 Scope 数据；插件贡献 MCP/Skills 必须关联到当前 Scope 的 Plugin 安装记录。
 5. 顶部搜索框随 Tab 使用对应 placeholder 与过滤规则；三个 Tab 的搜索词彼此独立，Scope 切换后继续过滤当前 Scope。

@@ -5354,6 +5354,7 @@ const koKR: Record<string, string> = {
   "settings.skills.diagnostics.code.skill_too_large": "SKILL.md가 너무 커서 내용이 잘렸습니다",
   "settings.skills.diagnostics.code.skill_not_found": "스킬을 찾을 수 없습니다",
   "settings.subagents.title": "하위 에이전트",
+  "settings.pluginStore.title": "플러그인 마켓플레이스",
   "settings.subagents.description":
     "ZCode Agent가 사용하는 사용자 수준 하위 에이전트 Markdown 파일을 관리합니다.",
   "settings.subagents.workspaceScopeUnsupported":
