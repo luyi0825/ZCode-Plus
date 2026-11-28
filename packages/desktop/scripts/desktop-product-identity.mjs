@@ -23,14 +23,32 @@ const PREVIEW_IDENTITY = Object.freeze({
   cuaHelperInstallVariant: "preview",
 });
 
+// ZCode Plus：与正式版/Preview 均可并排安装的第三个身份（2026-11-28 新增）。
+// appId、Linux 包名、Electron 数据目录全部独立，互不覆盖。
+const PLUS_IDENTITY = Object.freeze({
+  flavor: "plus",
+  appId: "dev.zcode.app.plus",
+  productName: "ZCode Plus",
+  linuxExecutableName: "zcode-plus",
+  linuxPackageName: "zcode-plus",
+  cuaHelperInstallVariant: "plus",
+});
+
 export const desktopProductIdentities = Object.freeze({
   production: PRODUCTION_IDENTITY,
   preview: PREVIEW_IDENTITY,
+  plus: PLUS_IDENTITY,
 });
 
 function normalizeDesktopZCodeEnv(env) {
   return env.ZCODE_ENV?.trim().toLowerCase() === "production" ? "production" : "test";
 }
+
+/**
+ * 构建期开关：为真时安装包使用 Plus 身份（ZCode Plus，独立并存）。
+ * 与 `ZCODE_PREVIEW_IDENTITY` 互斥：两个身份开关同时为 1 时构建期直接失败，避免打出歧义包。
+ */
+export const ZCODE_PLUS_IDENTITY_ENV = "ZCODE_PLUS_IDENTITY";
 
 /**
  * 开关只有一种开启拼写 `1`（`0` / 空 = 关闭），与 CI workflow 规则和 release 门的
@@ -50,14 +68,39 @@ export function isPreviewIdentityRequested(env = process.env) {
   );
 }
 
+/** 与 isPreviewIdentityRequested 同一套拼写语义；非法值构建期失败。 */
+export function isPlusIdentityRequested(env = process.env) {
+  const value = env[ZCODE_PLUS_IDENTITY_ENV]?.trim() ?? "";
+  if (value === "1") {
+    return true;
+  }
+  if (value === "" || value === "0") {
+    return false;
+  }
+  throw new Error(
+    `invalid ${ZCODE_PLUS_IDENTITY_ENV}=${env[ZCODE_PLUS_IDENTITY_ENV]}; expected 1 or 0`,
+  );
+}
+
 /**
  * 产品身份（flavor）与后端环境（`ZCODE_ENV`）是两个轴：
  * - `ZCODE_ENV=test` 一律是 Preview，测试后端不能顶着正式 `ZCode` 身份覆盖用户的正式安装；
- * - `ZCODE_ENV=production` 默认是正式身份，显式 `ZCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份。
+ * - `ZCODE_ENV=production` 默认是正式身份，显式 `ZCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份；
+ * - `ZCODE_PLUS_IDENTITY=1` 改用 Plus 身份，与 Preview 请求互斥（同时为 1 构建期失败）。
  * 未知 `ZCODE_ENV` 继续按 test 处理，和共享层 normalizeZCodeEnv 的 fail-safe 默认值一致。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
-  if (isPreviewIdentityRequested(env)) {
+  const plusRequested = isPlusIdentityRequested(env);
+  const previewRequested = isPreviewIdentityRequested(env);
+  if (plusRequested && previewRequested) {
+    throw new Error(
+      `${ZCODE_PLUS_IDENTITY_ENV} and ${ZCODE_PREVIEW_IDENTITY_ENV} are mutually exclusive; set only one to 1`,
+    );
+  }
+  if (plusRequested) {
+    return "plus";
+  }
+  if (previewRequested) {
     return "preview";
   }
   return normalizeDesktopZCodeEnv(env) === "production" ? "production" : "preview";
@@ -86,7 +129,8 @@ export function resolveWindowsAppUserModelIdForFlavor(flavor, runtime = { isPack
   if (runtime.isPackaged === false) {
     return "cn.aminer.zcode";
   }
-  return desktopProductIdentities[flavor === "preview" ? "preview" : "production"].appId;
+  return desktopProductIdentities[flavor === "preview" || flavor === "plus" ? flavor : "production"]
+    .appId;
 }
 
 export function resolveWindowsAppUserModelId(env = process.env, runtime = { isPackaged: true }) {
