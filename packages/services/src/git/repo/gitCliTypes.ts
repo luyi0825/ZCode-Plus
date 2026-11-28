@@ -4,6 +4,8 @@ import type {
   GitCommitGraphCommit,
   GitDiffQuery,
   GitDiffResult,
+  GitDiffTextRequest,
+  GitDiffTextResult,
   GitIdentity,
   GitLocalBranchListResult,
   GitPushResult,
@@ -87,6 +89,8 @@ export interface GitCliRepo {
     startPoint?: string,
   ): Promise<GitBranchMutationResult>;
   getDiff(params: GitDiffQuery): Promise<GitDiffResult>;
+  /** 评审用整仓 diff 文本（§6.2）；非仓库或超限时抛错，不截断。 */
+  getDiffText(params: GitDiffTextRequest): Promise<GitDiffTextResult>;
   getBranchComparison(workspacePath: string): Promise<GitBranchComparisonSnapshot>;
   stage(workspacePath: string, paths: string[]): Promise<void>;
   unstage(workspacePath: string, paths: string[]): Promise<void>;

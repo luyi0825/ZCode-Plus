@@ -228,7 +228,7 @@ WorkspaceHeader / ConversationStatusPanel
 
 ## 5. 数据模型
 
-新增 `packages/shared/src/pull-request.ts`，与 `git.ts` 平级：
+新增 `packages/shared/src/pull-request/`（index.ts，与 `git.ts` 平级目录；按架构门禁登记为受管模块 `pull-request-shared`）：
 
 ```ts
 export type PullRequestHost = "github" | "gitlab";
@@ -476,6 +476,13 @@ interface IReviewScopeService {
     baseRef?: string;                                       // 分支差异时用
     headRef?: string;
   }): Promise<ReviewPlan>;
+
+  /** 范围计数预览（§4.1「范围计数必须在确认前可见」）：只探测归属与 isDirty，不拉 diff 全文。 */
+  preview(params: { scope: ReviewScope }): Promise<{
+    repoCount: number;      // 不含非仓库 root
+    withChanges: number;
+    skippedCount: number;
+  }>;
 }
 ```
 
@@ -487,6 +494,13 @@ interface IReviewScopeService {
 4. 按 `repoRoot` 去重；同一仓库再次出现时保留 `position` 最小的 root 作为工作区。
 5. `kind === "linked-worktree"` 不与 `main-tree` 的同名仓库合并，单独成一个 plan 项。
 6. 逐个 plan 项取 diff，单项失败只标记该 plan 项 `status: "failed"`，其余仓库照常评审。
+
+**实现落点（2026-11-28）**：本节三个服务均已落地为 RPC 服务并注册进 Host：
+
+- `packages/services/src/pull-request/`（模块 `pull-request`，频道 `pull-request`）：`IPullRequestService` + gh / glab provider；`anchorableLines` 纯解析带单测。
+- `packages/services/src/review/`（模块 `review`，频道 `review-scope` / `review-history`）：`IReviewScopeService`（resolve + preview）与 `IReviewHistoryService`（评审历史登记 / findingId / 状态机 / 评论草稿）。
+- `IGitService` 补 `getDiffText` / `getDiffTextBatch`（整仓 diff 文本，上限 8MB 报错不截断）。
+- 评审会话创建编排（system prompt + `toolDenylist` + ReviewPlan 输入下发到会话）由 `reviewPrompt.ts` 提供格式化与常量，创建链路接入 session-control 是后续工作。
 
 ### 6.4 评审任务
 
@@ -503,9 +517,9 @@ interface IReviewScopeService {
 
 **只读强制（D2 的落地机制）**，三层组合，全部复用既有能力：
 
-1. **工具面收口**：评审会话创建时带 `toolDenylist`，拒掉一切写类工具（Edit / Write / NotebookEdit 等）。协议已支持——`createSession` 与 `resume` 都有 `toolAllowlist` / `toolDenylist`，且 resume 必须沿用 create 的工具面约束（否则冷恢复绕过 allow/deny）。
-2. **Bash 只读策略**：评审会话的 Bash 走权限层只读判定——读命令自动放行，写命令**直接拒绝并说明「评审为只读」**，不弹审批挂起（评审是后台会话，挂起等审批等于评审卡死）。判定机制与既有只读特判（工具 `readOnly` 元数据、bash-permission 放行）同源，但既有特判只覆盖 `gh` 等少数命令，v1 需要把只读判定表扩展到评审所需的读命令集（git 只读子命令、查看类命令）——这是要列进实现工作量的一条，不是零成本复用。
-3. **Prompt 约束**：评审 system prompt 声明只读边界，但它是第三道而非唯一一道——前两层才是强制。
+1. **工具面收口**：评审会话创建时带 `toolDenylist`，拒掉一切写类工具（本仓库的写类工具为 Edit / Write / ApplyPatch）。协议已支持——`createSession` 与 `resume` 都有 `toolAllowlist` / `toolDenylist`，且 resume 必须沿用 create 的工具面约束（否则冷恢复绕过 allow/deny）。
+2. **Bash 只读策略**：评审会话的 Bash 走权限层只读判定——读命令自动放行，写命令**直接拒绝并说明「评审为只读」**，不弹审批挂起（评审是后台会话，挂起等审批等于评审卡死）。判定机制与既有只读特判（工具 `readOnly` 元数据、bash-permission 放行）同源。**2026-11-28 实现核查**：既有判定表（`bash-readonly-policy-git-subcommands-*`、`bash-readonly-policy-multiword-gh`）已覆盖评审所需的读命令集——`git diff / grep / log / show / status / rev-parse / rev-list / blame / ls-files` 与 `gh pr view / diff / list / checks`，无需新增条目。
+3. **Prompt 约束**：评审 system prompt 声明只读边界（`packages/services/src/review/reviewPrompt.ts` 的 `REVIEW_SYSTEM_PROMPT`），但它是第三道而非唯一一道——前两层才是强制。
 
 ### 6.5 评论草稿存储
 
@@ -562,7 +576,9 @@ GitHub 的 `commit_id` 要用 PR 的 head SHA。若评审所依据的 commit 与
 
 ### 6.7 findingId 生命周期与复查匹配
 
-**findingId 怎么来**：Host 在解析评审会话输出的指令时生成（`finding-<sessionId>-<序号>`），随发现项一起持久化到评审历史（本机）。ID 只要求「生成后不再变」，不要求内容派生——标题会被改写、锚点会漂移，只有 Host 持久化的记录是稳定的键。
+**findingId 怎么来**：发现项由 UI 侧既有解析器从会话文本投影（`buildAssistantCodeCommentCards` 链路，指令参数是开放记录，`repo` / `resolves` 自动带出），UI 调 `IReviewHistoryService.registerFindings` 登记，**Host 在登记时生成**（`finding-<sessionId>-<序号>`），随发现项一起持久化到评审历史（本机，`<dataBaseDir>/reviews/<workspaceHash>/history.json`）。归属校验（`repo` 参数 vs 计划 `repoRoot`）与路径归一也在登记时执行。ID 只要求「生成后不再变」，不要求内容派生——标题会被改写、锚点会漂移，只有 Host 持久化的记录是稳定的键。
+
+**登记归属**：多仓库评审中 `repo` 参数不命中计划时，发现项以空 `repoRoot`（归属不明）落库，UI 上由人经 `updateFindingRepoRoot` 指定——不允许按文件名猜测（ATTR-01）。
 
 **复查（CR-05）的匹配机制**：显式优先、兜底其次、绝不猜。
 

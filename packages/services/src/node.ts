@@ -421,6 +421,9 @@ import { IFileService } from "./file/file.js";
 import { IMediaPreviewService } from "./media-preview/mediaPreview.js";
 import { IGitService } from "./git/git.js";
 import { IGitCheckpointService } from "./git/gitCheckpoint.js";
+import { IPullRequestService } from "./pull-request/pullRequest.js";
+import { IReviewScopeService } from "./review/reviewScope.js";
+import { IReviewHistoryService } from "./review/reviewHistory.js";
 import { ISystemService } from "./system/system.js";
 import { ITerminalService } from "./terminal/terminal.js";
 import { ISettingService } from "./setting/setting.js";
@@ -472,6 +475,9 @@ import { createGitService } from "./git/gitService.js";
 import { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
 import { createGitCheckpointService } from "./git/gitCheckpointService.js";
 import { getWorkspaceCheckpointDirectory } from "./git/repo/gitCheckpointStore.js";
+import { createPullRequestService } from "./pull-request/pullRequestService.js";
+import { createReviewScopeService } from "./review/reviewScope.js";
+import { createReviewHistoryService } from "./review/reviewHistory.js";
 import { createSystemService } from "./system/systemService.js";
 import { createTerminalService } from "./terminal/terminalService.js";
 import {
@@ -2782,6 +2788,22 @@ export function createLocalServices(options: {
   const gitService = createGitService({
     commitMessageGenerator: gitCommitMessageGenerator,
   });
+  const pullRequestService = createPullRequestService();
+  const reviewScopeService = createReviewScopeService({
+    gitService,
+    // 项目 roots 经窄端口读取，不直接依赖 project-storage 实现（评审菜单 §6.3）。
+    getProjectRoots: async ({ hostId, projectId }) => {
+      const repository = await taskIndexRepo.getProjectRepository();
+      const tree = repository.readTree();
+      const project = tree.projects.find((candidate) => candidate.id === projectId);
+      // 多 Host 时各 Host 有自己的项目行；hostId 不匹配按项目不存在处理。
+      if (!project || project.hostId !== hostId) {
+        return null;
+      }
+      return project.roots.map((root) => ({ rootPath: root.rootPath, position: root.position }));
+    },
+  });
+  const reviewHistoryService = createReviewHistoryService();
   // 终端实例需要同时注册给 renderer 与供 worktree 删除前的占用检查使用，必须是同一个实例。
   const terminalService = createTerminalService({
     settingService,
@@ -3033,6 +3055,9 @@ export function createLocalServices(options: {
       }),
     )
     .register(IGitService, gitService)
+    .register(IPullRequestService, pullRequestService)
+    .register(IReviewScopeService, reviewScopeService)
+    .register(IReviewHistoryService, reviewHistoryService)
     .register(IManagedWorktreeService, managedWorktreeService)
     .register(IGitCheckpointService, gitCheckpointService)
     .register(ISystemService, systemService)

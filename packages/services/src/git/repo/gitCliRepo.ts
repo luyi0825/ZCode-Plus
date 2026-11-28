@@ -10,6 +10,9 @@ import type {
   GitCommitGraphRef,
   GitDiffQuery,
   GitDiffResult,
+  GitDiffTextRequest,
+  GitDiffTextResult,
+  GitDiffTextSourceId,
   GitIdentity,
   GitLocalBranch,
   GitLocalBranchListResult,
@@ -27,6 +30,7 @@ import {
   getGitNullDevicePath,
   normalizeGitPath,
   normalizeWorkspaceInRepoPath,
+  REVIEW_DIFF_TEXT_MAX_BYTES,
 } from "../config.js";
 import {
   createGitCommandProvider,
@@ -78,6 +82,39 @@ function toUnavailableDiff(path: string, summary: string): GitDiffResult {
     afterContent: null,
     summary,
   };
+}
+
+// ── 评审整仓 diff（docs/git/code-review-menu-design.md §6.2）──
+
+/**
+ * 构造评审 diff 的选择器参数，patch 文本与 numstat 两种调用共用。
+ * 分支差异与 GitPane 的 branch source 同语义：未显式指定 base 时跟当前分支的 upstream 比。
+ */
+function buildReviewDiffSelector(
+  sourceId: GitDiffTextSourceId,
+  baseRef: string | undefined,
+  headRef: string | undefined,
+  trackingBranchName: string | null,
+): string[] {
+  if (sourceId === "staged") {
+    return ["--cached", "--no-color", "--find-renames"];
+  }
+  if (sourceId === "branch-comparison") {
+    const base = baseRef ?? trackingBranchName;
+    if (!base) {
+      throw new Error("Branch comparison diff requires a base ref or an upstream branch.");
+    }
+    return ["--no-color", "--find-renames", `${base}...${headRef ?? "HEAD"}`];
+  }
+  return ["--no-color", "--find-renames"];
+}
+
+function buildReviewDiffArgs(selector: string[], kind: "patch" | "numstat"): string[] {
+  if (kind === "numstat") {
+    // 与 getStatus 的 numstat 用法一致：--numstat -z 输出按 \0 分隔，配 parseNumstat 解析。
+    return ["diff", "--numstat", "-z", ...selector, "--"];
+  }
+  return ["diff", ...selector, "--"];
 }
 
 interface GitDiffContents {
@@ -1365,6 +1402,64 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
         allowedExitCodes: [0, 1],
         emptySummary: "No previewable diff is available for this file.",
       });
+    },
+
+    // 评审取整仓 diff 文本：非仓库直接抛错（调用方 scope 解析已先过滤），
+    // diff 与 numstat 并行取，统计从 numstat 汇总，文本不做任何截断。
+    async getDiffText(params: GitDiffTextRequest): Promise<GitDiffTextResult> {
+      const resolution = await this.resolveRepository(params.workspacePath);
+      if (!resolution.isGitAvailable) {
+        throw new Error(
+          `Git binary is not available for review diff at ${params.workspacePath}.`,
+        );
+      }
+      if (!resolution.isRepository) {
+        throw new Error(
+          `Workspace is not inside a Git repository for review diff: ${params.workspacePath}.`,
+        );
+      }
+
+      const trackingBranchName =
+        params.sourceId === "branch-comparison" && !params.baseRef
+          ? (await this.getStatus(params.workspacePath)).summary.trackingBranchName
+          : null;
+      const selector = buildReviewDiffSelector(
+        params.sourceId,
+        params.baseRef,
+        params.headRef,
+        trackingBranchName,
+      );
+
+      const [diffResult, numstatResult] = await Promise.all([
+        commandProvider.run({
+          cwd: resolution.repoRoot,
+          args: buildReviewDiffArgs(selector, "patch"),
+          timeoutMs: DEFAULT_GIT_DIFF_TIMEOUT_MS,
+          maxOutputBytes: REVIEW_DIFF_TEXT_MAX_BYTES,
+        }),
+        commandProvider.run({
+          cwd: resolution.repoRoot,
+          args: buildReviewDiffArgs(selector, "numstat"),
+          timeoutMs: DEFAULT_GIT_DIFF_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+      ]);
+      ensureGitCommandSucceeded("git diff (review)", diffResult);
+      ensureGitCommandSucceeded("git diff --numstat (review)", numstatResult);
+
+      const stats = parseNumstat(numstatResult.stdout);
+      let additions = 0;
+      let deletions = 0;
+      for (const stat of stats.values()) {
+        additions += stat.added;
+        deletions += stat.removed;
+      }
+      return {
+        text: diffResult.stdout,
+        files: [...stats.keys()],
+        additions,
+        deletions,
+      };
     },
 
     async getBranchComparison(workspacePath: string): Promise<GitBranchComparisonSnapshot> {

@@ -9,6 +9,10 @@ import type {
   GitCommitResult,
   GitDiffQuery,
   GitDiffResult,
+  GitDiffTextBatchRequest,
+  GitDiffTextBatchResultItem,
+  GitDiffTextRequest,
+  GitDiffTextResult,
   GitDiscardPathsRequest,
   GitGenerateCommitMessageRequest,
   GitGenerateCommitMessageResult,
@@ -39,6 +43,10 @@ export interface IGitService {
   getChanges(params: GitChangesRequest): Promise<GitFileChange[]>;
   getIgnoredPaths(params: GitIgnoredPathsRequest): Promise<string[]>;
   getDiff(params: GitDiffQuery): Promise<GitDiffResult>;
+  /** 评审用整仓 diff 文本（docs/git/code-review-menu-design.md §6.2）。 */
+  getDiffText(params: GitDiffTextRequest): Promise<GitDiffTextResult>;
+  /** 批量只是单仓库方法的编排（§6.2）；单项失败只回 error，不中断整批。 */
+  getDiffTextBatch(params: GitDiffTextBatchRequest): Promise<GitDiffTextBatchResultItem[]>;
   getBranchComparison(params: GitRepositoryRequest): Promise<GitBranchComparison>;
   stagePaths(params: GitPathMutationRequest): Promise<void>;
   unstagePaths(params: GitPathMutationRequest): Promise<void>;

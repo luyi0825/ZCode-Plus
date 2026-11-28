@@ -136,6 +136,37 @@ export interface GitWorkspaceRepositoryInfo {
   isGitAvailable: boolean;
 }
 
+// ── 评审取 diff 用整仓 diff 文本（docs/git/code-review-menu-design.md §6.2）──
+
+export type GitDiffTextSourceId = "unstaged" | "staged" | "branch-comparison";
+
+export interface GitDiffTextRequest {
+  workspacePath: string;
+  sourceId: GitDiffTextSourceId;
+  /** sourceId = branch-comparison 时必填。 */
+  baseRef?: string;
+  headRef?: string;
+}
+
+export interface GitDiffTextResult {
+  /** 完整 diff 文本（评审输入），不做截断；体量控制由评审计划层负责。 */
+  text: string;
+  files: string[];
+  additions: number;
+  deletions: number;
+}
+
+/** 批量结果条目；单项失败只回 error，不中断整批（§6.2）。 */
+export interface GitDiffTextBatchResultItem extends GitDiffTextResult {
+  workspacePath: string;
+  error?: string;
+}
+
+export interface GitDiffTextBatchRequest {
+  items: GitRepositoryRequest[];
+  sourceId: GitDiffTextSourceId;
+}
+
 // ── 受管 worktree（docs/git/worktree.md）──
 // 唯一事实源是 `git worktree list` + 受管目录布局；这里只描述读出的结果，不保存副本。
 
