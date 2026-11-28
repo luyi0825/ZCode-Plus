@@ -114,9 +114,6 @@ export function resolveSettingsSection(
   fallbackSection: SettingsSectionId = "general",
 ): SettingsSectionId {
   if (section === "plugins") return "plugin";
-  // 「插件市场」是主视图入口而非可停留分区:陈旧的持久化/意图值归一化回落,
-  // 避免设置页停留在没有内容渲染的 pluginStore 分区(内容区对该 id 无分支)。
-  if (section === "pluginStore") return fallbackSection;
   return isSettingsSectionEnabled(section) ? section : fallbackSection;
 }
 

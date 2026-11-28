@@ -916,7 +916,7 @@ Renderer：selectSlotEntries(静态表, 快照, 扩展进程状态) → 插槽�
 ### 16.4 `nav.primary`
 
 - 渲染在 `ProjectSidebarNavigation` 的「自动化」之后（`project-sidebar/ProjectSidebarNavigation.tsx`），一个插件一项，按标题排序。
-  - 2026-11-28：侧边栏「插件市场」按钮移除，入口移至设置导航「Agent 能力 → 插件市场」（「子智能体」下方，点击即打开商店主视图）；`nav.primary` 条目随之紧随「自动化」，主视图 `plugin-store` 本身保留。
+  - 2026-11-28：侧边栏「插件市场」按钮移除，入口移至设置导航「Agent 能力 → 插件市场」（「子智能体」下方，商店以内嵌分区呈现在设置页，与其他分区相同的左右结构）；`nav.primary` 条目随之紧随「自动化」，主视图 `plugin-store` 本身保留。
 - 点击在右侧面板打开，不切换主视图，不新增 `WorkspaceMainView`。没有选中态。
 - 手机远控模式下隐藏，与「自动化」相同（同文件）。
 

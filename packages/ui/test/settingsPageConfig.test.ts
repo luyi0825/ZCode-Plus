@@ -26,9 +26,10 @@ describe("settingsPageConfig", () => {
     expect(storeEntries?.[0]?.titleId).toBe("settings.pluginStore.title");
   });
 
-  it("陈旧的 pluginStore 分区意图归一化回落,不会停留在无内容渲染的分区", () => {
-    // 导航项点击即跳主视图;若持久化/意图里残留 pluginStore,解析时回落 general,避免白屏。
-    expect(resolveSettingsSection("pluginStore")).toBe("general");
-    expect(resolveSettingsSection("pluginStore", "modelProvider")).toBe("modelProvider");
+  it("pluginStore 是可停留分区:旧 id 兼容归一化不影响它", () => {
+    // 2026-11-28 需求澄清:插件市场与其他分区一致的左右结构,内嵌在设置页内容区,
+    // 点击不退出设置层;因此它是合法可停留分区,不做归一化回落。
+    expect(resolveSettingsSection("pluginStore")).toBe("pluginStore");
+    expect(resolveSettingsSection("pluginStore", "modelProvider")).toBe("pluginStore");
   });
 });
