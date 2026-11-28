@@ -1,15 +1,16 @@
-// 任务状态扩展页（spec：docs/task-lifecycle/spec.md）。
+// 任务列表扩展页（spec：docs/task-lifecycle/spec.md，v2 更名自「任务状态」）。
 // 任务行只读消费共享目录 owner（useProjectDirectory）：Web 服务端没有桌面 Host 的
 // windowControllerService，useGlobalTaskList 在 Web 恒空；目录 owner 在两端都有
 // 事件源兜底（workspace 事件 / state:projects 广播），新增任务可即时出现。
 // 不得自行实例化 useProjectTree——它自带未读信号写入，第二实例会形成重复写入路径
 // （CR F5）；Provider 已按平台传入 isDesktop。
-// 生命周期记录只经 useTaskLifecycle 读写扩展 store。
+// 生命周期记录只经 useTaskLifecycle 读写扩展 store；关注标记只经 useTaskWatch。
 import { useMemo, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Star } from "lucide-react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useProjectDirectory } from "@/project-sidebar/index.js";
-import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
+import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
+import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -35,6 +36,8 @@ import {
 import { Textarea } from "@/components/ui/textarea.js";
 import { toast } from "@/components/ui/toast.js";
 import { useTaskLifecycle } from "../adapters/useTaskLifecycle.js";
+import { useTaskWatch } from "../adapters/useTaskWatch.js";
+import { useTaskTokenUsage } from "../adapters/useTaskTokenUsage.js";
 import {
   TASK_LIFECYCLE_BLOCK_REASONS,
   TASK_LIFECYCLE_STATUSES,
@@ -48,6 +51,36 @@ import { matchesCurrentWorkspaceScope } from "../domain/workspaceScope.js";
 import { TaskLifecycleBadge } from "./TaskLifecycleBadge.js";
 
 const NOTE_ACTIONS: readonly TaskLifecycleAction[] = ["block", "reject", "cancel"];
+
+/** 排序维度 × 方向；页面本地 UI 态，不入 contract。 */
+type TaskSortOption = "updatedDesc" | "updatedAsc" | "createdDesc" | "createdAsc";
+
+const TASK_SORT_OPTIONS: readonly TaskSortOption[] = [
+  "updatedDesc",
+  "updatedAsc",
+  "createdDesc",
+  "createdAsc",
+];
+
+const TASK_LIST_PAGE_SIZE = 20;
+
+/** 排序比较：updatedAt/createdAt 同为任务行必有字段，降序=大者在前。 */
+function compareTaskRows(
+  left: { updatedAt: number; createdAt: number },
+  right: { updatedAt: number; createdAt: number },
+  option: TaskSortOption,
+): number {
+  switch (option) {
+    case "updatedDesc":
+      return right.updatedAt - left.updatedAt;
+    case "updatedAsc":
+      return left.updatedAt - right.updatedAt;
+    case "createdDesc":
+      return right.createdAt - left.createdAt;
+    case "createdAsc":
+      return left.createdAt - right.createdAt;
+  }
+}
 
 // 项目复合 key：id 仅在所属 Host 内唯一，跨 Host 展示必须带 hostId。
 function projectKeyOf(projectId: string | null, hostId: string): string {
@@ -64,6 +97,10 @@ export function TaskStatusPage({
   const [filter, setFilter] = useState<"all" | TaskLifecycleStatus>("all");
   // 项目维度筛选：current=当前工作区（默认，保持原行为）；all=全部项目；其余为项目复合 key。
   const [projectFilter, setProjectFilter] = useState<string>("current");
+  // v2 任务列表：排序（默认更新时间降序，与 v1 行为一致）、仅看关注、页码。
+  const [sort, setSort] = useState<TaskSortOption>("updatedDesc");
+  const [watchOnly, setWatchOnly] = useState(false);
+  const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<{
     workspaceKey: string;
     taskId: string;
@@ -106,11 +143,11 @@ export function TaskStatusPage({
     [baseTasks],
   );
   const { recordsByWorkspaceKey, transition } = useTaskLifecycle(workspaceKeys);
+  const { watchedByWorkspaceKey, setWatched } = useTaskWatch(workspaceKeys);
 
   const rows = useMemo(
     () =>
       baseTasks
-        .sort((left, right) => right.updatedAt - left.updatedAt)
         .map((item) => {
           const itemKey = buildTaskWorkspaceKey(item.workspacePath, item.workspaceIdentity);
           const record = recordsByWorkspaceKey[itemKey]?.[item.taskId];
@@ -126,8 +163,30 @@ export function TaskStatusPage({
               (status === "blocked" && !record ? ("execution_error" as const) : undefined),
           };
         })
-        .filter((row) => filter === "all" || row.status === filter),
-    [baseTasks, recordsByWorkspaceKey, filter],
+        .filter((row) => filter === "all" || row.status === filter)
+        // 仅看关注与状态筛选叠加（AND）；关注标记按任务自身 workspaceKey 隔离读取。
+        .filter(
+          (row) =>
+            !watchOnly || Boolean(watchedByWorkspaceKey[row.itemKey]?.[row.item.taskId]),
+        )
+        .sort((left, right) => compareTaskRows(left.item, right.item, sort)),
+    [baseTasks, recordsByWorkspaceKey, filter, watchOnly, watchedByWorkspaceKey, sort],
+  );
+
+  // 客户端分页（spec §1.9）：整份加载后切片；筛选/排序变更由各 setter 归位页码。
+  const totalPages = Math.max(1, Math.ceil(rows.length / TASK_LIST_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedRows = rows.slice(
+    (currentPage - 1) * TASK_LIST_PAGE_SIZE,
+    currentPage * TASK_LIST_PAGE_SIZE,
+  );
+  // token 消耗只查当前页可见行（spec §1.10）；hook 内部按行集合签名增量查询并缓存。
+  const tokenUsageByKey = useTaskTokenUsage(
+    pagedRows.map(({ item }) => ({
+      taskId: item.taskId,
+      workspacePath: item.workspacePath,
+      ...(item.workspaceIdentity ? { workspaceIdentity: item.workspaceIdentity } : {}),
+    })),
   );
 
   const runTransition = (
@@ -181,7 +240,13 @@ export function TaskStatusPage({
         <span className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "taskLifecycle.projectFilter.label" })}
         </span>
-        <Select value={projectFilter} onValueChange={setProjectFilter}>
+        <Select
+          value={projectFilter}
+          onValueChange={(value) => {
+            setProjectFilter(value);
+            setPage(1);
+          }}
+        >
           <SelectTrigger className="h-7 w-48" data-testid="task-status-project-filter">
             <SelectValue />
           </SelectTrigger>
@@ -207,7 +272,10 @@ export function TaskStatusPage({
         </span>
         <Select
           value={filter}
-          onValueChange={(value) => setFilter(value as "all" | TaskLifecycleStatus)}
+          onValueChange={(value) => {
+            setFilter(value as "all" | TaskLifecycleStatus);
+            setPage(1);
+          }}
         >
           <SelectTrigger className="h-7 w-40" data-testid="task-status-filter">
             <SelectValue />
@@ -223,6 +291,40 @@ export function TaskStatusPage({
             ))}
           </SelectContent>
         </Select>
+        <span className="text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "taskLifecycle.sort.label" })}
+        </span>
+        <Select
+          value={sort}
+          onValueChange={(value) => {
+            setSort(value as TaskSortOption);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger className="h-7 w-44" data-testid="task-status-sort">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {TASK_SORT_OPTIONS.map((option) => (
+              <SelectItem key={option} value={option}>
+                {intl.formatMessage({ id: `taskLifecycle.sort.${option}` })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant={watchOnly ? "secondary" : "outline"}
+          size="sm"
+          aria-pressed={watchOnly}
+          data-testid="task-status-watch-filter"
+          onClick={() => {
+            setWatchOnly((previous) => !previous);
+            setPage(1);
+          }}
+        >
+          <Star className={watchOnly ? "size-4 fill-current" : "size-4"} />
+          {intl.formatMessage({ id: "taskLifecycle.watch.only" })}
+        </Button>
       </div>
       {loading ? (
         <p className="py-8 text-center text-ui-sm text-foreground-subtle">
@@ -234,7 +336,7 @@ export function TaskStatusPage({
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          {rows.map(({ item, itemKey, status, record, blockReason: rowBlockReason }) => {
+          {pagedRows.map(({ item, itemKey, status, record, blockReason: rowBlockReason }) => {
             const allowed = getAllowedActions(status);
             const projectName =
               projects.find(
@@ -242,12 +344,26 @@ export function TaskStatusPage({
                   projectKeyOf(project.id, project.hostId) ===
                   projectKeyOf(item.projectId, item.hostId),
               )?.name ?? item.workspacePath;
+            const watched = Boolean(watchedByWorkspaceKey[itemKey]?.[item.taskId]);
+            const usage = tokenUsageByKey[buildTaskEntityKey(item)];
             return (
               <div
                 key={item.taskId}
                 data-testid="task-status-row"
                 className="flex items-center gap-3 rounded-xl border border-card-border bg-card px-4 py-3"
               >
+                <Button
+                  variant="ghost"
+                  size="icon-md"
+                  aria-pressed={watched}
+                  aria-label={intl.formatMessage({
+                    id: watched ? "taskLifecycle.watch.unmark" : "taskLifecycle.watch.mark",
+                  })}
+                  data-testid="task-status-row-watch"
+                  onClick={() => setWatched(itemKey, item.taskId, !watched)}
+                >
+                  <Star className={watched ? "size-4 fill-current text-warning-surface-foreground" : "size-4"} />
+                </Button>
                 <div className="min-w-0 flex-1">
                   <button
                     type="button"
@@ -274,6 +390,13 @@ export function TaskStatusPage({
                     {item.status ? (
                       <span>
                         {intl.formatMessage({ id: `taskLifecycle.runtime.${item.status}` })}
+                      </span>
+                    ) : null}
+                    {usage && usage.totalTokens > 0 ? (
+                      <span className="tabular-nums" data-testid="task-status-row-token">
+                        {intl.formatMessage({ id: "taskLifecycle.token.usage" }, {
+                          count: formatCompactTokenNumber(locale, usage.totalTokens),
+                        })}
                       </span>
                     ) : null}
                     {status === "blocked" && rowBlockReason ? (
@@ -315,6 +438,40 @@ export function TaskStatusPage({
           })}
         </div>
       )}
+      {totalPages > 1 ? (
+        <div
+          className="flex items-center justify-between gap-2"
+          data-testid="task-status-pagination"
+        >
+          <span className="text-ui-sm text-foreground-subtle tabular-nums">
+            {intl.formatMessage({ id: "taskLifecycle.pagination.info" }, {
+              page: currentPage,
+              totalPages,
+              count: rows.length,
+            })}
+          </span>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1}
+              data-testid="task-status-pagination-prev"
+              onClick={() => setPage(currentPage - 1)}
+            >
+              {intl.formatMessage({ id: "taskLifecycle.pagination.prev" })}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= totalPages}
+              data-testid="task-status-pagination-next"
+              onClick={() => setPage(currentPage + 1)}
+            >
+              {intl.formatMessage({ id: "taskLifecycle.pagination.next" })}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <Dialog
         open={dialog !== null}
         onOpenChange={(open) => {
