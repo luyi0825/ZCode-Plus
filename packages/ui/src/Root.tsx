@@ -740,7 +740,7 @@ function RootInner({
     handleOpenWorkspace,
     handleOpenFolderFromWorkspaceMenu,
     handleCreateTask,
-    handleBackFromSettings,
+    handleCloseSettings,
     handleOpenTaskFromSettings,
   } = useRootWorkspaceActions({
     intl,
@@ -1548,7 +1548,7 @@ function RootInner({
     isWindowsDesktop,
     isWebRemoteControl: Boolean(webRemoteControlWorkspaceSwitcher),
     captionWorkspacePath: activeWorkspacePath,
-    onBack: activeWorkspacePath ? handleBackFromSettings : undefined,
+    onBack: handleCloseSettings,
     onOpenTask: handleOpenTaskFromSettings,
     onCreateTask: handleCreateTask,
     onOpenWorkspace: handleOpenWorkspace,
@@ -1694,7 +1694,7 @@ function RootInner({
                 remoteConnectionInProgress={remoteConnectionInProgress}
                 remoteWorkspaceSessions={remoteWorkspaceSessions}
                 allowRemoteWorkspace={allowRemoteWorkspace}
-                handleBackFromSettings={handleBackFromSettings}
+                handleBackFromSettings={handleCloseSettings}
                 handleOpenTaskFromSettings={handleOpenTaskFromSettings}
                 handleLogout={user ? handleLogout : undefined}
                 onLogin={!user ? handleOpenLoginEntry : undefined}
