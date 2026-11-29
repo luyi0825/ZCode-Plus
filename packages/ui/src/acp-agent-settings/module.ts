@@ -4,7 +4,7 @@
  */
 export const acpAgentSettingsModule = {
   id: "acp-agent-settings",
-  requires: ["shared", "ui"],
+  requires: ["provider", "services", "shared", "ui"],
   provides: ["acp-agent-settings"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

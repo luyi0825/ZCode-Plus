@@ -1,5 +1,5 @@
 import { ComposerStatusRow } from "@/v4/ConversationStatusPanel.js";
-import type { SessionLifecycleSnapshot } from "@zcode/shared";
+import type { ModelSelection, SessionLifecycleSnapshot } from "@zcode/shared";
 import {
   WorkspaceHookPendingIndicator,
   WorkspaceMcpPendingIndicator,
@@ -112,6 +112,11 @@ import {
   useVoiceInputShortcut,
   VoiceInputButton,
 } from "@/voice-input/index.js";
+import {
+  PromptOptimizeButton,
+  useComposerPromptOptimization,
+} from "@/v4/composer/prompt-optimize/index.js";
+import { completeNewModelSelection, normalizeModelSelection } from "@zcode/provider";
 import { ImagePreviewDialog } from "@/components/ai-elements/image-preview-dialog.js";
 import {
   ChatMediaAttachmentPreviewDialog,
@@ -810,6 +815,12 @@ function ConversationComposerImpl({
   const activeShareContext = resolveAttachableShareContext(snapshot?.sharedContextImport);
   const pendingShareContext = activeShareContext?.status === "pending" ? activeShareContext : null;
   const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
+  // 提示词优化只处理纯文本（docs/ui/composer-prompt-optimize.md）：mention 存在与否由编辑器
+  // 状态判定，输入变化（含程序性 setText）时同步；不能用持久化草稿推断。
+  const [hasPromptMention, setHasPromptMention] = useState(false);
+  useEffect(() => {
+    setHasPromptMention(inputApiRef.current?.hasPromptMentions() ?? false);
+  }, [draftScopeId]);
   // 语音输入只在桌面本机可用（docs/chat/composer-voice-input.md）；手机远控不显示。
   // 输入框不可用（禁用，或被审批/问答卡片隐藏）时语音输入一起不可用：按钮禁用、快捷键不注册、
   // 进行中的录音取消。按钮、快捷键与 hook 共用这一个值。
@@ -2065,6 +2076,10 @@ function ConversationComposerImpl({
 
   const handleUserInputPresenceChange = useCallback(
     (presence: { raw: boolean; trimmed: boolean }) => {
+      // 每次文本变化都同步 mention 判定（插入/删除 mention 不一定改变空/非空），
+      // 仅值变化时 setState，避免逐字符重渲染。
+      const nextHasMention = inputApiRef.current?.hasPromptMentions() ?? false;
+      setHasPromptMention((current) => (current === nextHasMention ? current : nextHasMention));
       const currentPresence = textPresenceRef.current;
       if (currentPresence.raw === presence.raw && currentPresence.trimmed === presence.trimmed) {
         return;
@@ -2793,6 +2808,64 @@ function ConversationComposerImpl({
       }),
     [onSelectModel],
   );
+  // 提示词优化（docs/ui/composer-prompt-optimize.md）：按钮在发送簇内，请求走
+  // workspace/generateText；正文写回仍走 Composer 的统一路径（updateText + 草稿持久化）。
+  const promptOptimizationCurrentModelSelection = useMemo<ModelSelection | null>(() => {
+    if (!modelSelectionView) return null;
+    const rawSelection = draftMode
+      ? (draftConfig?.modelSelection ?? snapshot?.config.modelSelection)
+      : snapshot?.config.modelSelection;
+    if (!rawSelection) return null;
+    const normalized = normalizeModelSelection(modelSelectionView, rawSelection);
+    if (!normalized) return null;
+    // CLI 的 workspace 模型工厂要求完整 reasoningLevel；辅助请求随后会 bind 最低档位，
+    // 这里只负责让选择通过 Registry 校验。
+    return (
+      normalized.options?.reasoningLevel
+        ? normalized
+        : (completeNewModelSelection(modelSelectionView, normalized) ?? null)
+    );
+  }, [draftMode, draftConfig?.modelSelection, snapshot?.config.modelSelection, modelSelectionView]);
+  const isPromptOptimizationModelSelectable = useCallback(
+    (candidate: ModelSelection) => {
+      if (!modelSelectionView) return false;
+      const normalized = normalizeModelSelection(modelSelectionView, candidate);
+      return Boolean(normalized?.options?.reasoningLevel);
+    },
+    [modelSelectionView],
+  );
+  // 只允许纯文本优化：附件、@mention、代码评论、元素引用、会话选择与插件上下文都会在
+  // 替换正文时丢结构，因此统一禁用（spec「初版边界」）。
+  const hasStructuredPromptContext =
+    composerAttachments.length > 0 ||
+    hasPromptMention ||
+    codeCommentContexts.length > 0 ||
+    pillWebElementContexts.length > 0 ||
+    pptxElementReferences.length > 0 ||
+    conversationSelectionReferences.length > 0 ||
+    pluginUiContexts.length > 0;
+  const promptOptimization = useComposerPromptOptimization({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    scopeKey: configPickerScopeKey,
+    draft: {
+      getText: () => inputApiRef.current?.getText() ?? textRef.current,
+      replaceText: (text) => {
+        inputApiRef.current?.setText(text);
+        updateText(text);
+        updateComposerContent({ text });
+        scheduleDraftPersist();
+      },
+      hasText: textPresence.trimmed,
+      hasStructuredContext: hasStructuredPromptContext,
+      getRevision: () => contentRevisionRef.current,
+    },
+    currentModelSelection: promptOptimizationCurrentModelSelection,
+    services,
+    isModelSelectable: isPromptOptimizationModelSelectable,
+    agentService: services?.zcodeAgentService ?? null,
+    disabled,
+  });
   const submitControlNode = useMemo(
     () => (
       <div className="flex min-w-0 items-center gap-1">
@@ -2897,6 +2970,7 @@ function ConversationComposerImpl({
             disabled={voiceInputBlocked}
           />
         ) : null}
+        <PromptOptimizeButton optimization={promptOptimization} />
         {showStopControl ? (
           <ControlHintTooltip title={stopTooltipTitle} shortcut="Esc">
             <Button
@@ -2946,6 +3020,7 @@ function ConversationComposerImpl({
       voiceInput.permissionGuide,
       voiceInputShortcut,
       voiceInputBlocked,
+      promptOptimization,
       composerUsage,
       disabled,
       modelSelectionPending,

@@ -269,6 +269,7 @@ import type {
   ZCodeAgentCreateSessionParams,
   ZCodeAgentInstallPluginParams,
   ZCodeAgentGenerateWorkspaceTextParams,
+  ZCodeAgentGenerateWorkspaceTextCancelParams,
   ZCodeAgentTestModelConnectivityParams,
   ZCodeAgentGoalParams,
   ZCodeAgentGrantWorkspaceHookTrustParams,
@@ -6304,7 +6305,9 @@ export function createZCodeAgentService(
         workspace: params,
         refreshRegistry: true,
       });
-      const operationId = params.signal ? randomUUID() : undefined;
+      // UI 侧经 RPC 不能传 AbortSignal，改为传入 operationId 并用 cancelWorkspaceGenerateText 取消；
+      // 兼容旧调用方：没有 operationId 但带 signal 时仍由 Host 生成随机 id。
+      const operationId = params.operationId?.trim() || (params.signal ? randomUUID() : undefined);
       const cancel = () => {
         if (!operationId) return;
         void client
@@ -6350,6 +6353,19 @@ export function createZCodeAgentService(
       } finally {
         params.signal?.removeEventListener("abort", cancel);
       }
+    },
+
+    async cancelWorkspaceGenerateText(
+      params: ZCodeAgentGenerateWorkspaceTextCancelParams,
+    ) {
+      const client = await getClient(params);
+      // 取消是 best-effort 控制面操作：复用 CLI 已注册的 operationId → AbortController。
+      return client.request(
+        zcodeProtocolMethods.workspaceCancelGenerateText,
+        { operationId: params.operationId },
+        zcodeWorkspaceCancelGenerateTextResultSchema,
+        { timeoutMs: 5_000 },
+      );
     },
 
     async testModelConnectivity(params: ZCodeAgentTestModelConnectivityParams) {

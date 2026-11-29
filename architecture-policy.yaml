@@ -2059,6 +2059,8 @@ modules:
       - packages/ui/src/acp-agent-settings
     managed: true
     requires:
+      - provider
+      - services
       - shared
       - ui
     publicEntrypoints:
@@ -2182,6 +2184,24 @@ modules:
       - packages/ui/src/review-center/contract.ts
     layers:
       adapters: .
+  # prompt-optimize：Composer 提示词优化（docs/ui/composer-prompt-optimize.md）
+  - id: prompt-optimize
+    roots:
+      - packages/ui/src/v4/composer/prompt-optimize
+    managed: true
+    requires:
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/v4/composer/prompt-optimize/index.ts
+      - packages/ui/src/v4/composer/prompt-optimize/contract.ts
+    layers:
+      contract: contract.ts
+      domain: domain
+      ui: .
+    layerOrder: [contract, domain, ui]
+    owner: conversation
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。

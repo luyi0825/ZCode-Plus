@@ -4155,6 +4155,11 @@ const jaJP: Record<string, string> = {
   "settings.acp.toggleAria": "{name} を有効化または無効化",
   "settings.acp.description":
     "外部 ACP エージェントをセッションバックエンドとして登録します。組み込みエージェントは読み取り専用で、カスタムエージェントは設定したローカルコマンドを実行します。",
+  "settings.acp.promptOptimization.title": "プロンプト最適化",
+  "settings.acp.promptOptimization.description":
+    "入力欄の「プロンプトを最適化」で使用するモデル。未設定の場合は現在の会話モデルに従います。",
+  "settings.acp.promptOptimization.modelLabel": "最適化モデル",
+  "settings.acp.promptOptimization.followCurrent": "現在の会話モデルに従う",
   "settings.acp.builtinGroup": "組み込み",
   "settings.acp.customGroup": "カスタム",
   "settings.acp.builtinBadge": "組み込み",
@@ -6341,6 +6346,22 @@ const jaJP: Record<string, string> = {
   "chat.placeholder.loading": "タスクを初期化中...",
   "chat.attachments.dragHint": "ドロップして添付ファイルを追加",
   "chat.composer.workspaceFileDragHint": "ドロップしてこのファイルまたはフォルダをメンション",
+  "chat.composer.promptOptimize.action": "プロンプトを最適化",
+  "chat.composer.promptOptimize.cancel": "最適化をキャンセル",
+  "chat.composer.promptOptimize.success": "プロンプトを最適化しました",
+  "chat.composer.promptOptimize.undone": "最適化を取り消しました",
+  "chat.composer.promptOptimize.cancelled": "プロンプトの最適化をキャンセルしました",
+  "chat.composer.promptOptimize.stale":
+    "本文が変更されたため、最適化結果を適用しませんでした",
+  "chat.composer.promptOptimize.failed":
+    "プロンプトの最適化に失敗しました。しばらくしてから再試行してください",
+  "chat.composer.promptOptimize.undo": "元に戻す",
+  "chat.composer.promptOptimize.unavailable.empty": "最適化するプロンプトを入力してください",
+  "chat.composer.promptOptimize.unavailable.structuredContext":
+    "添付ファイル、@参照、要素参照を含む下書きは最適化できません",
+  "chat.composer.promptOptimize.unavailable.disabled": "現在の状態では最適化できません",
+  "chat.composer.promptOptimize.unavailable.modelUnavailable":
+    "利用可能な最適化モデルがありません",
   "chat.send": "送信",
   "chat.scrollToBottom": "一番下へスクロール",
   "chat.message.edit": "編集",

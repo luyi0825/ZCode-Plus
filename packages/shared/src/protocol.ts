@@ -7,6 +7,7 @@ import type { WorkspacePurpose } from "./workspacePurpose.js";
 import type { DynamicWorkflowMode } from "./dynamic-workflow-feature.js";
 import type { EmbeddedBrowserViewportPreference } from "./browser-use/command-metadata.js";
 import type { AppToolSearchMode } from "./app-runtime-preferences.js";
+import type { ModelSelection } from "./model-selection.js";
 
 // ── Domain types ──
 
@@ -376,6 +377,11 @@ export interface AppSettings {
   memoryEnabled?: boolean;
   /** Agent 回复语言（自由文本，未设置时跟随对话语言）；只由 Main 写入，见 docs/i18n/agent-reply-language.md。 */
   replyLanguage?: string;
+  /**
+   * Composer 提示词优化使用的模型；未设置时回退输入框当前模型。
+   * 见 docs/ui/composer-prompt-optimize.md。
+   */
+  promptOptimizationModelSelection?: ModelSelection;
   onboardingOccupation?:
     | "office"
     | "developer"

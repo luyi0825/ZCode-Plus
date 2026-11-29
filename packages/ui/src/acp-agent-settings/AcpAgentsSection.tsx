@@ -7,6 +7,7 @@ import {
 } from "@zcode/shared";
 import type { AcpAgentVersionInfo } from "./contract.js";
 import { AcpDefaultAgentConfig } from "./AcpDefaultAgentConfig.js";
+import { PromptOptimizationSetting } from "./PromptOptimizationSetting.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -467,6 +468,13 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
           onChange={(next) => void persistDefaultAgent(next)}
         />
       ) : null}
+
+      {/* 提示词优化模型（docs/ui/composer-prompt-optimize.md）：与 ACP crud 能力无关，
+          ACP 不可用时仍可配置。 */}
+      <PromptOptimizationSetting
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+      />
 
       {crudSupported ? null : (
         <div className="rounded-lg border border-border bg-input/30 px-3 py-2 text-ui-base text-foreground-subtle">

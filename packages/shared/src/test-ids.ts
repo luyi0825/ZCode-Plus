@@ -654,6 +654,8 @@ export const TID_V4_COMPOSER_INPUT = "v4-composer-input";
 export const TID_V4_COMPOSER_CUA_ENTRY = "v4-composer-cua-entry";
 /** v4 composer 发送按钮 */
 export const TID_V4_COMPOSER_SEND = "v4-composer-send";
+/** v4 composer 提示词优化按钮（data-prompt-optimize-state 标记 idle / loading） */
+export const TID_PROMPT_OPTIMIZE = "v4-composer-prompt-optimize";
 /** v4 composer 语音输入按钮（data-voice-state 标记 idle / requesting / recording / finishing） */
 export const TID_V4_COMPOSER_VOICE_INPUT = "v4-composer-voice-input";
 /** v4 composer 语音输入音量点阵（data-voice-active-dots 为当前有音量的点数） */

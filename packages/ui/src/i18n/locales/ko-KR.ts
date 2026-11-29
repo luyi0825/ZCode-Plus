@@ -4057,6 +4057,11 @@ const koKR: Record<string, string> = {
   "settings.acp.toggleAria": "{name} 활성화 또는 비활성화",
   "settings.acp.description":
     "외부 ACP 에이전트를 세션 백엔드로 등록합니다. 기본 제공 에이전트는 읽기 전용이며, 사용자 지정 에이전트는 구성한 로컬 명령을 실행합니다.",
+  "settings.acp.promptOptimization.title": "프롬프트 최적화",
+  "settings.acp.promptOptimization.description":
+    "입력창의 「프롬프트 최적화」에 사용할 모델입니다. 설정하지 않으면 현재 대화 모델을 따릅니다.",
+  "settings.acp.promptOptimization.modelLabel": "최적화 모델",
+  "settings.acp.promptOptimization.followCurrent": "현재 대화 모델 따르기",
   "settings.acp.builtinGroup": "기본 제공",
   "settings.acp.customGroup": "사용자 지정",
   "settings.acp.builtinBadge": "기본 제공",
@@ -6195,6 +6200,22 @@ const koKR: Record<string, string> = {
   "chat.placeholder.loading": "작업 초기화 중...",
   "chat.attachments.dragHint": "놓아서 첨부 파일 추가",
   "chat.composer.workspaceFileDragHint": "놓아서 이 파일 또는 폴더 언급",
+  "chat.composer.promptOptimize.action": "프롬프트 최적화",
+  "chat.composer.promptOptimize.cancel": "최적화 취소",
+  "chat.composer.promptOptimize.success": "프롬프트를 최적화했습니다",
+  "chat.composer.promptOptimize.undone": "최적화를 실행 취소했습니다",
+  "chat.composer.promptOptimize.cancelled": "프롬프트 최적화를 취소했습니다",
+  "chat.composer.promptOptimize.stale":
+    "본문이 변경되어 최적화 결과를 적용하지 않았습니다",
+  "chat.composer.promptOptimize.failed":
+    "프롬프트 최적화에 실패했습니다. 잠시 후 다시 시도하세요",
+  "chat.composer.promptOptimize.undo": "실행 취소",
+  "chat.composer.promptOptimize.unavailable.empty": "최적화할 프롬프트를 먼저 입력하세요",
+  "chat.composer.promptOptimize.unavailable.structuredContext":
+    "첨부 파일, @참조 또는 요소 참조가 있는 초안은 최적화할 수 없습니다",
+  "chat.composer.promptOptimize.unavailable.disabled": "현재 상태에서는 최적화할 수 없습니다",
+  "chat.composer.promptOptimize.unavailable.modelUnavailable":
+    "사용 가능한 최적화 모델이 없습니다",
   "chat.send": "보내기",
   "chat.scrollToBottom": "맨 아래로 스크롤",
   "chat.message.edit": "편집",
