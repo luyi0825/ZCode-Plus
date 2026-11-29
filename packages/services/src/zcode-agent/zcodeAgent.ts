@@ -423,12 +423,22 @@ export interface ZCodeAgentGenerateWorkspaceTextParams extends ZCodeAgentWorkspa
   maxOutputTokens?: number;
   signal?: AbortSignal;
   /**
+   * 调用方生成的取消关联 id。UI 经 RPC 无法传递 AbortSignal，用它与
+   * `cancelWorkspaceGenerateText` 配对取消；Host 侧若未提供且传入 signal，仍自动生成。
+   * operationId 在请求结束前必须唯一。
+   */
+  operationId?: string;
+  /**
    * 协议层 RPC 超时。thinking 模型的长请求会超过协议 client 默认的
    * 3 分钟；调用方必须把自身 deadline 透传到这里，否则默认超时先触发、
    * 还会被 onRequestTimeout 误判 stale 杀进程。
    */
   requestTimeoutMs?: number;
 }
+
+export type ZCodeAgentGenerateWorkspaceTextCancelParams = ZCodeAgentWorkspaceTarget & {
+  operationId: string;
+};
 
 export interface ZCodeAgentTestModelConnectivityParams extends ZCodeAgentWorkspaceTarget {
   selection: ZCodeProviderTestModelConnectivityParams["selection"];
@@ -1007,6 +1017,14 @@ export interface IZCodeAgentService {
   generateWorkspaceText(
     params: ZCodeAgentGenerateWorkspaceTextParams,
   ): Promise<ZCodeWorkspaceGenerateTextResult>;
+  /**
+   * 取消一次 `generateWorkspaceText`。UI 经 RPC 无法传 AbortSignal，改用调用方生成的
+   * operationId 关联；CLI 已按 operationId 注册 AbortController。
+   * 见 docs/ui/composer-prompt-optimize.md。
+   */
+  cancelWorkspaceGenerateText(
+    params: ZCodeAgentGenerateWorkspaceTextCancelParams,
+  ): Promise<{ operationId: string; cancelled: boolean }>;
   testModelConnectivity(
     params: ZCodeAgentTestModelConnectivityParams,
   ): Promise<ZCodeProviderTestModelConnectivityResult>;

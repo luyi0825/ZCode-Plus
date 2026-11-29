@@ -4497,6 +4497,11 @@ const enUS: Record<string, string> = {
   "settings.acp.toggleAria": "Enable or disable {name}",
   "settings.acp.description":
     "Register external ACP agents as session backends. Built-in agents are read-only; custom agents run a local command you configure.",
+  "settings.acp.promptOptimization.title": "Prompt optimization",
+  "settings.acp.promptOptimization.description":
+    "Model used by Optimize prompt in the composer; follows the current conversation model when unset.",
+  "settings.acp.promptOptimization.modelLabel": "Optimization model",
+  "settings.acp.promptOptimization.followCurrent": "Follow current conversation model",
   "settings.acp.builtinGroup": "Built-in",
   "settings.acp.customGroup": "Custom",
   "settings.acp.builtinBadge": "Built-in",
@@ -6704,6 +6709,22 @@ const enUS: Record<string, string> = {
   "chat.placeholder.loading": "Initializing task...",
   "chat.attachments.dragHint": "Drop to add attachments",
   "chat.composer.workspaceFileDragHint": "Drop to mention this file or folder",
+  "chat.composer.promptOptimize.action": "Optimize prompt",
+  "chat.composer.promptOptimize.cancel": "Cancel optimization",
+  "chat.composer.promptOptimize.success": "Prompt optimized",
+  "chat.composer.promptOptimize.undone": "Optimization undone",
+  "chat.composer.promptOptimize.cancelled": "Prompt optimization cancelled",
+  "chat.composer.promptOptimize.stale":
+    "The draft changed, so the optimization result was not applied",
+  "chat.composer.promptOptimize.failed": "Prompt optimization failed. Please try again.",
+  "chat.composer.promptOptimize.undo": "Undo",
+  "chat.composer.promptOptimize.unavailable.empty": "Type a prompt before optimizing it",
+  "chat.composer.promptOptimize.unavailable.structuredContext":
+    "Drafts with attachments, @mentions, or element references cannot be optimized yet",
+  "chat.composer.promptOptimize.unavailable.disabled":
+    "Prompt optimization is unavailable right now",
+  "chat.composer.promptOptimize.unavailable.modelUnavailable":
+    "No model is available for prompt optimization",
   "chat.send": "Send",
   "chat.scrollToBottom": "Scroll to bottom",
   "chat.message.edit": "Edit",

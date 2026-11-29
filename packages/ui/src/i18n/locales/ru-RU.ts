@@ -4136,6 +4136,11 @@ const ruRU: Record<string, string> = {
   "settings.acp.toggleAria": "Включить или отключить {name}",
   "settings.acp.description":
     "Регистрируйте внешних ACP-агентов как бэкенды сессий. Встроенные агенты доступны только для чтения; пользовательские агенты запускают настроенную вами локальную команду.",
+  "settings.acp.promptOptimization.title": "Улучшение запросов",
+  "settings.acp.promptOptimization.description":
+    "Модель для «Улучшить запрос» в поле ввода; если не задана, используется модель текущего диалога.",
+  "settings.acp.promptOptimization.modelLabel": "Модель улучшения",
+  "settings.acp.promptOptimization.followCurrent": "Следовать модели текущего диалога",
   "settings.acp.builtinGroup": "Встроенные",
   "settings.acp.customGroup": "Пользовательские",
   "settings.acp.builtinBadge": "Встроенный",
@@ -6358,6 +6363,22 @@ const ruRU: Record<string, string> = {
   "chat.placeholder.loading": "Инициализация задачи...",
   "chat.attachments.dragHint": "Отпустите, чтобы добавить вложения",
   "chat.composer.workspaceFileDragHint": "Отпустите, чтобы упомянуть этот файл или папку",
+  "chat.composer.promptOptimize.action": "Улучшить запрос",
+  "chat.composer.promptOptimize.cancel": "Отменить улучшение",
+  "chat.composer.promptOptimize.success": "Запрос улучшен",
+  "chat.composer.promptOptimize.undone": "Улучшение отменено",
+  "chat.composer.promptOptimize.cancelled": "Улучшение запроса отменено",
+  "chat.composer.promptOptimize.stale":
+    "Текст изменён, результат улучшения не применён",
+  "chat.composer.promptOptimize.failed":
+    "Не удалось улучшить запрос. Повторите попытку позже",
+  "chat.composer.promptOptimize.undo": "Отменить",
+  "chat.composer.promptOptimize.unavailable.empty": "Сначала введите запрос для улучшения",
+  "chat.composer.promptOptimize.unavailable.structuredContext":
+    "Черновики с вложениями, @упоминаниями или ссылками на элементы нельзя улучшить",
+  "chat.composer.promptOptimize.unavailable.disabled": "Сейчас улучшение недоступно",
+  "chat.composer.promptOptimize.unavailable.modelUnavailable":
+    "Нет доступной модели для улучшения запросов",
   "chat.send": "Отправить",
   "chat.scrollToBottom": "Прокрутить вниз",
   "chat.message.edit": "Изменить",

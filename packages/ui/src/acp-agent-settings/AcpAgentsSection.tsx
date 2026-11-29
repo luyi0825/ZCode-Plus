@@ -10,6 +10,7 @@ import {
 import type { AcpAgentVersionInfo } from "./contract.js";
 import { AcpDefaultAgentConfig } from "./AcpDefaultAgentConfig.js";
 import { CommitMessageConfigSection } from "./CommitMessageConfigSection.js";
+import { PromptOptimizationSetting } from "./PromptOptimizationSetting.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -580,6 +581,13 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
           onChange={(next) => void persistCommitMessageConfig(next)}
         />
       ) : null}
+
+      {/* 提示词优化模型（docs/ui/composer-prompt-optimize.md）：与 ACP crud 能力无关，
+          ACP 不可用时仍可配置。 */}
+      <PromptOptimizationSetting
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+      />
 
       <Dialog
         open={form !== null}
