@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ModelSelection } from "@zcode/shared";
-import type { IServiceAccessor } from "@zcode/services";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { logger } from "@/logger.js";
+import type { PromptOptimizationServices } from "../contract.js";
 
 /**
  * 读取当前 Host 设置里的提示词优化模型（docs/ui/composer-prompt-optimize.md）。
@@ -10,7 +10,7 @@ import { logger } from "@/logger.js";
  * services 为空时视为未配置，按输入框当前模型回退。
  */
 export function useConfiguredPromptOptimizationModel(
-  services: Pick<IServiceAccessor, "settingService"> | null,
+  services: PromptOptimizationServices | null,
 ): ModelSelection | undefined {
   const platform = usePlatform();
   const [configured, setConfigured] = useState<ModelSelection | undefined>(undefined);

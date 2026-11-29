@@ -3,7 +3,19 @@
  * 见 docs/ui/composer-prompt-optimize.md。
  */
 import type { ModelSelection } from "@zcode/shared";
-import type { IServiceAccessor, IZCodeAgentService } from "@zcode/services";
+import type { IZCodeAgentService } from "@zcode/services";
+
+/**
+ * 设置读取的窄端口：UI 模块不依赖 @zcode/services 的服务实现类型，
+ * 调用方传入真实 settingService 即结构兼容。
+ */
+export interface PromptOptimizationSettingsReader {
+  get(): Promise<{ promptOptimizationModelSelection?: ModelSelection }>;
+}
+
+export interface PromptOptimizationServices {
+  settingService: PromptOptimizationSettingsReader;
+}
 
 /** 按钮禁用的唯一原因；null 表示可用。文案由组件按原因本地化。 */
 export type PromptOptimizationUnavailableReason =
@@ -45,7 +57,7 @@ export interface ComposerPromptOptimizationOptions {
   /** 输入框当前模型（草稿或会话）；配置未命中时回退。 */
   currentModelSelection: ModelSelection | null;
   /** 当前上下文服务；用于读取设置里的优化模型（可为空，此时视为未配置）。 */
-  services: Pick<IServiceAccessor, "settingService"> | null;
+  services: PromptOptimizationServices | null;
   /** 当前 Registry 视图能否执行该选择；纯函数由调用方注入。 */
   isModelSelectable: (selection: ModelSelection) => boolean;
   agentService:

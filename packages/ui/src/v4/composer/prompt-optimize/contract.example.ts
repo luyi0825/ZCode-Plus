@@ -1,12 +1,15 @@
 /**
- * prompt-optimize 标准用法：Composer 在底部工具栏渲染按钮，正文读写仍走自己的编辑器 handle；
- * hook 返回的 run/cancel/undo 直接交给 PromptOptimizeButton。
+ * prompt-optimize 标准用法：Composer 在自己的组件内调用 useComposerPromptOptimization，
+ * 把返回值交给 PromptOptimizeButton。示例只描述数据形状，不在普通函数里调用 hook。
  */
-import { useComposerPromptOptimization } from "./ui/useComposerPromptOptimization.js";
-import type { ComposerPromptOptimization } from "./contract.js";
+import type {
+  ComposerPromptOptimization,
+  ComposerPromptOptimizationOptions,
+} from "./contract.js";
 
-export function exampleComposerPromptOptimization(
-  options: Parameters<typeof useComposerPromptOptimization>[0],
-): ComposerPromptOptimization {
-  return useComposerPromptOptimization(options);
+export interface PromptOptimizationExample {
+  /** Composer 提供的正文、模型与 Host 信息。 */
+  options: ComposerPromptOptimizationOptions;
+  /** hook 返回的稳定切片，直接传给 PromptOptimizeButton。 */
+  optimization: ComposerPromptOptimization;
 }

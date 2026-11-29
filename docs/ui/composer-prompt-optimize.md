@@ -96,3 +96,9 @@
 - 撤销只能撤销「最近一次、且正文未被修改」的优化；禁止把撤销记录写入持久化。
 - 不引入超时掩盖同步问题：请求超时只终止本次优化，不改变正文与草稿状态。
 - `desktop-continuous` 与 `web-remote-replayable` 的流/恢复语义不受影响；本功能是一次性请求，不进入会话流。
+
+# 验证记录
+
+- 2026-11-30 静态验证：`pnpm typecheck` 通过；`pnpm lint` 通过（无 error，既有 warnings 未新增）；`pnpm architecture:check --changed` 剩余 17 条均为改动前基线（无 `prompt-optimize` 相关新增违规）。
+- CLI 回归：`apps/zcode-cli/packages/core/tests/workspace-generate-text-streaming.test.ts` 20 项通过，含新增 `prompt_optimization` 辅助档位断言。
+- 未执行：Electron E2E 与浏览器运行时验收（需要人工启动桌面 app 并配置真实模型）。验收场景 1–10 待人工按本文执行；未宣称已进入 Docker/CI suite。

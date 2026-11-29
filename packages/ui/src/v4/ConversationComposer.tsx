@@ -2864,7 +2864,9 @@ function ConversationComposerImpl({
     services,
     isModelSelectable: isPromptOptimizationModelSelectable,
     agentService: services?.zcodeAgentService ?? null,
-    disabled,
+    // 运行中/停止态不允许优化（spec「可用条件」）：输入框在排队模式下仍可编辑，
+    // 不能只依赖 composer 的 disabled。
+    disabled: disabled || canStop,
   });
   const submitControlNode = useMemo(
     () => (
