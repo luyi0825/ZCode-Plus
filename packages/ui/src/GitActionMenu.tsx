@@ -56,10 +56,11 @@ import {
   getCurrentSessionFilePaths,
   ReviewTargetDialog,
   useReviewSessionLauncher,
-  type ReviewLaunchRequest,
+  type ReviewTargetSelection,
   type ReviewTargetScopeKind,
 } from "@/git-action-menu/index.js";
 import { useServices } from "@/hooks/useServices.js";
+import { useCodeReviewPluginGate } from "@/code-review-gate/index.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
@@ -856,11 +857,18 @@ function useGitActionMenuController({
   const {
     gitService,
     projectService,
+    pullRequestService,
     reviewScopeService,
     reviewHistoryService,
     zcodeAgentService,
   } = useServices();
   const { intl, locale } = useZCodeIntl();
+  // CR 插件门控（docs/plugins/code-review-plugin.md §2）：评审组随 code-review 插件启停显隐；
+  // 「查看变更 / 查看分支差异」是 Git 变更视图，不跟随插件开关。
+  const reviewPluginEnabled = useCodeReviewPluginGate({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
   const [commitDialogOpen, setCommitDialogOpen] = useState(false);
   const [commitDialogLoading, setCommitDialogLoading] = useState(false);
   const [commitDialogState, setCommitDialogState] = useState<GitCommitDialogState | null>(null);
@@ -914,14 +922,17 @@ function useGitActionMenuController({
   const reviewLauncher = useReviewSessionLauncher({
     reviewScopeService,
     reviewHistoryService,
+    ...(pullRequestService ? { pullRequestService } : {}),
+    ...(projectService ? { projectService } : {}),
     agentService: zcodeAgentService,
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
   });
 
   const handleReviewConfirm = useCallback(
-    async (request: ReviewLaunchRequest) => {
-      const result = await reviewLauncher.launch(request);
+    async (request: ReviewTargetSelection) => {
+      // Git 中心入口只有 diff 来源，主路径默认本地修复（§8.3 默认规则；MR 行内发起在审查中心）。
+      const result = await reviewLauncher.launch({ ...request, handlingMode: "fix" });
       if (result.ok) {
         toast(intl.formatMessage({ id: "git.actionMenu.review.toast.launched" }));
         return;
@@ -1417,6 +1428,7 @@ function useGitActionMenuController({
     primaryActionDisabled,
     hostModalOpen,
     reviewLauncherPending: reviewLauncher.pending,
+    reviewPluginEnabled,
     reviewScopeService,
     reviewProject,
     openPushDialog,
@@ -1595,6 +1607,7 @@ export function GitActionMenu({
     primaryActionId,
     primaryActionDisabled,
     reviewLauncherPending,
+    reviewPluginEnabled,
     reviewScopeService,
     reviewProject,
     openPushDialog,
@@ -1683,24 +1696,28 @@ export function GitActionMenu({
             {intl.formatMessage({ id: "git.actionMenu.center.viewBranchDiff" })}
           </DropdownMenuItem>
 
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>
-            {intl.formatMessage({ id: "git.actionMenu.center.groupReview" })}
-          </DropdownMenuLabel>
-          <DropdownMenuItem
-            disabled={reviewLauncherPending || !reviewScopeService}
-            onSelect={() => openReviewDialog("repo")}
-          >
-            <ScanSearchIcon className="size-4" />
-            {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={reviewLauncherPending || !reviewScopeService || !reviewProject}
-            onSelect={() => openReviewDialog("project")}
-          >
-            <ScanSearchIcon className="size-4" />
-            {intl.formatMessage({ id: "git.actionMenu.center.reviewProject" })}
-          </DropdownMenuItem>
+          {reviewPluginEnabled ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>
+                {intl.formatMessage({ id: "git.actionMenu.center.groupReview" })}
+              </DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={reviewLauncherPending || !reviewScopeService}
+                onSelect={() => openReviewDialog("repo")}
+              >
+                <ScanSearchIcon className="size-4" />
+                {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={reviewLauncherPending || !reviewScopeService || !reviewProject}
+                onSelect={() => openReviewDialog("project")}
+              >
+                <ScanSearchIcon className="size-4" />
+                {intl.formatMessage({ id: "git.actionMenu.center.reviewProject" })}
+              </DropdownMenuItem>
+            </>
+          ) : null}
 
           <DropdownMenuSeparator />
           <DropdownMenuLabel>

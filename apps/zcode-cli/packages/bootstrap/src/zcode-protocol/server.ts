@@ -9,8 +9,12 @@ import {
 } from "@zcode/shared";
 import { querySessionDebug } from "./session-debug.js";
 import { offPeakControlParamsSchema, offPeakControlResultSchema } from "@zcode/shared";
-import { zcodeAcpProbeModelsParamsSchema } from "@zcode/shared";
-import { probeAcpAgentInfo, probeAcpAgentModels } from "../app/acp/index.js";
+import { zcodeAcpProbeModelsParamsSchema, zcodeAcpGenerateTextParamsSchema } from "@zcode/shared";
+import {
+  probeAcpAgentInfo,
+  probeAcpAgentModels,
+  generateAcpAgentText,
+} from "../app/acp/index.js";
 import { getConversationContextComposition } from "./context-composition/index.js";
 import { createNodeNetworkCapture } from "@zcode/shared/node";
 import { networkCaptureControlSchema, zcodeProtocolNotifications } from "@zcode/shared";
@@ -1011,6 +1015,9 @@ export class ZCodeProtocolAgentServer {
         return await probeAcpAgentModels(zcodeAcpProbeModelsParamsSchema.parse(request.params));
       case zcodeProtocolMethods.acpProbeAgentInfo:
         return await probeAcpAgentInfo(zcodeAcpProbeModelsParamsSchema.parse(request.params));
+      case zcodeProtocolMethods.acpGenerateText:
+        // 一次性 ACP 文本生成（docs/git/commit-message-generation-config.md §3）：启动配置由 Host 受控注入。
+        return await generateAcpAgentText(zcodeAcpGenerateTextParamsSchema.parse(request.params));
       case zcodeProtocolMethods.pluginsMarketplaceAdd:
         return await this.withPluginOperationSignal(request, (signal) =>
           addPluginMarketplace(this.context, request.params, signal),

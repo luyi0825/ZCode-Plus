@@ -9,11 +9,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronRight, Pencil, Play, Trash2 } from "lucide-react";
+import { Eye, Pencil, Play, Trash2 } from "lucide-react";
 import {
   TID_WORKFLOW_PLUS_CARD,
   TID_WORKFLOW_PLUS_CARD_DELETE,
   TID_WORKFLOW_PLUS_CARD_EDIT,
+  TID_WORKFLOW_PLUS_CARD_PREVIEW,
+  TID_WORKFLOW_PLUS_CARD_PREVIEW_DIALOG,
   TID_WORKFLOW_PLUS_CARD_RUN,
   TID_WORKFLOW_PLUS_CARD_STEPS,
   TID_WORKFLOW_PLUS_GROUP,
@@ -24,6 +26,13 @@ import {
 } from "@zcode/shared";
 import { testId } from "@zcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
@@ -54,10 +63,11 @@ import {
 } from "@/store/savedWorkflowStore.js";
 
 /**
- * 卡片的步骤缩略链：顺序步骤左右排列（箭头连接），并行组画虚线框、组内成员上下堆叠并
- * 共享组号——只有组内是上下关系，其余均为左右（docs/declarative-workflows.md「独立菜单」）。
- * 数据取自 workflows/list 的轻量步骤摘要；缺席（老 CLI）不渲染，卡片退化为名称 + 描述。
- * 运行态点亮需要 progress 的逐步骤状态（journal 聚合扩展），尚未接入。
+ * 预览弹窗里的步骤流程：块自上而下排列、以数字轨道连接（与编辑器同构）；并行组画虚线框、
+ * 组内成员上下堆叠并以 `∥` 分隔——只有组内是上下关系，其余均为先后关系
+ * （docs/declarative-workflows.md「独立菜单」）。数据取自 workflows/list 的轻量步骤摘要；
+ * 缺席（老 CLI）不渲染，卡片不提供预览入口。运行态点亮需要 progress 的逐步骤状态
+ * （journal 聚合扩展），尚未接入。
  */
 function stepSummaryBadge(
   step: ZCodeSavedWorkflowStepSummary,
@@ -98,11 +108,11 @@ function StepChainRow({
 }) {
   const { intl } = useZCodeIntl();
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span className="min-w-0 text-ui-sm font-medium text-foreground">
         {stepChainName(step, inGroup, intl)}
       </span>
-      <span className="shrink-0 font-mono text-ui-sm text-foreground-subtlest">
+      <span className="min-w-0 break-words font-mono text-ui-sm text-foreground-subtlest">
         {stepSummaryBadge(step, intl)}
       </span>
     </div>
@@ -114,34 +124,57 @@ function SavedWorkflowStepChain({
 }: {
   steps: readonly ZCodeSavedWorkflowStepSummary[] | undefined;
 }) {
+  const { intl } = useZCodeIntl();
   if (steps === undefined || steps.length === 0) return null;
   const blocks = editorStepBlocks(steps);
   return (
-    <div
+    <ol
       data-testid={TID_WORKFLOW_PLUS_CARD_STEPS}
-      className="flex flex-wrap items-center gap-1.5"
+      className="flex flex-col"
     >
       {blocks.map((block, blockIndex) => (
-        <Fragment key={blockIndex}>
-          {blockIndex > 0 ? (
-            <ChevronRight
-              className="size-3.5 shrink-0 text-foreground-subtlest"
-              aria-hidden="true"
+        <li
+          key={blockIndex}
+          className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3"
+        >
+          <div className="flex flex-col items-center">
+            <span
+              className={cn(
+                "w-px flex-1",
+                blockIndex === 0 ? "bg-transparent" : "bg-border",
+              )}
             />
-          ) : null}
-          {block.length === 1 ? (
-            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-ui-sm tabular-nums text-foreground-subtle">
-                {blockIndex + 1}
-              </span>
-              <StepChainRow step={block[0]!} inGroup={false} />
-            </div>
-          ) : (
-            <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-2 py-1.5">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-primary/50 text-ui-sm tabular-nums text-primary">
-                {blockIndex + 1}
-              </span>
-              <div className="flex min-w-0 flex-col gap-1">
+            <span
+              className={cn(
+                "flex size-6 shrink-0 items-center justify-center rounded-full border text-ui-sm tabular-nums",
+                block.length > 1
+                  ? "border-primary/50 text-primary"
+                  : "border-border text-foreground-subtle",
+              )}
+            >
+              {blockIndex + 1}
+            </span>
+            <span
+              className={cn(
+                "w-px flex-1",
+                blockIndex === blocks.length - 1
+                  ? "bg-transparent"
+                  : "bg-border",
+              )}
+            />
+          </div>
+          <div className="min-w-0 py-1">
+            {block.length === 1 ? (
+              <div className="rounded-lg border border-border bg-background px-3 py-2">
+                <StepChainRow step={block[0]!} inGroup={false} />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-2.5">
+                <p className="px-1 text-ui-sm font-medium text-primary">
+                  {intl.formatMessage({
+                    id: "workflows.editor.step.parallel.badge",
+                  })}
+                </p>
                 {block.map((step, stepIndex) => (
                   <Fragment key={stepIndex}>
                     {stepIndex > 0 ? (
@@ -156,11 +189,41 @@ function SavedWorkflowStepChain({
                   </Fragment>
                 ))}
               </div>
-            </div>
-          )}
-        </Fragment>
+            )}
+          </div>
+        </li>
       ))}
-    </div>
+    </ol>
+  );
+}
+
+interface WorkflowPlusPreviewDialogProps {
+  entry: ZCodeSavedWorkflowEntry | null;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** 卡片默认不内联步骤预览；「预览」按钮在这里展开纵向步骤流程，卡片保持名称 + 描述的高度。 */
+function WorkflowPlusPreviewDialog({
+  entry,
+  onOpenChange,
+}: WorkflowPlusPreviewDialogProps) {
+  return (
+    <Dialog open={entry !== null} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="sm:max-w-3xl"
+        data-testid={TID_WORKFLOW_PLUS_CARD_PREVIEW_DIALOG}
+      >
+        <DialogHeader>
+          <DialogTitle className="truncate font-mono">
+            {entry?.name}
+          </DialogTitle>
+          <DialogDescription>{entry?.description}</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[60vh] overflow-y-auto pr-1">
+          <SavedWorkflowStepChain steps={entry?.steps} />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -230,6 +293,8 @@ export function WorkflowPlusGroup({
   const load = useSavedWorkflowStore((store) => store.load);
   const [busyName, setBusyName] = useState<string | null>(null);
   const [launchEntry, setLaunchEntry] =
+    useState<ZCodeSavedWorkflowEntry | null>(null);
+  const [previewEntry, setPreviewEntry] =
     useState<ZCodeSavedWorkflowEntry | null>(null);
 
   const refresh = useCallback(
@@ -451,6 +516,12 @@ export function WorkflowPlusGroup({
   return (
     <>
       {launchDialog}
+      <WorkflowPlusPreviewDialog
+        entry={previewEntry}
+        onOpenChange={(open) => {
+          if (!open) setPreviewEntry(null);
+        }}
+      />
       <section
         data-testid={testId(TID_WORKFLOW_PLUS_GROUP, workspaceKey)}
         className="flex flex-col gap-3"
@@ -494,7 +565,6 @@ export function WorkflowPlusGroup({
                   <span className="truncate text-ui-sm text-foreground-subtlest">
                     {entry.description}
                   </span>
-                  <SavedWorkflowStepChain steps={entry.steps} />
                   {run ? (
                     <WorkflowPlusProgress
                       entryName={entry.name}
@@ -504,7 +574,22 @@ export function WorkflowPlusGroup({
                     />
                   ) : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">
+                <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 self-end sm:self-auto">
+                  {entry.steps !== undefined && entry.steps.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid={testId(
+                        TID_WORKFLOW_PLUS_CARD_PREVIEW,
+                        entry.name,
+                      )}
+                      onClick={() => setPreviewEntry(entry)}
+                    >
+                      <Eye className="size-3.5" aria-hidden="true" />
+                      {intl.formatMessage({ id: "workflows.hub.card.preview" })}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="ghost"

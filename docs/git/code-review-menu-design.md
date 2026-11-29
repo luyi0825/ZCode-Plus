@@ -1,7 +1,7 @@
 # ZCode 代码评审（CR）设计
 
 > 状态：v6（2026-11-29）。主轴收敛为「问题 → 修复 → 解决」，CR 的终点是修复解决问题，发评论只是手段之一。
-> 本轮交互收口：① 原型默认低亮度深色背景，不使用纯白页面；② 按项目改为目录优先，每个目录可单独 CR / 单独修复，联合 CR 仅为可选批量动作；③ **发起 CR 前**选择「本地修复 / 发布评论」，发现项继承该处理意图，评审后仍可逐条调整；④ AI 发现项与 Git 评论分页，跨页选择保留；⑤ 修复方案执行前可编辑，并支持用户补充说明，补充内容进入修复会话并随问题留痕。
+> 本轮交互收口：① 原型默认低亮度深色背景，不使用纯白页面；② **项目 = 多个仓库的集合视图**：目录对象页与「按仓库」结构完全一致（本地变更来源 + MR 列表 + 行内发起 CR）；非 git 目录详情结构同构、仅少 Git 功能（无 diff / CR / MR）；③ **联合 CR 是弹窗发起动作，不进入聚合详情页**：弹窗含项目级独有的「变更范围」（未提交的内容 / 改动的所有内容分支 diff），确认后后台运行，问题按目录 / 仓库归属分散回各目录详情；④ CR 配置保存在仓库 / 项目级（工作流 + 技能 + 提示词 + ACP + 模型 + 思考程度，思考档位跟随模型动态提供），发起时可临时修改仅本次生效；⑤ 详情结构统一「代码变更 + CR问题」，MR 多「Git 评论 / MR评论」；⑥ 问题详情弹窗按路径分形态，修复状态徽章在标题右上角；⑦ 发现项 / Git 评论分页跨页保留，修复方案可编辑补充留痕；⑧ 会话按「版本 + 阶段」组织，同版本追问续用、重新评审 / 修复新开，达收敛线自动交接摘要（§8.6）。
 > v5 保留决策：① 问题两来源（AI 发现项 / Git 评论）归属不同、不合并，但共享修复闭环；② Git 评论支持「让 AI 修复 → 回复 + 平台 resolve」；③ 审查中心为对象工作台唯一导航，外部链接单入口；④ 自动发表显式 opt-in；⑤ 仓库与项目解耦、远程免 clone；⑥ 修复执行只到待确认，人查看方案确认才已修复；⑦ disposition 与修复进度正交。
 > 关联文档：[Git UI 开发现状](./ui-shell.md)、[Git 架构设计](./architecture.md)、[Git 需求](./requirements.md)。
 > 交互原型（设计资产，浏览器直接打开可点）：[prototype/code-review-ui.html](./prototype/code-review-ui.html)。
@@ -86,14 +86,14 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 审查中心
 ├─ 头部：标题 + 对象模式 [按仓库 | 按项目] + [评审链接] + [刷新]
 ├─ 对象工作台（唯一导航）
-│   ├─ 按仓库：左列仓库（本地探测 + 远程注册表）→ 右列「本地未提交变更」来源入口（仅本地仓库）+ MR 列表（每行两个独立徽章「Git 评论 N 待解决 · CR M 待修复」）→ 点来源 / MR 加载已有问题状态进详情
-│   ├─ 按项目：左列项目（N 仓库 · M 有变更 · 问题 X 未解决 Y 已解决 Z）→ 右列目录列表（每个目录直接提供 [单独 CR] / [修复此目录]）+ 项目问题汇总；[联合 CR 整个项目] 是可选批量动作
+│   ├─ 按仓库：左列仓库（本地探测 + 远程注册表，每张仓库卡带 [编辑 CR]）→ 右列「本地未提交变更」来源入口（仅本地仓库）+ MR 列表（每行两个独立徽章「Git 评论 N 待解决 · CR M 待修复」，行内直接 [发起 CR]）→ 点来源 / MR 加载已有问题状态进详情
+│   ├─ 按项目：左列项目（N 仓库 · M 有变更 · 问题 X 未解决 Y 已解决 Z，卡片带 [编辑 CR]）→ 右列目录列表（每目录一张卡：行内 [发起 CR]，点卡片**直达该目录评审详情**，无中间对象页）+ 项目问题汇总 + [联合 CR 整个项目]（弹窗发起，不进聚合详情页）
 │   └─ 详情面板（问题工作台，S5）：
-│       ├─ 评审工作流条：选工作流 + [CR 后：本地修复 | 发布评论] + [自定义提示词] + [让 AI CR / 重新评审]（运行中「AI 评审中…」）
+│       ├─ 详情页不放任何配置编辑与发起按钮（用户裁决）：工作流 / 技能 / 提示词 / ACP / 模型只在仓库项目「编辑 CR」与发起弹窗两处；详情页仅显示评审运行状态（含本次使用的 ACP / 模型）
 │       ├─ 代码变更（MR diff / 本地 diff，文件清单 + 行级 patch）
 │       ├─ Git 评论（仓库协作事实）：看 → 让 AI 修复 → 待确认 → 确认（回复 + 平台 resolve）；分页展示
-│       ├─ AI 发现项（我这次评审产物，按仓库/文件分组）：让 AI 修复 → 待确认 → 确认 fixed；分页展示，跨页选择保留
-│       └─ 评论草稿（待发布 / 已发布；本地变更来源无此项）
+│       ├─ CR问题：需要自己修复的发现项，本地修复 → 待确认 → 确认 fixed；分页展示，跨页选择保留
+│       └─ MR评论：发现项就是可编辑评论 → 确认发布 / 查看发布状态；不再设独立「草稿」页签，发布失败仍留在本页提示
 └─ 评审链接（唯一链接入口）：粘贴 MR / 仓库 URL → 识别 → [只读评审] / [克隆并评审]；添加远程仓库也走此弹层
 ```
 
@@ -105,7 +105,37 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 **「按仓库」与「按项目」分开**（用户裁决）：多服务场景下一个项目的代码是关联的，需要跨多个仓库联合看 / 联合 CR，所以项目维度独立成模式，不并进仓库选择器。项目只是仓库的集合视图，但「联合 CR」是它独有的可选批量动作，不是进入项目后的唯一动作。
 
-**项目详情目录优先**：进入项目后直接平铺项目 roots / 仓库目录，不先强制进入联合评审。每个目录卡片直接提供「单独 CR」；已有发现项时同时提供「修复此目录」，只勾选并处理该目录归属的问题。单独 CR / 修复使用该目录对应的 `repoRoot + workspacePath`，不创建项目聚合会话；非 git 目录只说明跳过原因，不提供 CR。需要跨目录看关联问题时才勾选多个目录或点「联合 CR 整个项目」。
+**MR 行内一键发起 CR**（用户裁决：「MR 很耗时，不要让我点进去再多操作一次」）：MR 列表每行「打开」旁直接提供「发起 CR」。点击即定位 / 登记该 MR 的评审记录并弹出选择弹窗，不先进详情页；确认后评审在后台跑，详情面板展示进度。点「打开」仍是进入详情查看 diff 与已有问题状态。
+
+**项目 = 多个仓库的集合视图，一级直达**（用户裁决：「项目和仓库本质一致」「不要点开两层」）：进入项目后平铺目录卡。**点卡片直接打开该目录的评审详情**（该仓库本地未提交变更对象，详情结构与其他对象同构），**没有中间"对象选择页"**；卡上行内「发起 CR」弹窗发起，与 MR 行内发起同构。详情内修复走「CR问题」页签，不设独立修复入口。非 git 目录详情**结构同构、仅少 Git 功能**（无 diff 可评审、无 CR / MR），不报错不隐藏。
+
+**联合 CR = 弹窗发起动作，不是导航目标**（用户裁决：「不要点进去了，弹窗就行」）：点「联合 CR 整个项目」直接弹发起弹窗；除通用配置（处理方式 / 工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度）外，项目级**多一项「变更范围」**：
+- **未提交的内容**：各目录工作区未提交改动（未暂存 + 已暂存）。
+- **改动的所有内容（分支 diff）**：各目录分支与基线的全部改动。
+
+确认后评审在后台运行，**不进入聚合详情页**；产出的发现项按 `repoRoot` 归属，分散回各目录 / 仓库的详情「CR问题」页签处理。超体量阈值拒绝并提示拆开（§4）。
+
+**详情结构统一**：所有对象详情都是「代码变更 + CR问题」两个基础页签；有 MR 的对象额外多「Git 评论」「MR评论」两个 Git 相关页签，本地目录 / 项目联合评审不显示这两个页签（无 MR 即无平台评论与发布）。
+
+### 8.6 会话关联与上下文治理
+
+**按「版本 + 阶段」组织会话；结构化上下文优先于会话原文**（回答：何时续用旧会话、何时新开）。ZCode 的"记忆"载体是结构化记录（发现项 / fixPlan / Git 评论 / 评审记录），会话原文只做追溯审计；因此"新开会话丢上下文"的解法是**把所需上下文结构化注入新会话首条输入**，而不是把旧对话整段带过去。
+
+| 场景 | 会话策略 | 原因 |
+| --- | --- | --- |
+| 评审中追问 / 追加评审要求（**版本未变**） | **续用**当前评审会话（resume） | 共享已读 diff 与已有结论，追问成本最低 |
+| 重新评审（版本未变） | **新开**会话 | 评审是幂等任务；上次结论已沉淀为发现项与状态，不需要旧对话 |
+| MR 新提交 / 本地 diff 变化（版本变化） | **只能新开** | 旧会话锚定旧 diff 与旧行号，续用会张冠李戴；行级校验也会拦截 |
+| 让 AI 修复 | **总是新会话**（每仓库一个，§8.4） | 修复走普通权限，与只读评审会话隔离；上下文经「问题清单 + fixPlan + userNote」结构化传递 |
+| 修复后复查 | **新会话**，输入带发现项快照 | 用 findingId + 位置 + 状态代替旧对话；复查匹配规则见 §10.4 |
+
+**上下文预算与收敛**：续用不是无限的。单会话上下文占用达**收敛线**（默认模型窗口 70%，设置项可调）时，Host 停止续用：先在原会话生成「交接摘要」（已确认结论 / 未决问题 / 关键代码位置），再新开会话以**摘要 + 结构化记录**继续；旧会话归档可追溯。评审会话本身是单一只读任务，天然短会话；续用只服务追问场景，不会无界增长。
+
+**UI 透明**（用户必须能预判走哪条路）：
+- 发起 CR 弹窗显示会话策略行：「上次会话上下文 42% → 追问 / 追加评审将续用原会话；重新评审将新开会话（发现项与状态已保留）」；达收敛线时明确提示「本次新开会话，自动携带交接摘要」。
+- 详情面板运行状态显示当前会话上下文占用；会话族挂在对象详情可跳转会话原文。
+
+**数据模型**：`ReviewRecord` 扩展 `sessions: ReviewSessionRef[]`（`kind: "review" | "fix" | "recheck"`、`sessionId`、版本锚点 `headSha / diffHash`、`ctxPct`、`summarizedInto?`），Host 本机持久化；版本判定沿用 §1 的 headSha / 本地 HEAD+diffHash。
 
 **标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星是本机偏好（随仓库注册表 / 本机存储），不写远端。
 
@@ -129,7 +159,16 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 「评审工作流」当前 `REVIEW_SYSTEM_PROMPT` 硬编码（`packages/services/src/review/reviewPrompt.ts`）；做成设置项前必须先有执行模型，否则是空壳（见 §14 待补）。
 
-**自定义提示词**（用户裁决：「CR 应该支持自己增加提示词」）：评审工作流条提供「自定义提示词」展开 textarea，用户追加自己的评审要求（如「重点看并发与鉴权」「忽略命名 nit」「按团队规范检查错误处理」）。它与所选工作流（内置 prompt / 技能）**合并进评审首条输入**，不替换工作流；**只读约束（§12）不被自定义提示词覆盖**（提示词里写「可以改代码」也无效）。按评审对象本机保存，重开对象时带回；设置页可管理常用提示词预设（待实现）。
+**自定义提示词**（用户裁决：「CR 应该支持自己增加提示词」）：自定义提示词在**发起 CR 弹窗**与仓库 / 项目「编辑 CR」中设置（§8.3），用户追加自己的评审要求（如「重点看并发与鉴权」「忽略命名 nit」「按团队规范检查错误处理」）。它与所选工作流（内置 prompt / 技能）**合并进评审首条输入**，不替换工作流；**只读约束（§12）不被自定义提示词覆盖**（提示词里写「可以改代码」也无效）。设置页可管理常用提示词预设（待实现）。
+
+### 3.4 CR 插件化与入口门控（P1 已实现，2026-11-29）
+
+CR 的「触发 + 规则」层做成内置插件 `code-review@zcode-plugins-official`（纯内容型 commands + skills，默认启用），契约见 [docs/plugins/code-review-plugin.md](../plugins/code-review-plugin.md)。要点：
+
+- **双入口**：审查中心 / Git 中心发起（托管后台 guarded 会话，现状不变）+ 窗口内 `/cr` 命令（就地评审：当前会话跑技能、产出 `::code-comment`，权限跟随当前会话、无 guarded 强制——取舍在命令说明中明示）。
+- **门控范围 = CR 独占入口**：侧栏「审查」按钮、review 主视图、GitActionMenu 评审组按插件 enabled 门控（`useCodeReviewPluginGate`，与 Computer Use 输入框入口同模式）。GitPane / 查看变更 / quickPick「添加审查标签」是 Git 变更视图，不跟随。评审服务与连接层 flag 常驻不摘除（插件运行时可启停，门控即时生效）。
+- **底线同源**：`/cr` 命令文本与核心 `CODE_COMMENT_OUTPUT_SPEC`（§12 收敛底线）双份维护、语义一致；修改任一处必须同步另一处。
+- 就地产出的发现项 P1 仅会话内展示；「导入本会话发现项」归 P2。
 
 ## 4. S1：本地未提交改动
 
@@ -188,7 +227,7 @@ Git 中心 → 发起代码评审 → 选作用域 × 来源
 | 看评论 | `gh api repos/{o}/{r}/pulls/{n}/comments` 等 | `glab api projects/{id}/merge_requests/{iid}/notes` 等 |
 | 发评论 | `gh pr comment` / `gh api …/comments` | `glab mr note create` |
 
-自建实例通过 host 环境变量切换：GitHub `GH_HOST=<hostname>`，GitLab `GITLAB_HOST=<hostname>`；前提是该 hostname 已 `gh auth login --hostname` / `glab auth login --hostname`。未登录 → 明确报错并给登录指引，不静默失败。
+自建实例通过 host 环境变量切换：GitHub `GH_HOST=<hostname>`，GitLab `GITLAB_HOST=<hostname>`；前提是该 hostname 已 `gh auth login --hostname` / `glab auth login --hostname`。未登录 → 明确报错并给登录指引，不静默失败。可用性探测（`auth status`）同样按目标 hostname 限定（`--hostname`）：本地工作区链路与远程仓库身份一样注入 host env，探测只看目标实例；多 host 并存（包括其它实例的未登录残留条目）不得互相污染登录态判断。
 
 **外部评审会话的 cwd**（拍板 v2 未决问题 3）：用 `<dataBaseDir>/reviews/external/`——一个稳定的空目录，非 git、非项目。评审输入自包含 diff 文本（来自 `gh pr diff`），会话不需要在 cwd 里跑 git；只读强制照常生效。选这个目录而非系统临时目录，是为了重启后仍可续跑、可统一清理。
 
@@ -222,7 +261,7 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 `IPullRequestService` 的请求参数增加可选 `repo?: PullRequestRepoIdentity`：
 
 - 有 `repo` → provider 用 `--repo <owner>/<repo>` + host env，**忽略 cwd 的 git 推断**，cwd 用 `reviews/external`。
-- 无 `repo` → 沿用现状（cwd + origin 推断），S1 / S2 不受影响。
+- 无 `repo` → 复用推送远程解析同一回退链（`gitCliRepo.resolvePushRemote`：分支上游远程 → `remote.pushDefault` → `origin` → 唯一远程）推断平台与 owner/repo，S1 / S2 不受影响。fork 工作流（远程只有 `fork`，或 `origin` / `upstream` 并存）按同一规则识别，**不要求远程名为 `origin`**。
 
 这是最小增量：不新增一套并行方法，现有 `listPullRequests / getPullRequestFiles / publishComment` 都通过同一个可选字段获得远程能力。`getCurrentPullRequest` 对远程仓库无意义（没有「当前分支」），远程只用 `listPullRequests`。
 
@@ -245,6 +284,8 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 - 本地 MR：`getPullRequestFiles({ workspacePath, ref })` 取 patch 拼 diff。
 - 远程 MR：`getPullRequestFiles({ repo, ref })`（`gh pr diff` / `glab mr diff`）。
 - 渲染复用既有 `DiffViewer` / `LightweightDiffPreview`；缓存按 `ref.headSha` 失效。
+- 本地变更的「代码变更」页签复用 Git 面板同一套变更视图（`GitPane`：来源切换 + 文件清单 + 行级 diff 卡片），不自绘整段 diff 文本——文本拼接无法按文件定位 / 折叠，也与 Git 面板视觉分叉。仓库卡按 `repoRoot`（整个仓库）打开，不按探测入口的子目录过滤。
+- MR 列表为空时区分「无远程（纯本地仓库，正常）」与「有远程但 CLI 不可用（`getProviderState.reason` 显性展示）」，不静默显示 0 条。
 
 ### 8.2 Git 评论：接收 → 修复 → 解决（来源二，核心新增）
 
@@ -272,11 +313,24 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 
 只读评审会话（§12），输入 = diff（+ 可选Git 评论摘要），产出 `::code-comment` 发现项。发现项回填、findingId、归属校验、状态机沿用 v2（§10.4、§12）。发现项归「我这次评审」，动作：让 AI 修复（§8.4）→ 待确认 → 查看方案确认 `fixed`；我作为 reviewer 时可发布到仓库（§8.5）。
 
-**发起 CR 前选择处理意图**（用户裁决：「CR 的时候就要区分需要发布评论，还是 CR 后自己本地修复」）：点「让 AI CR」前，工作流条必须明确选择本次 CR 后的主路径：
-- **本地修复**：评审完成 → 发现项 → 勾选 → 直接修复 / 出方案；MR 与本地 diff 都可走，但必须有可写的修复工作区。
-- **发布评论**：仅 MR 可选；评审完成 → 发现项 → 评论草稿 → 确认发布 / 已授权自动发布。本地未提交 diff 无 MR，不提供此选项。
+**发起 CR 时弹窗勾选处理方式与自动动作授权**（用户裁决：「自动发表、CR 问题自动修复都在 CR 的时候勾选」）：MR 列表行内 / 本地变更卡 / 项目目录卡点「发起 CR」，弹出选择弹窗，勾选本次 CR 后的主路径与自动动作，确认后才开始评审：
+- **自己处理（本地修复）**：评审完成 → CR问题页签 → 勾选 → 直接修复 / 出方案；可勾选**「完成后自动修复」**（评审完成后 Host 自动对 CR 问题执行直接修复，仍推进到「待确认」人工闸门，不会自动确认已修复）。
+- **MR评论**：仅 MR 可选；评审完成 → MR评论页签 → 编辑评论 → 确认发布；可勾选**「完成后自动发表」**（Host 编排自动发布，仍过 §9.3 行级校验、优先级阈值与 head 漂移拦截）。
+- 两个自动授权跟随所选路径联动显示，且**只对本次评审生效**（下次发起不残留）；agent 会话始终只读，自动动作执行者是 Host（§9.5）。
+
+**弹窗同时编辑工作流、技能、提示词、ACP、模型与思考程度**（用户裁决：工作流和技能是两个东西；「仓库和项目都要支持编辑 CR，还要支持选 ACP 和模型，就是会话主 agent 的」；「还有思考程度」「思考程度跟模型走，不写死」）：评审执行配置共六项——**工作流**（内置 review 执行流程）、**技能**（不使用 / cross-cr / code-review-ocr）、**自定义提示词**、**ACP 后端**、**模型**与**思考程度**（选项跟随所选模型的推理档位动态提供，切换模型即刷新；不支持档位调整的模型只有「默认思考」），都在弹窗内设置。配置的保存与继承规则：
+- **持久配置只保存在仓库 / 项目级**：仓库卡、项目卡「编辑 CR」保存 `CrConfig`（workflow / skill / customPrompt / acp / model），作为其下发起 CR 的默认；仓库未配置时继承所属项目配置，仍未配置用内置默认。
+- **发起 CR 时可临时修改，但只对本次评审生效，不写回配置**：MR 行内、本地卡、目录卡的发起弹窗初始值取继承配置，用户改动随本次评审会话生效；下次发起回到继承配置。
+- 详情页只显示**评审运行状态**（运行中含本次使用的 ACP / 模型，会话事实），不提供配置编辑，也不作为下次默认。
+- 工作流执行模型见 §3.3；只读约束不被自定义提示词覆盖（§12）。
+
+**CR 问题详情弹窗**（用户裁决：「问题太多，卡片看不明白，要弹窗分三类」）：点问题卡片打开详情弹窗，固定三区：**【问题】**优先级 / 标题 / 位置 / 描述 / 状态；**【修复建议】**AI 建议，待修复状态可直接修改并保存，进入修复流程后只读（改方案须退回重修）；**【修复方案】**已落地的方案与 diff，未生成时提示由「出方案 / 直接修复」产生。卡片上的快捷动作保留不变。
 
 本次选择保存在评审记录 `handlingMode: "fix" | "pub"`，产出的发现项继承为 `disposition`，不是等 AI 评审完才决定，也不由 AI 自行决定。默认只负责减少点击：自己的 MR / 本地 diff 默认「本地修复」，别人的 MR 默认「发布评论」，用户发起前可改。评审后仍允许逐条切换 disposition 处理例外；批量动作只作用于对应意图的勾选项。免 clone 外部 MR 没有可写工作区，选「本地修复」时必须先克隆 / 建 worktree，否则只允许发布评论。
+
+**详情页按两条路径分成「CR问题」与「MR评论」两个页签**（用户裁决：自己修复的叫 CR问题，发别人的叫 MR评论）。前者只呈现本地修复闭环；后者中的发现项直接充当可编辑评论，确认后发布并转入 Git 评论。取消独立「草稿」页签，避免重复；发布失败不丢内容，仍在 MR评论页标记失败并可重试。
+
+**问题详情弹窗按路径分形态**（用户裁决：「修复状态放右上角；MR问题又不是我要修复，打开都没有修复方案」）：点问题卡片打开详情弹窗，**修复状态徽章固定在标题右上角**。CR问题路径展示【问题 / 修复建议 / 修复方案】三区；MR评论路径只展示【问题 + MR评论】可编辑内容，不出现修复建议与修复方案——那是本地修复闭环的信息，与发给别人修的问题无关。
 
 ### 8.4 修复闭环（两来源共享，批量 + 方案落地）
 
@@ -297,7 +351,7 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 
 两个选项在**勾选后直接并列呈现**（不是先弹一个框再选模式）：「直接修复」省事，「出方案」先把关改法再动手。
 
-**修复建议可编辑、可补充**：「出方案」弹层中每个问题的 AI 建议都是可编辑文本，并有独立「我的补充 / 修改要求」输入框。用户可直接改文件范围、改法、测试要求，也可保留 AI 建议只补充约束；确认执行时，`editedFixPlan + userNote` 一起进入修复会话输入，并持久化到对应 finding / GitCommentFix，后续「查看修复方案」可见。执行后的 `recheck` 状态允许追加处理备注；若要改变修复方案，必须带修改内容「退回重修」再执行，不能编辑方案后直接把旧 diff 确认成已修复。
+**修复建议可编辑、可补充**：「出方案」弹层中每个问题的 AI 建议都是可编辑文本，并有独立「我的补充 / 修改要求」输入框。用户可直接改文件范围、改法、测试要求，也可保留 AI 建议只补充约束；确认执行时，`editedFixPlan + userNote` 一起进入修复会话输入，并持久化到对应 finding / GitCommentFix，后续「查看修复方案」可见。执行后的 `recheck` 状态若要修改方案或补充要求，必须点「退回重修」并直接重新打开可编辑方案，再执行生成新 diff；不能编辑方案后直接把旧 diff 确认成已修复。
 
 **问题列表分页**：AI 发现项与 Git 评论分别分页，产品默认每页 20 条（原型用 5 条演示）；切换筛选时回第一页，翻页不清空勾选，批量按钮统计所有页面的已选项。分页只改变展示范围，不改变状态归属与批量修复的跨仓库拆会话规则。
 
@@ -310,7 +364,7 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 当我 CR 别人的代码（我是 reviewer），把发现项 / 手写评论发布到仓库给别人修。详见 §9：
 
 - **确认后发表（默认）**：人勾选 / 编辑成草稿 → 点「发布」→ 逐条 `publishComment` → 成功删草稿、失败保留。
-- **自动发表（opt-in）**：发起评审时勾选或设置默认。评审完成 → Host 自动把发现项转评论并发布（过同一套校验）。**执行者是 Host 编排，不是 agent 会话**——agent 会话始终只读、不发布。
+- **自动发表（opt-in，发起弹窗勾选）**：发起 CR 时在弹窗勾选「完成后自动发表」。评审完成 → Host 自动把发现项转评论并发布（过同一套校验）。**执行者是 Host 编排，不是 agent 会话**——agent 会话始终只读、不发布。授权只对本次评审生效，不跨评审残留。
 
 本地变更（S1）无 MR，不走此路径（§4、§9.1）。
 
@@ -349,7 +403,7 @@ force-push 让既有行级评论变 outdated 是平台行为，发布前检测 h
 | 模式 | 触发 | 执行者 | 适用内容 |
 | --- | --- | --- | --- |
 | 确认后发表（默认） | 人点「发布」 | Host（UI 编排） | AI 发现项 + 用户手写草稿 |
-| 自动发表（opt-in） | 评审会话完成 | Host 编排 | **仅 AI 发现项**；用户手写草稿仍需人确认 |
+| 自动发表（opt-in） | 发起 CR 弹窗勾选，评审会话完成 | Host 编排 | **仅 AI 发现项**；用户手写草稿仍需人确认 |
 
 **自动发表的护栏**（与手动共用同一套校验，不放宽）：
 
@@ -365,7 +419,7 @@ v2 的「评论永远由人点发布」被用户新需求取代，但边界重�
 
 - **agent 评审会话始终只读**：不 push、不 merge、不建 MR、**不自己发评论**。
 - **发布动作的执行者始终是 Host**（经 `gh` / `glab`），不是 agent 会话。自动发表是「用户预先授权的 Host 编排」，不是「agent 自主代发」。
-- 自动发表必须用户显式 opt-in（每次评审勾选或设置默认），默认仍是确认后发表。
+- 自动发表必须用户显式 opt-in（**发起 CR 弹窗勾选，仅本次评审生效**），默认仍是确认后发表；发布确认弹窗不再提供“以后自动”开关，授权唯一入口是发起弹窗。
 - 凭据仍由 `gh` / `glab` 自管，ZCode 不接触 Token（D1）。
 
 ## 10. 数据模型
@@ -413,6 +467,22 @@ export interface PullRequestComment {
 ```
 
 ### 10.3 评审记录增量（自动发表审计）
+
+### 10.3 新增 `CrConfig`（仓库 / 项目级 CR 配置，Host 本机持久化）
+
+```ts
+/** 仓库 / 项目级 CR 默认配置；发起时可临时覆盖，覆盖不回写。 */
+export interface CrConfig {
+  workflow: string;            // 内置 review / 其他执行流程
+  skill?: string;              // 并入首条输入的技能；缺省 = 不使用
+  customPrompt?: string;       // 自定义提示词，并入评审首条输入
+  acp?: string;                // ACP 后端标识；缺省 = 内置 Agent
+  model?: string;              // 会话主 agent 模型；缺省 = 所选执行端默认
+  thinking?: string;           // 思考程度；选项由所选模型的推理档位动态决定，不支持档位的模型仅默认思考
+}
+```
+
+存储位置沿用本机状态：`<dataBaseDir>/reviews/cr-config.json`，按仓库（repoRoot / 远程 identity）与项目 id 分键；继承顺序 MR/目录 → 所属仓库 → 所属项目 → 内置默认。`ReviewRecord` 增加 `runConfig?: CrConfig`（本次评审实际使用的配置快照，含发起时的临时修改）与 `sessions?: ReviewSessionRef[]`（会话族：评审 / 修复 / 复查各会话的引用、版本锚点、上下文占用与交接摘要指针，§8.6），仅作展示与追溯，不参与下次默认。
 
 `ReviewRecord` 增加可选 `publishMode?: "confirm" | "auto"`（发起时选定）与 `handlingMode: "fix" | "pub"`（本次 CR 后的主路径，§8.3）；发布结果记录 `ReviewPublishedComment`（`findingId? / draftId? / commentId / url / publishedAt / trigger: "manual" | "auto"`），存评审历史，供审计与「已发布」展示。
 
@@ -548,6 +618,8 @@ interface IReviewRepoRegistryService {
 
 发现项指令通道复用 `::code-comment{title body file start end priority}`，新增可选 `repo`（归属）/ `resolves`（复查）参数，解析器零改动（开放记录）。归属校验与路径归一在 Host 登记时执行，不猜（ATTR-01）。
 
+**输出收敛底线**（2026-11-29 增补，治「评审产出过多」）：`CODE_COMMENT_OUTPUT_SPEC`（`reviewPrompt.ts`，托管 / 外部路径共用）与 `/cr` 就地命令（§3.4）同源携带以下规则——只报告确定的问题；发现只锚定 diff 新增行（`+` 行），不评审未改动的既有代码；同一根因的多处问题合并为一条发现；只报 P0–P2，风格 / 命名类 P3 不单独输出；最多 10 条，超出只保留优先级最高的；单条 body ≤300 字。两份文本语义一致、双份维护，修改任一处必须同步另一处（钉在 [docs/plugins/code-review-plugin.md](../plugins/code-review-plugin.md) §3）。
+
 ## 13. 状态所有权
 
 | 数据 | 权威所有者 | 说明 |
@@ -577,16 +649,44 @@ interface IReviewRepoRegistryService {
 | 服务管道（accessor / client / desktop / web） | `reviewCollaborationServices` 开关 |
 | 三服务 + getDiffText | `packages/services/src/pull-request/`、`review/` |
 
+### 已实现（2026-11-29，v6 对象工作台主链路）
+
+| 能力 | 位置 |
+| --- | --- |
+| shared 增量：`PullRequestRepoIdentity` / `PullRequestComment` / `GitCommentFix` / `CrConfig` / remote 键解析 / 请求可选 `repo`；`parseReviewUrl` 上移 shared（Host/UI 共用） | `packages/shared/src/pull-request/` |
+| glab / gh provider：`getPullRequestComments`（discussions / reviewThreads）/ `resolveDiscussion`（PUT / GraphQL）/ `fetchPullRequestSummary` / API 发布带 commentId / 自建 host env（GITLAB_HOST / GH_HOST） | `gitlabCliProvider.ts`、`githubCliProvider.ts`、`cliRunner.ts`（env 支持） |
+| `IPullRequestService`：`getPullRequestComments / resolveDiscussion / resolvePullRequestUrl` + 请求可选 `repo`（免 clone cwd = `reviews/external`） | `pullRequest.ts`、`pullRequestService.ts` |
+| reviewScope 支持 MR 来源（S2：平台 patch 拼 diff） | `reviewScope.ts` + `node.ts` 装配端口 |
+| reviewHistory 增量：发现项补丁（fixPlan / userNote / commentText / disposition）/ 记录元信息 / `published` 态 / CrConfig / 仓库注册表 / comment-fixes 三存储 | `reviewHistory.ts`、`crConfigStore.ts`、`repoRegistryStore.ts`、`commentFixStore.ts` |
+| v6 对象工作台：按仓库 / 按项目 + MR 行内发起 + 本地来源入口 + 详情四页签 + 双状态行 + 分页 + 标星搜索 | `ReviewCenterPage.tsx`（拆 `ReviewCenterLists.tsx` / `ReviewObjectDetail.tsx` / `reviewCenterModel.ts`） |
+| 发起 / 编辑 CR 弹窗（处理方式 + 联合变更范围 + 六项配置 + 会话策略提示）+ 问题详情 / 修复 / 方案确认弹层 | `ReviewStartDialog.tsx`、`ReviewIssueDialog.tsx`、`ReviewFixDialog.tsx`、`ReviewPlanDialog.tsx`、`useReviewStartFlow.ts` |
+| 修复闭环：批量修复建普通会话 → fixing → 懒推进 recheck（落地工作区 diff）→ 人确认 / 退回；Git 评论确认后回复 + resolve | `useReviewFixLauncher.ts`、`useReviewDetailActions.ts` |
+| 发布闭环：发现项即评论 → 确认后发表（PR 级）→ `published` + commentId/url 留痕 | `useReviewCenter.publishFindingComment` |
+| 发起请求扩展：MR ref 来源 / external-repo 远程 MR / handlingMode / publishMode / CrConfig 并入首条输入 | `useReviewSessionLauncher.ts`（`launch / launchExternal`） |
+
+**本切片 shortcut（后续收口）**：① 只读强制仍只有 prompt + guarded 模式两道防线（评审会话创建已注入 `mode: "guarded"` / `agentBackendMode: "guarded"`，读类探查免确认、写操作仍拦截；toolDenylist 硬收口待会话编排层）；② CrConfig 的 acp / model / thinking **已注入** createSession config（`agentBackendId` / `agentBackendModelId` / `agentBackendThoughtLevel` / `modelSelection`，2026-11-29 二轮落地）；弹窗模型 / 思考候选已接真实数据（ACP 后端走 `useAcpAgentModels` 探测、内置走 `useModelSelectionView`，切换后端清空跨后端无效值）；③ 发布行级锚定已接并端到端实测（2026-11-29）：发现项带行号 → 单行 `CommentAnchor`（MR diff 新侧 `new_line`），仅文件无行号 → 文件级；**GitLab 的区间 `line_range` 端点要求 `line_code`（diff SHA 行代码），传 `{line,type}` 形状 400 拒绝（"must be a valid line code"），因此多行发现统一退化为起始行单行锚**（GitHub 的 `start_line+line` 行号格式不受此限）；平台拒锚（force-push 失效、行不在 diff 等）自动降级重发 PR 级不丢发布；UI 发布实测产出 `DiffNote`（token.ts:5）；④ 自动发表只落 `publishMode` 记录，Host 完成编排未接；⑤ 「克隆并评审」未开放（明确提示，不做假按钮）；⑥ 会话治理 §8.6 的 ctxPct / 收敛线 / 交接摘要未接（发起弹窗提示基于有无已有记录）；⑦ 新 UI 文案暂用中文常量（v6 原型语义），未全量进 i18n 词表；⑧ Web 独立宿主需在 `main.tsx` 连接开关打开 `reviewScopeService`（已修，漏开时 MR 行内发起报 `review_unavailable`）。
+
+### 已实现（2026-11-29，CR 插件化 P1）
+
+| 能力 | 位置 |
+| --- | --- |
+| 内置插件 `code-review@zcode-plugins-official`（commands + skills，默认启用，五处登记） | `apps/zcode-cli/packages/code-review-plugin/`、`official-plugin-definitions.ts`、`plugin-marketplaces.ts`、`sea-official-plugin-assets.mjs`、`prepare-agent-node-bundle.mjs`、`zcodeAgentOfficialPluginAssets.ts` |
+| `/cr` 就地评审命令（自带底线：只读 + 输出协议 + 收敛规则）与 code-review 流程技能 | 插件包 `commands/cr.md`、`skills/code-review/SKILL.md` |
+| 输出收敛底线进 `CODE_COMMENT_OUTPUT_SPEC`（托管 / 外部 / 就地三路同源） | `packages/services/src/review/reviewPrompt.ts` |
+| 三处 CR 独占入口插件门控（侧栏「审查」、review 主视图、GitActionMenu 评审组） | `useCodeReviewPluginGate`（`packages/ui/src/hooks/`）、`App.tsx`、`WorkspaceShellLayout.tsx`、`GitActionMenu.tsx` |
+
 ### 待实现切片（按优先级）
 
-1. **S3 / S4 远程链路**：`PullRequestRepoIdentity` + 请求可选 `repo` + `resolvePullRequestUrl` + 仓库注册表 + 外部 cwd（`reviews/external`）；「只读评审」按钮接真实链路。
-2. **S5 Git 评论闭环**：`getPullRequestComments` + 详情面板Git 评论区 + 「让 AI 修复」+ 回复 + `resolveDiscussion`（平台 resolve）。
-3. **S5 自动发表**：`publishMode` + Host 完成编排 + 审计 + 优先级阈值 + 设置项。
-4. **行级 / 文件级发布 UI**：放开 diff 行级评论入口（窄屏隐藏），接 §9.3 校验与降级提示。
-5. **只读强制收口**：`toolDenylist` 下发到 createSession / resume。
-6. **设置页「代码评审」分区** + 评审工作流执行模型。
-7. **评审运行中 / 失败态**：`ReviewRecord` 接会话状态。
-8. **修复 / 复查链路**：修复选中（按仓库拆会话）+ 复查匹配（§10.4）。
+1. **S5 自动发表**：`publishMode` + Host 完成编排 + 审计 + 优先级阈值 + 设置项。
+2. **行级 / 文件级发布 UI**：放开 diff 行级评论入口（窄屏隐藏），接 §9.3 校验与降级提示。
+3. **只读强制收口**：`toolDenylist` 下发到 createSession / resume。
+4. **设置页「代码评审」分区** + 评审工作流执行模型 + CrConfig 的 ACP / 模型 / 思考注入。
+5. **评审运行中 / 失败态**：`ReviewRecord` 接会话状态。
+6. **修复 / 复查链路增强**：复查匹配（§10.4 resolves）、多仓库修复按仓库拆会话编排。
+7. **「克隆并评审」**：git clone --filter=blob:none 到 reviews/ 目录 + 可修复工作区。
+8. **会话治理 §8.6**：ctxPct 查询、收敛线 70% 交接摘要、会话族展示。
+9. **插件化 P2**：`/cr` 来源通用化（text / files，`::code-comment` repo 键虚拟命名空间）、「导入本会话发现项」（会话选择 + 事后构造 record）、可选内置托管 app command。
+10. **插件化 P3**：档位技能集（quick / deep / security）、历史发现去重 MCP（桥接方式待拍板）。
 
 ### 已知技术债（非本设计引入）
 
@@ -599,10 +699,19 @@ interface IReviewRepoRegistryService {
 | S1-01 | 本地未暂存变更评审 | 生成只读会话，产出 ≥1 条带文件行号的发现 |
 | S1-02 | 本地变更不发表评论 | 本地变更详情无「发布到 MR / 自动发表」入口，只有「直接修复 / 出方案」 |
 | S1-03 | 本地变更是来源非页签 | 无「本地变更」模式页签；按仓库本地仓库带「本地未提交变更」入口、按项目选未暂存可联合 CR 本地；无项目仍可 CR 本地 |
-| DISP-01 | 发起前选择处理意图 | 点让 AI CR 前可选「本地修复 / 发布评论」，发现项继承本次选择；本地 diff 不可选发布，无工作区不可直接本地修复；评审后可逐条调整 |
-| PROJ-02 | 项目内单目录 CR / 修复 | 项目详情每个 git 目录直接提供「单独 CR」；已有问题时提供「修复此目录」，只处理该目录问题，不强制进入联合 CR |
+| DISP-01 | 发起时弹窗选择处理方式 | MR 行内可直接「发起 CR」；弹窗勾选「自己处理 / MR评论」，分别选工作流、技能、提示词、ACP、模型与思考程度并按对象保存回显；确认后才开始评审；本地 diff 不可选 MR评论，无工作区不可直接自己处理；详情无独立草稿页签；评审后可逐条调整 |
+| ISSUE-DLG-01 | 问题详情弹窗按路径分形态 | 修复状态徽章在标题右上角；CR问题路径分【问题 / 修复建议 / 修复方案】三区，待修复时建议可编辑保存；MR评论路径只展示【问题 + 可编辑评论】，无修复建议与修复方案 |
+| CFG-01 | 仓库 / 项目编辑 CR 配置 | 仓库卡与项目卡可「编辑 CR」，配置工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度并保存；重开编辑与发起弹窗按继承顺序回显 |
+| CFG-02 | 发起时临时修改不落盘 | 发起弹窗可改配置，仅本次评审生效（详情展示本次快照）；再次发起回到继承配置，仓库 / 项目配置不变 |
+| PROJ-02 | 目录一级直达详情 | 点目录卡直接打开该目录评审详情（无中间对象页）；卡上行内「发起 CR」弹窗发起；非 git 目录详情结构同构、仅少 Git 功能，不报错 |
+| PROJ-03 | 联合 CR 弹窗发起不导航 | 点「联合 CR」弹窗选择变更范围（未提交的内容 / 分支 diff）与配置，确认后后台运行；发现项按 repoRoot 分散回各目录详情，不进入聚合详情页 |
+| STRUCT-01 | 详情结构按能力裁剪 | 所有对象详情都有「代码变更 + CR问题」；有 MR 的对象额外有「Git 评论 / MR评论」，本地目录与项目联合评审不显示这两个页签 |
+| THINK-01 | 思考程度跟随模型 | 切换模型后思考程度选项按该模型的推理档位刷新；原选中档位不被支持时回退默认思考；配置保存校验档位合法性 |
+| SESS-01 | 会话策略透明 | 发起弹窗显示会话策略：同版本追问将续用原会话并显示上下文占用；重新评审 / 版本变化将新开会话；达收敛线时提示自动交接摘要 |
+| SESS-02 | 上下文收敛 | 会话占用达收敛线（默认 70%）后不再续用；新会话携带交接摘要与结构化记录，旧会话归档可追溯 |
+| SESS-03 | 修复总是新会话 | 修复 / 复查均为新会话，输入为结构化问题清单与发现项快照，不依赖旧评审对话 |
 | PROJ-01 | 项目级问题聚合 | 项目卡片与联合面板直接显示问题总数 / 未解决 / 已解决及流水线计数，每仓库带问题计数，不用点进详情 |
-| PROMPT-01 | 自定义提示词 | 评审工作流条可展开 textarea 追加自己的评审要求，并入首条输入、按对象保存；只读约束不被提示词覆盖 |
+| PROMPT-01 | 自定义提示词 | 发起弹窗与仓库 / 项目「编辑 CR」可填写自定义提示词，并入首条输入；详情页不再提供提示词编辑；只读约束不被提示词覆盖 |
 | S2-01 | 项目仓库列 MR | 仓库集合按 repoRoot 去重、非仓库 root 跳过，列各仓库开放 MR |
 | S2-02 | 仓库 ≠ 项目 | 项目下非 git 目录不显示为仓库；同仓库多 root 只一条 |
 | S3-01 | MR 链接免 clone 评审 | 粘贴 MR 链接即可评审，全程不产生 clone 目录、不需要项目 |
@@ -614,7 +723,8 @@ interface IReviewRepoRegistryService {
 | NAV-02 | 无历史导航 + 链接单入口 | 头部无「历史」按钮、仓库列表无「添加」重复按钮；外部链接与添加仓库统一走头部「评审链接」 |
 | S5-01 | 看Git 评论 | 详情面板展示 MR Git 评论（行级 + PR 级），与 AI 发现项分开 |
 | S5-02 | 确认后发表 | 人点发布才发；未点时任何评论不出现在平台 |
-| S5-03 | 自动发表 | opt-in 后评审完成 Host 自动发布发现项，agent 会话本身无发布动作 |
+| S5-03 | 自动发表 | 发起弹窗勾选「完成后自动发表」后，评审完成 Host 自动发布发现项，agent 会话本身无发布动作；未勾选时逐条确认发布 |
+| S5-03b | 自动修复 | 发起弹窗选「自己处理」并勾选「完成后自动修复」后，评审完成 Host 自动执行直接修复，仍推进到待确认闸门，不自动确认已修复 |
 | S5-04 | 自动发表审计 | 每条自动发布有 trigger=auto + commentId + url + 时间，可追溯 |
 | S5-05 | 自动发表护栏 | head 漂移 / 行不可锚定时停发或降级，不挂错行；失败保留草稿 |
 | FIX-01 | Git 评论转修复 | Git 评论可「让 AI 修复」，修复会话输入含 commentId + 锚点 + 正文 |
@@ -630,6 +740,8 @@ interface IReviewRepoRegistryService {
 | LINE-02 | commit 不一致拦截 | head 与评审 commit 不一致时不发行级，提示重新评审 |
 | RO-01 | 只读强制 | 评审会话写操作被拒（工具面 + Bash 策略），无 commit/push |
 | ATTR-01 | 多仓库归属 | repo 参数缺失 / 不命中时标「归属不明」由人指定，不猜 |
+| PLUGIN-01 | 插件开关门控 | 停用 code-review 插件后侧栏「审查」、review 主视图、GitActionMenu 评审组即时消失，GitPane 不受影响；重新启用即时恢复 |
+| PLUGIN-02 | 就地评审收敛 | `/cr` 产出遵守收敛底线（新增行锚定、P0–P2、≤10 条、同根因合并），与托管路径同口径 |
 
 ## 16. 风险与未决问题
 

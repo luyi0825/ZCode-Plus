@@ -1,20 +1,30 @@
 import type {
+  CommentFixListRequest,
+  CommentFixUpsertRequest,
+  CrConfigEntry,
+  CrConfigSetRequest,
+  GitCommentFix,
+  RegisteredRepo,
+  RepoRegistryAddRequest,
+  RepoRegistryRemoveRequest,
   ReviewCommentDraft,
   ReviewDraftDeleteRequest,
   ReviewDraftSaveRequest,
   ReviewFinding,
+  ReviewFindingPatchRequest,
   ReviewFindingRepoUpdateRequest,
   ReviewFindingStateUpdateRequest,
   ReviewFindingsRegisterRequest,
   ReviewListRequest,
   ReviewRecord,
+  ReviewRecordMetaUpdateRequest,
   ReviewRegisterRequest,
 } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /**
- * 评审历史与评论草稿服务的浏览器安全契约（docs/git/code-review-menu-design.md §6.5、§6.7）。
+ * 评审历史与评论草稿服务的浏览器安全契约（docs/git/code-review-menu-design.md §6.5、§6.7、§10.3）。
  * descriptor 与类型单独放这里：`reviewHistory.ts` 的实现引用 node:fs，
  * 不能随 services 浏览器入口进入 renderer bundle。
  */
@@ -28,12 +38,26 @@ export interface IReviewHistoryService {
   registerFindings(params: ReviewFindingsRegisterRequest): Promise<ReviewFinding[]>;
   /** 发现项标注状态（§6.7 状态机）；非法转换抛错 fail-fast。 */
   updateFindingState(params: ReviewFindingStateUpdateRequest): Promise<void>;
+  /** 发现项可编辑字段补丁（§8.4）：fixPlan / userNote / commentText / disposition，不动状态机。 */
+  updateFindingPatch(params: ReviewFindingPatchRequest): Promise<void>;
   /** 人指定「归属不明」发现的仓库（ATTR-01）。 */
   updateFindingRepoRoot(params: ReviewFindingRepoUpdateRequest): Promise<void>;
+  /** 评审记录元信息更新（§10.3）：标题 / 处理方式 / 发布模式 / 本次配置快照。 */
+  updateReviewRecordMeta(params: ReviewRecordMetaUpdateRequest): Promise<void>;
   listDrafts(params: ReviewListRequest): Promise<ReviewCommentDraft[]>;
   saveDraft(params: ReviewDraftSaveRequest): Promise<ReviewCommentDraft>;
   /** 发布成功后由 UI 调用删除草稿（§6.5 生命周期）。 */
   deleteDraft(params: ReviewDraftDeleteRequest): Promise<void>;
+  /** 仓库 / 项目级 CR 配置（§10.3）：全量列表由 UI 按继承顺序解析。 */
+  listCrConfigs(): Promise<CrConfigEntry[]>;
+  setCrConfig(params: CrConfigSetRequest): Promise<void>;
+  /** 远程仓库注册表（S4，§7.1）。 */
+  listRegisteredRepos(): Promise<RegisteredRepo[]>;
+  addRegisteredRepo(params: RepoRegistryAddRequest): Promise<void>;
+  removeRegisteredRepo(params: RepoRegistryRemoveRequest): Promise<void>;
+  /** Git 评论本地修复层（§10.5）：按 MR 拉全量，UI 按 discussionId 关联。 */
+  listCommentFixes(params: CommentFixListRequest): Promise<Record<string, GitCommentFix>>;
+  upsertCommentFix(params: CommentFixUpsertRequest): Promise<void>;
 }
 
 export const IReviewHistoryService = createServiceDescriptor<IReviewHistoryService>(

@@ -4,7 +4,7 @@
  */
 export const gitActionMenuModule = {
   id: "git-action-menu",
-  requires: ["services", "shared", "ui"],
+  requires: ["services", "shared", "ui", "code-review-gate"],
   provides: ["git-action-menu"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

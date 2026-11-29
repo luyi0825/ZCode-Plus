@@ -13,6 +13,11 @@ export {
   type AcpProbeModelsParams,
   type AcpProbeModelsResult,
 } from "./probe.js";
+export {
+  generateAcpAgentText,
+  type AcpGenerateTextParams,
+  type AcpGenerateTextResult,
+} from "./generate.js";
 export { AcpSessionRuntime, type AcpSessionRuntimeOptions } from "./session-runtime.js";
 export { createAcpRuntimeShim, type AcpRuntimeShimHooks } from "./runtime-shim.js";
 export {

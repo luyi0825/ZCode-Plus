@@ -1,4 +1,4 @@
-import type { ReviewPlan, ReviewSource } from "@zcode/shared";
+import type { PullRequestRef, PullRequestSummary, ReviewPlan, ReviewSource } from "@zcode/shared";
 
 /**
  * 评审会话的输入格式化与只读约束常量（docs/git/code-review-menu-design.md §6.4、D2）。
@@ -42,6 +42,12 @@ const CODE_COMMENT_OUTPUT_SPEC = [
   "- file：相对该仓库工作区（你的 cwd）的路径。",
   "- start / end：可选行号；单行问题只给 start。",
   "- 没有发现时不要输出指令，直接说明未发现问题。",
+  // 输出收敛底线（docs/git/code-review-menu-design.md §12，2026-11-29 增补）：
+  // 与 /cr 就地命令（code-review-plugin commands/cr.md）同源，修改任一处必须同步另一处。
+  "- 收敛规则：发现只锚定 diff 新增行（+ 行），不评审未改动的既有代码。",
+  "- 同一根因的多处问题合并为一条发现（位置取首个，其余在 body 中列出）。",
+  "- 只报 P0–P2；风格、命名类 P3 不单独输出。",
+  "- 最多输出 10 条，超出时只保留优先级最高的；单条 body 不超过 300 字。",
 ].join("\n");
 
 /** 把评审计划格式化成评审会话的用户输入；分节头带 repoRoot，作为发现项归属键（§6.4）。 */
@@ -82,5 +88,45 @@ export function buildReviewSessionInput(plan: ReviewPlan): string {
     ...sections,
     "",
     CODE_COMMENT_OUTPUT_SPEC,
+  ].join("\n");
+}
+
+/** 外部 MR 评审（S3 免 clone）的发现项归属键：与 shared 的 remote 评审键同一形状。 */
+export function externalReviewRepoKey(ref: PullRequestRef, hostname?: string): string {
+  return `remote:${ref.host}:${hostname ?? ""}:${ref.owner}/${ref.repo}`;
+}
+
+/**
+ * 外部 MR 评审输入（§6）：cwd 是外部空目录（reviews/external），diff 文本自包含
+ * （来自 resolvePullRequestUrl 的 patch 拼接）；发现项 repo 参数固定为外部仓库键。
+ */
+export function buildExternalReviewSessionInput(params: {
+  ref: PullRequestRef;
+  summary: PullRequestSummary;
+  diffText: string;
+  /** 自建实例域名（评审链接解析得到），进外部仓库归属键。 */
+  hostname?: string;
+}): string {
+  const { ref, summary, diffText } = params;
+  const hostLabel = ref.host === "gitlab" ? "GitLab " : "GitHub ";
+  return [
+    "# 代码评审任务",
+    "",
+    "对外部 MR 的变更做代码评审。评审是只读的：本次会话的 cwd 是外部空目录，",
+    "没有本地代码，所有变更都在下方 diff 中。",
+    "",
+    `## MR：${hostLabel}${ref.owner}/${ref.repo} #${ref.number}`,
+    `- 标题：${summary.title}`,
+    `- 分支：${ref.headBranch} → ${ref.baseBranch}（head ${ref.headSha.slice(0, 7)}）`,
+    `- 变更统计：+${summary.additions} -${summary.deletions}，${summary.changedFiles} 个文件`,
+    "",
+    "```diff",
+    diffText,
+    "```",
+    "",
+    CODE_COMMENT_OUTPUT_SPEC.replace(
+      'repo="<分节头的仓库键>"',
+      `repo="${externalReviewRepoKey(ref, params.hostname)}"`,
+    ),
   ].join("\n");
 }

@@ -1875,6 +1875,8 @@ async function bootstrapWebApp() {
       // 普通 Web 模式的 server 就是本机 Host：仓库与 gh/glab 都在这台机器上，
       // 与桌面本机 attachment 同一语义，可完整使用审查中心与评论发布。
       reviewCollaborationServices: true,
+      // 本地 diff/MR 评审计划解析与发布链路同范围；缺失时 MR 行内发起报 review_unavailable。
+      reviewScopeService: true,
     });
     const platform = createWebPlatform();
     document.title = "ZCode - Web + Server";

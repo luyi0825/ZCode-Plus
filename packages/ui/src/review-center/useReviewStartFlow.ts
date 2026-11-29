@@ -1,0 +1,327 @@
+// 发起 CR / 编辑 CR / 评审链接 的编排（docs/git/code-review-menu-design.md §8.3、NAV-02）。
+// 弹层状态与三条发起路径（MR / 本地 / 项目联合）+ 外部链接路径都在这里，
+// 页面只拿状态渲染弹层。CrConfig 继承链在此解析（MR → 仓库 → 项目 → 内置默认）。
+import { useCallback, useMemo, useRef, useState } from "react";
+import { parseReviewUrl, pullRequestRepoKey } from "@zcode/shared";
+import type { ReviewLaunchRequest } from "@/git-action-menu/index.js";
+import {
+  crConfigEntryKey,
+  recordsForObject,
+  resolveCrConfig,
+  type ReviewObject,
+} from "./reviewCenterModel.js";
+import type { CrConfig, CrConfigScope, ReviewRecord } from "./contract.js";
+import type { ReviewStartDialogResult } from "./ReviewStartDialog.js";
+
+/** 评审发起 hook 的最小形状（类型源在 git-action-menu 公共入口，此处收口供 deps 声明）。 */
+export interface UseReviewSessionLauncherShape {
+  launch: (
+    request: import("@/git-action-menu/index.js").ReviewLaunchRequest,
+  ) => Promise<import("@/git-action-menu/index.js").ReviewLaunchResult>;
+  launchExternal: (
+    request: import("@/git-action-menu/index.js").ExternalReviewLaunchRequest,
+  ) => Promise<import("@/git-action-menu/index.js").ReviewLaunchResult>;
+  pending: boolean;
+}
+
+export interface ReviewStartDialogState {
+  open: boolean;
+  mode: "start" | "config";
+  targetLabel: string;
+  targetSubtitle?: string;
+  hasMr: boolean;
+  canFix: boolean;
+  joint?: boolean;
+  jointProject?: { hostId: string; projectId: string };
+  obj: ReviewObject | null;
+  configScope: CrConfigScope | null;
+  configChain: Array<{ key: string; scope: CrConfigScope }>;
+  defaultHandling?: "fix" | "pub";
+}
+
+interface UseReviewStartFlowDeps {
+  center: {
+    records: ReviewRecord[];
+    crConfigs: Array<{ scope: CrConfigScope; config: CrConfig }>;
+    refresh: () => Promise<void>;
+    saveCrConfig: (scope: CrConfigScope, config: CrConfig | null) => Promise<void>;
+    addRepoByUrl: (input: {
+      url: string;
+      label?: string;
+    }) => Promise<{ ok: boolean; message?: string }>;
+    loadRepoGroups: () => Promise<void>;
+  };
+  reviewLauncher: UseReviewSessionLauncherShape;
+  workspacePath: string;
+  openObject: (obj: ReviewObject) => Promise<void>;
+  setNotice: (message: string) => void;
+  toastLaunched: string;
+  showToast: (message: string) => void;
+}
+
+/** 发起 / 配置 / 链接三条编排；弹窗初始配置按继承链解析，临时修改不落盘（CFG-02）。 */
+export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
+  const { reviewLauncher, workspacePath, openObject, setNotice, toastLaunched, showToast } = deps;
+  // 服务面按成员解构（hooks 依赖数组使用稳定成员引用，不依赖整包对象）。
+  const { refresh, saveCrConfig, addRepoByUrl, loadRepoGroups, records, crConfigs } = deps.center;
+  const [startDialog, setStartDialog] = useState<ReviewStartDialogState | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkValue, setLinkValue] = useState("");
+  const sessionHintRef = useRef<string>("");
+  const initialConfigRef = useRef<CrConfig>({ workflow: "review" });
+  const linkTarget = useMemo(
+    () => (linkOpen ? parseReviewUrl(linkValue) : null),
+    [linkOpen, linkValue],
+  );
+
+  const crConfigChainFor = useCallback(
+    (chain: Array<{ key: string; scope: CrConfigScope }>) =>
+      resolveCrConfig(
+        crConfigs,
+        chain.map((entry) => ({ key: entry.key, scope: entry.scope })),
+      ),
+    [crConfigs],
+  );
+
+  const openStartDialogFor = useCallback(
+    (
+      obj: ReviewObject,
+      options?: { joint?: boolean; jointProject?: { hostId: string; projectId: string } },
+    ) => {
+      const chain: Array<{ key: string; scope: CrConfigScope }> = [];
+      let targetLabel: string;
+      let hasMr = false;
+      let canFix = false;
+      let configScope: CrConfigScope;
+      if (obj.kind === "pull-request") {
+        hasMr = true;
+        canFix = Boolean(obj.workspacePath);
+        targetLabel = `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`;
+        if (obj.repoRoot) {
+          // 本地 MR：配置链落所属仓库（§8.3 继承顺序 MR → 仓库 → 项目 → 默认）。
+          configScope = { kind: "repo", repoRoot: obj.repoRoot };
+          chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
+        } else {
+          configScope = {
+            kind: "remote-repo",
+            identity: obj.repoIdentity ?? {
+              host: obj.ref.host,
+              owner: obj.ref.owner,
+              repo: obj.ref.repo,
+            },
+          };
+          chain.push({
+            key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
+            scope: configScope,
+          });
+        }
+      } else if (obj.kind === "local") {
+        canFix = true;
+        targetLabel = options?.joint ? "联合 CR" : `${obj.name} 本地变更`;
+        configScope = { kind: "repo", repoRoot: obj.repoRoot };
+        chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
+      } else {
+        targetLabel = obj.name;
+        configScope = { kind: "repo", repoRoot: obj.path };
+        chain.push({ key: `repo:${obj.path}`, scope: configScope });
+      }
+      const existing = recordsForObject(records, obj);
+      // 会话策略透明（SESS-01）：已有记录说明重新评审新开、问题状态保留。
+      sessionHintRef.current = existing
+        ? "已有评审记录；重新评审将新开会话，发现项与修复状态已结构化保留。同版本追问请进入原会话继续。"
+        : "将新开评审会话（后续同版本追问可续用）。";
+      setStartDialog({
+        open: true,
+        mode: "start",
+        targetLabel,
+        ...(obj.kind === "pull-request" ? { targetSubtitle: obj.summary.title } : {}),
+        hasMr,
+        canFix,
+        ...(options?.joint ? { joint: true } : {}),
+        ...(options?.jointProject ? { jointProject: options.jointProject } : {}),
+        obj,
+        configScope,
+        configChain: chain,
+        ...(existing[0]?.handlingMode ? { defaultHandling: existing[0].handlingMode } : {}),
+      });
+      initialConfigRef.current = crConfigChainFor(chain);
+    },
+    [records, crConfigChainFor],
+  );
+
+  const openConfigDialog = useCallback(
+    (scope: CrConfigScope, label: string) => {
+      const chain = [{ key: crConfigEntryKey({ scope, config: { workflow: "" } }), scope }];
+      setStartDialog({
+        open: true,
+        mode: "config",
+        targetLabel: label,
+        hasMr: false,
+        canFix: true,
+        obj: null,
+        configScope: scope,
+        configChain: chain,
+      });
+      initialConfigRef.current = crConfigChainFor(chain);
+    },
+    [crConfigChainFor],
+  );
+
+  const handleStartConfirm = useCallback(
+    async (result: ReviewStartDialogResult) => {
+      const dialog = startDialog;
+      setStartDialog(null);
+      if (!dialog) return;
+      if (dialog.mode === "config") {
+        if (dialog.configScope) {
+          await saveCrConfig(dialog.configScope, result.config);
+          setNotice("CR 配置已保存");
+        }
+        return;
+      }
+      let request: ReviewLaunchRequest | null = null;
+      if (dialog.joint && dialog.jointProject) {
+        // 联合 CR：项目作用域 + 变更范围，问题按 repoRoot 分散回各目录详情（PROJ-03）。
+        request = {
+          scope: {
+            kind: "project",
+            hostId: dialog.jointProject.hostId,
+            projectId: dialog.jointProject.projectId,
+          },
+          sourceId: result.sourceId === "branch-comparison" ? "branch-comparison" : "unstaged",
+          handlingMode: result.handlingMode,
+          ...(result.config ? { crConfig: result.config } : {}),
+        };
+      } else if (dialog.obj?.kind === "pull-request") {
+        const obj = dialog.obj;
+        request = obj.workspacePath
+          ? {
+              scope: {
+                kind: "repo",
+                repoRoot: obj.repoRoot ?? obj.workspacePath,
+                workspacePath: obj.workspacePath,
+              },
+              pullRequestRef: obj.ref,
+              handlingMode: result.handlingMode,
+              ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+              ...(result.config ? { crConfig: result.config } : {}),
+            }
+          : {
+              scope: {
+                kind: "external-repo",
+                repoRoot: pullRequestRepoKey(
+                  obj.repoIdentity ?? {
+                    host: obj.ref.host,
+                    owner: obj.ref.owner,
+                    repo: obj.ref.repo,
+                  },
+                ),
+                workspacePath,
+              },
+              pullRequestRef: obj.ref,
+              handlingMode: result.handlingMode,
+              ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+              ...(result.config ? { crConfig: result.config } : {}),
+            };
+      } else if (dialog.obj?.kind === "local") {
+        request = {
+          scope: {
+            kind: "repo",
+            repoRoot: dialog.obj.repoRoot,
+            workspacePath: dialog.obj.workspacePath,
+          },
+          sourceId: result.sourceId === "branch-comparison" ? "branch-comparison" : "unstaged",
+          handlingMode: result.handlingMode,
+          ...(result.config ? { crConfig: result.config } : {}),
+        };
+      }
+      if (!request) {
+        setNotice("该对象暂不支持发起评审");
+        return;
+      }
+      const launched = await reviewLauncher.launch(request);
+      if (launched.ok) {
+        showToast(toastLaunched);
+        await refresh();
+        if (dialog.obj && !dialog.joint) await openObject(dialog.obj);
+      } else if (launched.code === "review_no_changes") {
+        setNotice("没有可评审的变更（零变更不空跑）");
+      } else {
+        setNotice(`发起评审失败：${launched.message ?? launched.code}`);
+      }
+    },
+    [
+      refresh,
+      saveCrConfig,
+      toastLaunched,
+      showToast,
+      openObject,
+      reviewLauncher,
+      setNotice,
+      startDialog,
+      workspacePath,
+    ],
+  );
+
+  /** 评审链接（唯一入口，NAV-02）：MR → 只读评审 / 克隆并评审 / 所属仓库入列表；仓库 → 加入列表。 */
+  const handleLinkConfirm = useCallback(
+    async (action: "readonly" | "clone" | "addRepo") => {
+      if (!linkTarget || linkTarget.kind === "invalid") return;
+      if (action === "addRepo" || linkTarget.kind === "repository") {
+        // addRepoByUrl 同时接受 MR 链接（解析出 owner/repo 入库），MR / 仓库 URL 原样透传。
+        const result = await addRepoByUrl({ url: linkValue.trim() });
+        setNotice(result.ok ? "仓库已加入列表" : `添加仓库失败：${result.message ?? ""}`);
+        if (result.ok) {
+          setLinkOpen(false);
+          setLinkValue("");
+          await loadRepoGroups();
+        }
+        return;
+      }
+      if (action === "clone") {
+        // 克隆并评审依赖批量 clone 编排（§6 流程后半），本轮未开放。
+        setNotice("「克隆并评审」即将开放；当前可先只读评审，或把仓库加入列表后选 MR 评审");
+        return;
+      }
+      const launched = await reviewLauncher.launchExternal({
+        url: linkValue.trim(),
+        handlingMode: "pub",
+      });
+      if (launched.ok) {
+        setLinkOpen(false);
+        setLinkValue("");
+        showToast(toastLaunched);
+        await refresh();
+      } else {
+        setNotice(`只读评审失败：${launched.message ?? launched.code}`);
+      }
+    },
+    [
+      addRepoByUrl,
+      loadRepoGroups,
+      refresh,
+      toastLaunched,
+      showToast,
+      linkTarget,
+      linkValue,
+      reviewLauncher,
+      setNotice,
+    ],
+  );
+
+  return {
+    startDialog,
+    setStartDialog,
+    openStartDialogFor,
+    openConfigDialog,
+    handleStartConfirm,
+    linkOpen,
+    setLinkOpen,
+    linkValue,
+    setLinkValue,
+    linkTarget,
+    handleLinkConfirm,
+    sessionHintRef,
+    initialConfigRef,
+  };
+}

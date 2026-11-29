@@ -2,8 +2,11 @@ import {
   TID_MODEL_PROVIDER_API_FORMAT_ITEM,
   TID_MODEL_PROVIDER_API_FORMAT_TRIGGER,
   TID_MODEL_PROVIDER_API_KEY_INPUT,
+  TID_MODEL_PROVIDER_ADD_HEADER_BUTTON,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
   TID_MODEL_PROVIDER_BASE_URL_INPUT,
+  TID_MODEL_PROVIDER_HEADER_NAME_INPUT,
+  TID_MODEL_PROVIDER_HEADER_VALUE_INPUT,
   TID_MODEL_PROVIDER_NAME_EDIT_BUTTON,
   TID_MODEL_PROVIDER_NAME_INPUT,
   TID_MODEL_PROVIDER_NAV_ITEM,
@@ -19,16 +22,23 @@ import {
   waitForTestIdByDom,
 } from "./desktop-app.js";
 
+export interface PersonalProviderHeaderInput {
+  name: string;
+  value: string;
+}
+
 export async function createAndConfigurePersonalProvider({
   apiFormat,
   apiKey,
   baseURL,
+  headers,
   providerName,
   templateId,
 }: {
   apiFormat?: ProviderApiType;
   apiKey: string;
   baseURL: string;
+  headers?: readonly PersonalProviderHeaderInput[];
   providerName: string;
   templateId?: string;
 }) {
@@ -147,4 +157,48 @@ export async function createAndConfigurePersonalProvider({
       });
     }
   }
+  if (headers && headers.length > 0) {
+    await configureProviderHeaders(providerName, headers);
+  }
+}
+
+/** 通过设置页逐行添加自定义请求头，并以 blur 提交与落盘结果确认保存完成。 */
+async function configureProviderHeaders(
+  providerName: string,
+  headers: readonly PersonalProviderHeaderInput[],
+) {
+  for (let index = 0; index < headers.length; index += 1) {
+    await clickTestIdByDom(TID_MODEL_PROVIDER_ADD_HEADER_BUTTON, {
+      timeout: 15_000,
+      timeoutMsg: "新供应商详情没有出现添加自定义请求头入口",
+    });
+  }
+  for (const [index, header] of headers.entries()) {
+    await setInputValueByTestIdDom(testId(TID_MODEL_PROVIDER_HEADER_NAME_INPUT, String(index)), header.name, {
+      timeoutMsg: `自定义请求头名称输入框没有出现: ${header.name}`,
+    });
+    await setInputValueByTestIdDom(
+      testId(TID_MODEL_PROVIDER_HEADER_VALUE_INPUT, String(index)),
+      header.value,
+      { timeoutMsg: `自定义请求头值输入框没有出现: ${header.name}` },
+    );
+  }
+  const lastIndex = headers.length - 1;
+  await browser.execute((testId) => {
+    document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)?.blur();
+  }, testId(TID_MODEL_PROVIDER_HEADER_VALUE_INPUT, String(lastIndex)));
+  await browser.waitUntil(
+    async () => {
+      const provider = (await readModelProviders()).find(
+        (candidate) => candidate.name === providerName,
+      );
+      if (!provider?.headers) return false;
+      return headers.every(
+        (header) =>
+          provider.headers?.[header.name] === header.value ||
+          provider.headers?.[header.name.toLowerCase()] === header.value,
+      );
+    },
+    { timeout: 15_000, timeoutMsg: `新供应商自定义请求头没有保存完成: ${providerName}` },
+  );
 }

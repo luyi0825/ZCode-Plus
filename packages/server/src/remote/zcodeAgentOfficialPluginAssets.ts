@@ -19,6 +19,8 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
   "visualize-plugin",
   "zcode-site-plugin",
   "design-plugin",
+  // CR 插件化 P1（docs/plugins/code-review-plugin.md）：/cr 命令与评审技能随远端 Agent 分发。
+  "code-review-plugin",
 ] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [

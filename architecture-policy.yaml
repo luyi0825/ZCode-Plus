@@ -2061,6 +2061,13 @@ modules:
     requires:
       - shared
       - ui
+      # 默认智能体/提交消息生成的模型、思考档位候选复用新建任务同一探测链路（§15/§18，公共入口 index）。
+      - acp-composer-model
+      # contract 层收口的 IZCodeAgentService 类型面；原生模型候选补全（§24）。
+      - services
+      - provider
+      # isProxyMethodNotFoundError 旧 Host 版本偏差探测（§24/提交消息配置栏不渲染判定）。
+      - rpc
     publicEntrypoints:
       - packages/ui/src/acp-agent-settings/index.ts
       - packages/ui/src/acp-agent-settings/contract.ts
@@ -2162,6 +2169,8 @@ modules:
       - services
       - shared
       - ui
+      # 评审组按 code-review 插件启停门控（docs/plugins/code-review-plugin.md §2）。
+      - code-review-gate
     publicEntrypoints:
       - packages/ui/src/git-action-menu/index.ts
       - packages/ui/src/git-action-menu/contract.ts
@@ -2177,11 +2186,28 @@ modules:
       - services
       - shared
       - ui
+      # v6 对象工作台复用 git-action-menu 的评审发起编排（useReviewSessionLauncher 公共入口）。
+      - git-action-menu
+      # CR 弹窗的 ACP 模型/思考档位探测复用新建任务同一 hook（useAcpAgentModels 公共入口）。
+      - acp-composer-model
     publicEntrypoints:
       - packages/ui/src/review-center/index.ts
       - packages/ui/src/review-center/contract.ts
     layers:
       adapters: .
+  # code-review-gate：由 architecture:adopt 登记
+  - id: code-review-gate
+    roots:
+      - packages/ui/src/code-review-gate
+    managed: true
+    requires:
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/code-review-gate/index.ts
+      - packages/ui/src/code-review-gate/contract.ts
+    layers:
+      ui: .
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。
@@ -2823,3 +2849,9 @@ exceptions:
     rule: max-file-lines
     paths: [ apps/zcode-cli/packages/bootstrap/src/app/acp/session-runtime.ts ]
     reason: ACP session runtime 继续作为外部连接、turn 与父 subagent 事件的单一生命周期 owner；为父 MCP 委派增加 mcpServers、取消与连续序号入口，按行数机械拆分会破坏 turn/事件顺序边界。
+  - id: model-provider-custom-headers-unmanaged-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/model-provider-section/ProviderHeaders.ts
+      - packages/ui/src/settings/model-provider-section/ProviderHeadersSection.tsx
+    reason: 模型供应商自定义请求头（docs/model-provider-custom-headers.md）按既有 model-provider-section 表单结构拆分纯逻辑与行编辑器，写入仍走 ProviderDraftSave 的稀疏 Personal Overlay；不新增状态 owner 或模块边界，接管 packages/ui/src/settings 需要单独的模块边界重构。

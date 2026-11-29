@@ -558,6 +558,14 @@ export const TID_MODEL_PROVIDER_MODEL_INPUT = "model-provider-model-input";
 export const TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON = "model-provider-model-delete-button";
 /** 模型供应商添加模型按钮 */
 export const TID_MODEL_PROVIDER_ADD_MODEL_BUTTON = "model-provider-add-model-button";
+/** 模型供应商添加自定义请求头按钮 */
+export const TID_MODEL_PROVIDER_ADD_HEADER_BUTTON = "model-provider-add-header-button";
+/** 模型供应商自定义请求头名称输入框（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_NAME_INPUT = "model-provider-header-name-input";
+/** 模型供应商自定义请求头值输入框（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_VALUE_INPUT = "model-provider-header-value-input";
+/** 模型供应商自定义请求头删除按钮（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_DELETE_BUTTON = "model-provider-header-delete-button";
 
 // Chat Toolbar
 /** 聊天工具栏模型选择按钮 */

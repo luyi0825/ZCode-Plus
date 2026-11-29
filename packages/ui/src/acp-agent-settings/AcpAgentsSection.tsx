@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpCircle, LoaderCircle, Pencil, PlugZap, Trash2 } from "lucide-react";
+import { isProxyMethodNotFoundError } from "@zcode/rpc";
 import {
   ACP_AGENT_CATALOG,
+  type AcpCommitMessageConfig,
   type AcpCustomAgent,
   type AcpDefaultAgentSelection,
 } from "@zcode/shared";
 import type { AcpAgentVersionInfo } from "./contract.js";
 import { AcpDefaultAgentConfig } from "./AcpDefaultAgentConfig.js";
+import { CommitMessageConfigSection } from "./CommitMessageConfigSection.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -84,6 +87,13 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
   const [agents, setAgents] = useState<AcpCustomAgent[] | null>(null);
   const [versions, setVersions] = useState<AcpAgentVersionInfo[] | null>(null);
   const [defaultAgent, setDefaultAgent] = useState<AcpDefaultAgentSelection | null>(null);
+  const [commitMessageConfig, setCommitMessageConfig] = useState<AcpCommitMessageConfig | null>(
+    null,
+  );
+  // RPC 代理对任意方法名都返回调用桩（ProxyChannel.toService），presence 检测识别不了旧 Host；
+  // 只能按调用错误的固定消息探测版本偏差（windowController 同款），不支持时不渲染对应配置栏。
+  const [defaultAgentSupported, setDefaultAgentSupported] = useState(true);
+  const [commitConfigSupported, setCommitConfigSupported] = useState(true);
   const [upgradingId, setUpgradingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -107,12 +117,31 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
     } finally {
       setRefreshing(false);
     }
-    // 默认智能体（§24）：与版本清单同源独立读取，失败不阻断注册列表。
+    // 默认智能体（§24）：与版本清单同源独立读取，失败不阻断注册列表；旧 Host 按 §24 不渲染配置栏。
     if (agentService.getDefaultAcpAgent) {
       try {
         setDefaultAgent(await agentService.getDefaultAcpAgent());
-      } catch {
-        setDefaultAgent(null);
+        setDefaultAgentSupported(true);
+      } catch (error) {
+        if (isProxyMethodNotFoundError(error, "getDefaultAcpAgent")) {
+          setDefaultAgentSupported(false);
+        } else {
+          setDefaultAgent(null);
+        }
+      }
+    }
+    // 提交消息生成配置（docs/git/commit-message-generation-config.md §5）：同口径独立读取；
+    // 旧 Host（Method not found）按不支持处理，不渲染该栏，不阻断设置页。
+    if (agentService.getCommitMessageConfig) {
+      try {
+        setCommitMessageConfig(await agentService.getCommitMessageConfig());
+        setCommitConfigSupported(true);
+      } catch (error) {
+        if (isProxyMethodNotFoundError(error, "getCommitMessageConfig")) {
+          setCommitConfigSupported(false);
+        } else {
+          setCommitMessageConfig(null);
+        }
       }
     }
     // 版本清单独立失败不阻断注册列表（§20）：registry 离线时仅缺版本徽章。
@@ -283,11 +312,36 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
       try {
         await agentService.setDefaultAcpAgent({ agent: next });
       } catch (error) {
+        if (isProxyMethodNotFoundError(error, "setDefaultAcpAgent")) {
+          setDefaultAgentSupported(false);
+        } else {
+          toast(error instanceof Error ? error.message : String(error));
+        }
         setDefaultAgent(previous);
-        toast(error instanceof Error ? error.message : String(error));
       }
     },
     [agentService, defaultAgent],
+  );
+
+  // 提交消息生成配置（docs/git/commit-message-generation-config.md）：整组保存，
+  // 失败回滚并提示；null = 清除配置回到现状行为。
+  const persistCommitMessageConfig = useCallback(
+    async (next: AcpCommitMessageConfig | null) => {
+      if (!agentService.setCommitMessageConfig) return;
+      const previous = commitMessageConfig;
+      setCommitMessageConfig(next);
+      try {
+        await agentService.setCommitMessageConfig({ config: next });
+      } catch (error) {
+        if (isProxyMethodNotFoundError(error, "setCommitMessageConfig")) {
+          setCommitConfigSupported(false);
+        } else {
+          toast(error instanceof Error ? error.message : String(error));
+        }
+        setCommitMessageConfig(previous);
+      }
+    },
+    [agentService, commitMessageConfig],
   );
   const renderAgentRow = (entry: { id: string; displayName: string }, custom?: AcpCustomAgent) => {
     const info = versions?.find((row) => row.id === entry.id);
@@ -458,16 +512,6 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
         {intl.formatMessage({ id: "settings.acp.description" })}
       </p>
 
-      {agentService.setDefaultAcpAgent && agentService.getDefaultAcpAgent ? (
-        <AcpDefaultAgentConfig
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          agentService={agentService}
-          defaultAgent={defaultAgent}
-          onChange={(next) => void persistDefaultAgent(next)}
-        />
-      ) : null}
-
       {crudSupported ? null : (
         <div className="rounded-lg border border-border bg-input/30 px-3 py-2 text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "settings.acp.unsupported" })}
@@ -510,6 +554,32 @@ export function AcpAgentsSection({ workspacePath, workspaceIdentity }: AcpAgents
           </p>
         ) : null}
       </div>
+
+      {/* 默认智能体（§24）放在注册列表之后：先选 agent，再定默认；旧 Host 探测不支持时不渲染。 */}
+      {defaultAgentSupported &&
+      agentService.setDefaultAcpAgent &&
+      agentService.getDefaultAcpAgent ? (
+        <AcpDefaultAgentConfig
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          agentService={agentService}
+          defaultAgent={defaultAgent}
+          onChange={(next) => void persistDefaultAgent(next)}
+        />
+      ) : null}
+
+      {/* 提交消息生成（docs/git/commit-message-generation-config.md）：默认智能体下方；旧 Host 不渲染。 */}
+      {commitConfigSupported &&
+      agentService.setCommitMessageConfig &&
+      agentService.getCommitMessageConfig ? (
+        <CommitMessageConfigSection
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          agentService={agentService}
+          config={commitMessageConfig}
+          onChange={(next) => void persistCommitMessageConfig(next)}
+        />
+      ) : null}
 
       <Dialog
         open={form !== null}

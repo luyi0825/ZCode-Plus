@@ -3109,6 +3109,31 @@ export type ZCodeAcpProbeModelsResult = z.infer<
   typeof zcodeAcpProbeModelsResultSchema
 >;
 
+// 一次性 ACP 文本生成（docs/git/commit-message-generation-config.md §3）：workspace 级、
+// 不建 ZCode 会话。command/args/env 由 Host 从受控注册表解析后注入，renderer 不传可执行路径；
+// 模型/思考由 CLI 在一次性会话内应用（modelId 不可用 → 可读错误，不静默回落）。
+export const zcodeAcpGenerateTextParamsSchema = z
+  .object({
+    command: nonEmptyString,
+    args: z.array(z.string()).max(64).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    cwd: nonEmptyString,
+    modelId: z.string().min(1).max(256).optional(),
+    thoughtLevel: z.string().min(1).max(256).optional(),
+    prompt: nonEmptyString,
+    querySource: nonEmptyString,
+  })
+  .strict();
+export const zcodeAcpGenerateTextResultSchema = z
+  .object({ text: z.string() })
+  .strict();
+export type ZCodeAcpGenerateTextParams = z.infer<
+  typeof zcodeAcpGenerateTextParamsSchema
+>;
+export type ZCodeAcpGenerateTextResult = z.infer<
+  typeof zcodeAcpGenerateTextResultSchema
+>;
+
 /** 轻量 agentInfo 探针（§20）：设置页版本显示，不建会话。 */
 export const zcodeAcpProbeAgentInfoResultSchema = z.object({
   agentName: z.string().nullable(),
@@ -5310,6 +5335,8 @@ export const zcodeProtocolMethods = {
   // ACP agent 模型探测（docs/acp-agent-backend.md §15.2）：Host 受控注入启动配置。
   acpProbeModels: "acp/probeModels",
   acpProbeAgentInfo: "acp/probeAgentInfo",
+  // 一次性 ACP 文本生成（docs/git/commit-message-generation-config.md §3）：同探测链路受控注入。
+  acpGenerateText: "acp/generateText",
   computerUseOperationEvent: "computer-use/operation-event",
   sessionCreate: "session/create",
   sessionResume: "session/resume",

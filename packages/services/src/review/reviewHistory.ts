@@ -1,15 +1,24 @@
 import type {
+  CommentFixListRequest,
+  CommentFixUpsertRequest,
+  CrConfigEntry,
+  CrConfigSetRequest,
+  RegisteredRepo,
+  RepoRegistryAddRequest,
+  RepoRegistryRemoveRequest,
   ReviewDraftDeleteRequest,
   ReviewDraftSaveRequest,
   ReviewFinding,
   ReviewFindingInput,
+  ReviewFindingPatchRequest,
   ReviewFindingRepoUpdateRequest,
   ReviewFindingState,
   ReviewFindingStateUpdateRequest,
   ReviewFindingsRegisterRequest,
   ReviewListRequest,
-  ReviewRegisterRequest,
   ReviewRecord,
+  ReviewRecordMetaUpdateRequest,
+  ReviewRegisterRequest,
   ReviewCommentDraft,
 } from "@zcode/shared";
 import { existsSync } from "node:fs";
@@ -24,6 +33,20 @@ import {
   writeDraft,
   type StoredReviewDraft,
 } from "./reviewHistoryStore.js";
+import {
+  crConfigScopeFromKey,
+  listCrConfigs as listCrConfigsGlobal,
+  setCrConfig as setCrConfigStore,
+} from "./crConfigStore.js";
+import {
+  addRegisteredRepo as addRegisteredRepoStore,
+  listRegisteredRepos as listRegisteredReposStore,
+  removeRegisteredRepo as removeRegisteredRepoStore,
+} from "./repoRegistryStore.js";
+import {
+  listCommentFixes as listCommentFixesStore,
+  upsertCommentFix as upsertCommentFixStore,
+} from "./commentFixStore.js";
 
 /**
  * 评审历史与评论草稿服务（docs/git/code-review-menu-design.md §6.5、§6.7）。
@@ -33,16 +56,17 @@ import {
 
 export { IReviewHistoryService } from "./reviewHistoryDescriptor.js";
 
-
 /**
- * 状态机（§6.7）：非终态按图转换；终态（fixed / ignored / dismissed）只有人能拉回，
- * updateFindingState 是人操作入口，允许从终态转任意态（纠正误标）。
+ * 状态机（§6.7、§10.4）：非终态按图转换；终态（fixed / ignored / dismissed / published）
+ * 只有人能拉回，updateFindingState 是人操作入口，允许从终态转任意态（纠正误标）。
+ * published 的唯一出口是 open（误发纠正）；解决态发布后归平台 resolve 跟踪（§10.5）。
  */
 const FINDING_STATE_TRANSITIONS: Record<ReviewFindingState, readonly ReviewFindingState[]> = {
-  open: ["fixing", "ignored", "dismissed"],
+  open: ["fixing", "published", "ignored", "dismissed"],
   fixing: ["recheck", "open"],
-  recheck: ["fixed", "open", "ignored", "dismissed"],
-  fixed: ["open", "fixing", "recheck", "ignored", "dismissed"],
+  recheck: ["fixed", "open", "published", "ignored", "dismissed"],
+  fixed: ["open", "fixing", "recheck", "published", "ignored", "dismissed"],
+  published: ["open", "fixing", "recheck", "fixed", "ignored", "dismissed"],
   ignored: ["open", "fixing", "recheck", "fixed", "dismissed"],
   dismissed: ["open", "fixing", "recheck", "fixed", "ignored"],
 };
@@ -83,10 +107,7 @@ function normalizeFindingFile(input: {
  * 归属校验（§6.4）：单仓库计划直接归属唯一仓库；多仓库按 repo 参数命中计划判定，
  * 不命中或缺失标「归属不明」（repoRoot 空串），不按文件名猜。
  */
-function resolveFindingRepo(
-  input: ReviewFindingInput,
-  repos: Array<{ repoRoot: string }>,
-): string {
+function resolveFindingRepo(input: ReviewFindingInput, repos: Array<{ repoRoot: string }>): string {
   if (repos.length === 1) {
     return repos[0]!.repoRoot;
   }
@@ -150,7 +171,8 @@ export function createReviewHistoryService(): IReviewHistoryService {
           const normalizedFile = normalizeFindingFile({
             file: finding.file,
             workspacePath: repo?.workspacePath ?? fallbackRepo?.workspacePath ?? "",
-            workspaceInRepoPath: repo?.workspaceInRepoPath ?? fallbackRepo?.workspaceInRepoPath ?? "",
+            workspaceInRepoPath:
+              repo?.workspaceInRepoPath ?? fallbackRepo?.workspaceInRepoPath ?? "",
           });
           findings.push({
             findingId: newFindingId(params.sessionId, ordinal),
@@ -164,6 +186,8 @@ export function createReviewHistoryService(): IReviewHistoryService {
             detail: finding.detail,
             suggestion: finding.suggestion,
             state: "open",
+            // 发现项继承本次评审的处理路径（§8.3）；后续允许逐条调整例外。
+            disposition: record.handlingMode === "pub" ? "pub" : "fix",
           });
         }
         record.findings = findings;
@@ -198,9 +222,7 @@ export function createReviewHistoryService(): IReviewHistoryService {
           if (finding) {
             // 指定的仓库必须命中评审计划（D7 修复按仓库拆分的边界）。
             if (!record.repos.some((repo) => repo.repoRoot === params.repoRoot)) {
-              throw new Error(
-                `Repo ${params.repoRoot} is not part of review ${record.reviewId}.`,
-              );
+              throw new Error(`Repo ${params.repoRoot} is not part of review ${record.reviewId}.`);
             }
             finding.repoRoot = params.repoRoot;
             return file;
@@ -229,6 +251,80 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async deleteDraft(params) {
       await deleteDraft(params.workspacePath, params.workspaceIdentity, params.draftId);
+    },
+
+    async updateFindingPatch(params) {
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        for (const record of file.reviews) {
+          const finding = record.findings.find(
+            (candidate) => candidate.findingId === params.findingId,
+          );
+          if (!finding) {
+            continue;
+          }
+          // 只补可编辑留痕字段，状态机走 updateFindingState（两道入口职责分离）。
+          if (params.fixPlan !== undefined) finding.fixPlan = params.fixPlan;
+          if (params.userNote !== undefined) finding.userNote = params.userNote;
+          if (params.commentText !== undefined) finding.commentText = params.commentText;
+          if (params.disposition !== undefined) finding.disposition = params.disposition;
+          if (params.fixSessionId !== undefined) finding.fixSessionId = params.fixSessionId;
+          if (params.publishedCommentId !== undefined) {
+            finding.publishedCommentId = params.publishedCommentId;
+          }
+          if (params.publishedCommentUrl !== undefined) {
+            finding.publishedCommentUrl = params.publishedCommentUrl;
+          }
+          return file;
+        }
+        throw new Error(`Review finding ${params.findingId} does not exist.`);
+      });
+    },
+
+    async updateReviewRecordMeta(params) {
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        const record = file.reviews.find((candidate) => candidate.sessionId === params.sessionId);
+        if (!record) {
+          throw new Error(`Review record ${params.sessionId} does not exist.`);
+        }
+        if (params.title !== undefined) record.title = params.title;
+        if (params.subtitle !== undefined) record.subtitle = params.subtitle;
+        if (params.handlingMode !== undefined) record.handlingMode = params.handlingMode;
+        if (params.publishMode !== undefined) record.publishMode = params.publishMode;
+        if (params.runConfig !== undefined) record.runConfig = params.runConfig;
+        return file;
+      });
+    },
+
+    async listCrConfigs(): Promise<CrConfigEntry[]> {
+      const configs = await listCrConfigsGlobal();
+      return Object.entries(configs).map(([key, config]) => ({
+        scope: crConfigScopeFromKey(key),
+        config,
+      }));
+    },
+
+    async setCrConfig(params: CrConfigSetRequest): Promise<void> {
+      await setCrConfigStore(params.scope, params.config);
+    },
+
+    async listRegisteredRepos(): Promise<RegisteredRepo[]> {
+      return await listRegisteredReposStore();
+    },
+
+    async addRegisteredRepo(params: RepoRegistryAddRequest): Promise<void> {
+      await addRegisteredRepoStore(params.repo, params.label);
+    },
+
+    async removeRegisteredRepo(params: RepoRegistryRemoveRequest): Promise<void> {
+      await removeRegisteredRepoStore(params.repo);
+    },
+
+    async listCommentFixes(params: CommentFixListRequest) {
+      return await listCommentFixesStore(params);
+    },
+
+    async upsertCommentFix(params: CommentFixUpsertRequest): Promise<void> {
+      await upsertCommentFixStore(params);
     },
   };
 }

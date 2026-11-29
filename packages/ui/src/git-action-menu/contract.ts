@@ -16,8 +16,8 @@ export type GitActionMenuPrimaryActionId = "commit" | "push";
 /** 选择器的默认作用域入口；「发起代码评审」落 repo，「评审整个项目…」落 project。 */
 export type ReviewTargetScopeKind = "repo" | "project";
 
-/** 评审对象选择器的输出：作用域 × 变更来源（§4.1）。 */
-export interface ReviewLaunchRequest {
+/** 评审对象选择器的输出：作用域 × 变更来源（§4.1）；发起请求形状见 useReviewSessionLauncher。 */
+export interface ReviewTargetSelection {
   /** repo 作用域带发起 workspace 的路径；project 作用域带项目坐标。 */
   scope: ReviewScope;
   /** 与 GitDiffTextSourceId 同域；PR 来源等评审计划层支持后再扩展。 */
@@ -31,7 +31,12 @@ export type { ProjectRoot, VirtualProject } from "@zcode/services";
 export {
   IReviewScopeService,
   IReviewHistoryService,
+  IPullRequestService,
+  IProjectService,
   REVIEW_SYSTEM_PROMPT,
+  REVIEW_TOOL_DENYLIST,
   buildReviewSessionInput,
+  buildExternalReviewSessionInput,
+  externalReviewRepoKey,
 } from "@zcode/services";
-export type { ReviewTarget } from "@zcode/shared";
+export type { ReviewTarget, ReviewSource, ReviewScope, ReviewPlan } from "@zcode/shared";

@@ -1,0 +1,347 @@
+/**
+ * 审查中心的对象模型与展示投影（docs/git/code-review-menu-design.md §3、§8、§10.5）。
+ * 纯函数：对象匹配 / 问题聚合 / 计数 / 继承配置解析；不发起 IO，不持有状态。
+ */
+import type {
+  CrConfig,
+  CrConfigEntry,
+  GitCommentFix,
+  PullRequestComment,
+  PullRequestRef,
+  PullRequestRepoIdentity,
+  PullRequestSummary,
+  ReviewFinding,
+  ReviewFindingState,
+  ReviewRecord,
+} from "./contract.js";
+import { parseRemoteReviewRepoKey, pullRequestRepoKey } from "./contract.js";
+
+/** 发现项修复态展示标签（§10.4 四态 + 终态）。 */
+export const FINDING_STATE_LABEL: Record<ReviewFindingState, string> = {
+  open: "待修复",
+  fixing: "修复中",
+  recheck: "待确认",
+  fixed: "已修复",
+  published: "已发布",
+  ignored: "已忽略",
+  dismissed: "误报",
+};
+
+export const PRIORITY_LABEL = { 0: "P0", 1: "P1", 2: "P2", 3: "P3" } as const;
+
+/** 发现项流水线分组：未走完 = 未解决；published 归 Git 评论跟踪，不算未解决（§10.5）。 */
+export function isFindingResolved(finding: ReviewFinding): boolean {
+  return (
+    finding.state === "fixed" ||
+    finding.state === "published" ||
+    finding.state === "ignored" ||
+    finding.state === "dismissed"
+  );
+}
+
+export function isFindingOpen(finding: ReviewFinding): boolean {
+  return !isFindingResolved(finding);
+}
+
+/** Git 评论本地修复层标签（§10.5）。 */
+export const COMMENT_FIX_STATE_LABEL: Record<GitCommentFix["fixState"], string> = {
+  open: "待修复",
+  fixing: "修复中",
+  recheck: "待确认",
+  fixed: "已修复",
+};
+
+/** 评审对象（工作台导航的实体）：本地变更 / MR / 非 git 目录（§3.1）。 */
+export type ReviewObject =
+  | {
+      kind: "local";
+      /** repoRoot 是对象身份键（§2）。 */
+      repoRoot: string;
+      workspacePath: string;
+      name: string;
+    }
+  | {
+      kind: "pull-request";
+      ref: PullRequestRef;
+      summary: PullRequestSummary;
+      /** 本地仓库 MR 带 cwd（修复 / 行级发布可用）；远程仓库对象无。 */
+      workspacePath?: string;
+      /** 本地 MR 的仓库身份键（CR 配置继承链用）。 */
+      repoRoot?: string;
+      /** 远程仓库身份（免 clone 链路的 host env / --repo 依据）。 */
+      repoIdentity?: PullRequestRepoIdentity;
+    }
+  | { kind: "not-repo"; path: string; name: string };
+
+/** 对象身份键：详情加载已有状态与问题归属的匹配依据（§3.1 工作台加载已有状态）。 */
+export function reviewObjectKey(obj: ReviewObject): string {
+  if (obj.kind === "local") {
+    return `local:${obj.repoRoot}`;
+  }
+  if (obj.kind === "pull-request") {
+    return `pr:${obj.ref.host}:${obj.ref.owner}/${obj.ref.repo}#${obj.ref.number}`;
+  }
+  return `notrepo:${obj.path}`;
+}
+
+/**
+ * 记录是否属于对象：MR 对象按 ref 精确匹配；本地对象按 repoRoot + diff 来源匹配。
+ * 跨记录聚合：同一对象的多次评审（重新评审新开会话）问题合并展示（§3.1）。
+ */
+export function recordBelongsToObject(record: ReviewRecord, obj: ReviewObject): boolean {
+  const { target } = record;
+  if (obj.kind === "pull-request") {
+    if (target.source.kind !== "pull-request") {
+      return false;
+    }
+    const ref = target.source.ref;
+    return (
+      ref.host === obj.ref.host &&
+      ref.owner === obj.ref.owner &&
+      ref.repo === obj.ref.repo &&
+      ref.number === obj.ref.number
+    );
+  }
+  // 本地 / 非 git 目录：scope 的 repoRoot 命中即归属（diff 子来源不细分，问题都挂在仓库上）。
+  const scopeRepoRoot =
+    target.scope.kind === "repo"
+      ? target.scope.repoRoot
+      : target.scope.kind === "external-repo"
+        ? target.scope.repoRoot
+        : null;
+  if (obj.kind === "local") {
+    return scopeRepoRoot === obj.repoRoot;
+  }
+  return false;
+}
+
+/** 对象下的全部记录（含历史重新评审），按创建时间倒序。 */
+export function recordsForObject(records: ReviewRecord[], obj: ReviewObject): ReviewRecord[] {
+  return records
+    .filter((record) => recordBelongsToObject(record, obj))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** 对象聚合的全部发现项（跨记录）。 */
+export function findingsForObject(records: ReviewRecord[], obj: ReviewObject): ReviewFinding[] {
+  return recordsForObject(records, obj).flatMap((record) => record.findings);
+}
+
+/** 发现项按状态计数（对象详情状态行 / 项目聚合条共用）。 */
+export interface FindingCounts {
+  total: number;
+  open: number;
+  fixing: number;
+  recheck: number;
+  fixed: number;
+  published: number;
+  closed: number;
+  unresolved: number;
+}
+
+export function countFindings(findings: ReviewFinding[]): FindingCounts {
+  const counts: FindingCounts = {
+    total: findings.length,
+    open: 0,
+    fixing: 0,
+    recheck: 0,
+    fixed: 0,
+    published: 0,
+    closed: 0,
+    unresolved: 0,
+  };
+  for (const finding of findings) {
+    switch (finding.state) {
+      case "open": {
+        counts.open += 1;
+        break;
+      }
+      case "fixing": {
+        counts.fixing += 1;
+        break;
+      }
+      case "recheck": {
+        counts.recheck += 1;
+        break;
+      }
+      case "fixed": {
+        counts.fixed += 1;
+        break;
+      }
+      case "published": {
+        counts.published += 1;
+        break;
+      }
+      case "ignored":
+      case "dismissed": {
+        counts.closed += 1;
+        break;
+      }
+    }
+    if (isFindingOpen(finding)) {
+      counts.unresolved += 1;
+    }
+  }
+  return counts;
+}
+
+/** Git 评论计数：平台解决态 + 修复态（合并本地修复层后，§10.5 双行）。 */
+export function countComments(
+  comments: PullRequestComment[],
+  fixes: Record<string, GitCommentFix>,
+): {
+  unresolved: number;
+  resolved: number;
+  open: number;
+  fixing: number;
+  recheck: number;
+  fixed: number;
+} {
+  const threads = new Map<string, boolean>();
+  for (const comment of comments) {
+    if (comment.discussionId && comment.resolved !== undefined) {
+      threads.set(comment.discussionId, comment.resolved);
+    }
+  }
+  let unresolved = 0;
+  let resolvedCount = 0;
+  for (const resolved of threads.values()) {
+    if (resolved) {
+      resolvedCount += 1;
+    } else {
+      unresolved += 1;
+    }
+  }
+  const fixCounts = { open: 0, fixing: 0, recheck: 0, fixed: 0 };
+  for (const fix of Object.values(fixes)) {
+    fixCounts[fix.fixState] += 1;
+  }
+  return { unresolved, resolved: resolvedCount, ...fixCounts };
+}
+
+/** MR评论内容投影：可编辑评论缺省文案（§8.3 发现项即评论）。 */
+export function findingCommentText(finding: ReviewFinding): string {
+  if (finding.commentText) {
+    return finding.commentText;
+  }
+  const location = finding.file
+    ? `${finding.file}${finding.startLine ? `:${finding.startLine}` : ""}`
+    : "";
+  return [
+    `[${PRIORITY_LABEL[finding.priority]}] ${finding.title}`,
+    location ? `位置：${location}` : "",
+    "",
+    finding.detail,
+    finding.suggestion ? `\n建议：${finding.suggestion}` : "",
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n")
+    .trim();
+}
+
+/** 修复方案缺省文案：出方案弹层的初始建议（§8.4 可编辑）。 */
+export function defaultFixPlan(finding: ReviewFinding): string {
+  if (finding.fixPlan) {
+    return finding.fixPlan;
+  }
+  const location = finding.file
+    ? `${finding.file}${finding.startLine ? `:${finding.startLine}` : ""}`
+    : "相关代码";
+  return `在 ${location} 修复「${finding.title}」：${finding.detail}${finding.suggestion ? ` 建议：${finding.suggestion}` : ""}`;
+}
+
+/**
+ * CR 配置继承解析（§8.3）：MR/目录 → 所属仓库 → 所属项目 → 内置默认。
+ * entries 是 Host 全量配置列表；UI 按继承链取第一个命中的字段级合并结果。
+ */
+export function resolveCrConfig(
+  entries: CrConfigEntry[],
+  chain: Array<{ key: string; scope: CrConfigEntry["scope"] }>,
+): CrConfig {
+  const merged: CrConfig = { workflow: "review" };
+  for (const { key } of chain) {
+    const entry = entries.find((candidate) => crConfigEntryKey(candidate) === key);
+    if (!entry) {
+      continue;
+    }
+    // 字段级继承：上层只填自己配置过的字段，下层未配置字段继续向上找。
+    // 早期版本曾把原型文案整串存进 workflow，读取时归一回内置 id「review」。
+    const workflow =
+      entry.config.workflow === "内置默认（review）" ? "review" : entry.config.workflow;
+    merged.workflow = workflow || merged.workflow;
+    if (entry.config.skill !== undefined) merged.skill = entry.config.skill;
+    if (entry.config.customPrompt !== undefined) merged.customPrompt = entry.config.customPrompt;
+    if (entry.config.acp !== undefined) merged.acp = entry.config.acp;
+    if (entry.config.model !== undefined) merged.model = entry.config.model;
+    if (entry.config.thinking !== undefined) merged.thinking = entry.config.thinking;
+  }
+  return merged;
+}
+
+/** 与 crConfigStore 的存储键同一形状（UI 侧重建，避免引入 node 依赖）。 */
+export function crConfigEntryKey(entry: CrConfigEntry): string {
+  const { scope } = entry;
+  if (scope.kind === "repo") {
+    return `repo:${scope.repoRoot}`;
+  }
+  if (scope.kind === "project") {
+    return `project:${scope.hostId}:${scope.projectId}`;
+  }
+  return `remote:${scope.identity.host}:${scope.identity.hostname ?? ""}:${scope.identity.owner}/${scope.identity.repo}`;
+}
+
+/** external-repo 作用的 repoRoot → 远程仓库身份（Git 评论 / resolve / 免 clone 动作用）。 */
+export function repoIdentityFromRepoRoot(repoRoot: string): PullRequestRepoIdentity | null {
+  return parseRemoteReviewRepoKey(repoRoot);
+}
+
+/** 记录的 MR ref（发布 / 评论 / resolve 动作的定位依据）。 */
+export function recordPullRequestRef(record: ReviewRecord): PullRequestRef | null {
+  return record.target.source.kind === "pull-request" ? record.target.source.ref : null;
+}
+
+/** 记录的远程仓库身份（external-repo 作用时从 repoRoot 解析）。 */
+export function recordRepoIdentity(record: ReviewRecord): PullRequestRepoIdentity | null {
+  if (record.target.scope.kind !== "external-repo") {
+    return null;
+  }
+  return repoIdentityFromRepoRoot(record.target.scope.repoRoot);
+}
+
+/** 对象 → MR 动作定位（评论 / resolve / 修复 / 发布）：本地走 cwd，远程走 identity。 */
+export function locationOfObject(obj: ReviewObject): PullRequestLocationShape | null {
+  if (obj.kind !== "pull-request") {
+    return null;
+  }
+  if (obj.workspacePath) {
+    return { ref: obj.ref, workspacePath: obj.workspacePath };
+  }
+  return obj.repoIdentity ? { ref: obj.ref, repo: obj.repoIdentity } : { ref: obj.ref };
+}
+
+/** MR 动作定位参数形状（与 useReviewCenter 的 PullRequestLocation 结构一致，避免环依赖）。 */
+export interface PullRequestLocationShape {
+  ref: PullRequestRef;
+  workspacePath?: string;
+  repo?: PullRequestRepoIdentity;
+  replyTargetId?: string;
+}
+
+/** 远程注册表条目的身份键匹配。 */
+export function registeredRepoKey(repo: PullRequestRepoIdentity): string {
+  return pullRequestRepoKey(repo);
+}
+
+/** 对象主标题（列表与详情头部）。 */
+export function reviewObjectTitle(obj: ReviewObject): { title: string; subtitle?: string } {
+  if (obj.kind === "local") {
+    return { title: `${obj.name} 本地变更`, subtitle: "本地未提交（无 MR，不发表评论）" };
+  }
+  if (obj.kind === "pull-request") {
+    return {
+      title: `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`,
+      subtitle: obj.summary.title,
+    };
+  }
+  return { title: obj.name, subtitle: "非 git 目录：无 diff / CR / MR 能力" };
+}

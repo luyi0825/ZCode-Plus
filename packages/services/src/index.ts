@@ -72,7 +72,13 @@ export type { ReviewScopePreview } from "./review/reviewScope.js";
 export { IReviewHistoryService } from "./review/reviewHistoryDescriptor.js";
 export { IPullRequestService } from "./pull-request/pullRequest.js";
 // 评审会话输入组装（§6.4）纯函数：UI 发起评审时拼 firstInput。
-export { REVIEW_SYSTEM_PROMPT, buildReviewSessionInput } from "./review/reviewPrompt.js";
+export {
+  REVIEW_SYSTEM_PROMPT,
+  REVIEW_TOOL_DENYLIST,
+  buildReviewSessionInput,
+  buildExternalReviewSessionInput,
+  externalReviewRepoKey,
+} from "./review/reviewPrompt.js";
 
 // System service — ISystemService is both a type (interface) and value (descriptor)
 export { ISystemService } from "./system/system.js";

@@ -5,11 +5,16 @@ import {
   type ModelSelection,
 } from "@zcode/shared";
 import { completeNewModelSelection } from "@zcode/provider";
-import type { IZCodeAgentService } from "@zcode/services";
+import { LoaderCircle, Unplug } from "lucide-react";
+import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useAcpAgentModels } from "@/acp-composer-model/useAcpAgentModels.js";
-import { V4ComposerAcpModelSelect } from "@/acp-composer-model/V4ComposerAcpModelSelect.js";
-import { V4ComposerAcpThoughtSelect } from "@/acp-composer-model/V4ComposerAcpThoughtSelect.js";
+// acp-composer-model 经公共入口（模块 index）访问，不走深路径。
+import {
+  useAcpAgentModels,
+  V4ComposerAcpModelSelect,
+  V4ComposerAcpThoughtSelect,
+} from "@/acp-composer-model/index.js";
 import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
 import { ModelConfigSelect, type ModelSelectFooterAction } from "@/ModelConfigSelect.js";
 import { SubagentReasoningField } from "@/settings/SubagentReasoningField.js";
@@ -24,10 +29,13 @@ import {
   resolveModelDisplayName,
 } from "@/lib/modelSelectionGroups.js";
 import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
+import { encodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
+import { useServices } from "@/hooks/useServices.js";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
+import type { AcpSettingsAgentService } from "./contract.js";
 
 // 默认智能体原生分支（§24）：模型候选值「inherit」= 不覆盖新会话模型（保持 Recent/首可用）。
 const DEFAULT_NATIVE_INHERIT_MODEL_VALUE = "inherit";
@@ -47,19 +55,14 @@ export function AcpDefaultAgentConfig({
 }: {
   workspacePath?: string | null;
   workspaceIdentity?: string;
-  agentService: Pick<
-    IZCodeAgentService,
-    | "getDefaultAcpAgent"
-    | "setDefaultAcpAgent"
-    | "listCustomAcpAgents"
-    | "listAcpAgentDisabledIds"
-    | "listAcpAgentModels"
-  >;
+  agentService: AcpSettingsAgentService;
   defaultAgent: AcpDefaultAgentSelection | null;
   onChange: (next: AcpDefaultAgentSelection | null) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const { providerSettingsService, fileService } = useServices();
   const [picker, setPicker] = useState<V4ComposerConfigPicker | null>(null);
+  const [nativeModelTestPending, setNativeModelTestPending] = useState(false);
   const handlePickerOpenChange = useCallback(
     (candidate: V4ComposerConfigPicker, open: boolean) => setPicker(open ? candidate : null),
     [],
@@ -80,7 +83,11 @@ export function AcpDefaultAgentConfig({
     [acpProbe.configOptions],
   );
   // 原生分支（§24）：模型候选与 reasoning 能力来自 workspace 路由的 ModelSelectionView。
-  const workspaceServices = useWorkspaceServices(workspacePath ?? undefined, null, workspaceIdentity);
+  const workspaceServices = useWorkspaceServices(
+    workspacePath ?? undefined,
+    null,
+    workspaceIdentity,
+  );
   const nativeModelRead = useModelSelectionServiceView(
     workspaceServices.modelSelectionService,
     true,
@@ -110,8 +117,13 @@ export function AcpDefaultAgentConfig({
     });
   }, [intl, nativeModelView]);
   const nativeDefault = defaultAgent?.kind === "native" ? defaultAgent : null;
+  // 候选 item.value 由 encodeCustomModelValue 编码；这里必须用同一编码，
+  // 否则选择后回读会匹配不上候选，触发器退回显示 providerId 并隐藏思考程度。
   const nativeModelValue = nativeDefault?.modelSelection
-    ? `${nativeDefault.modelSelection.providerId}/${nativeDefault.modelSelection.modelId}`
+    ? encodeCustomModelValue(
+        nativeDefault.modelSelection.providerId,
+        nativeDefault.modelSelection.modelId,
+      )
     : DEFAULT_NATIVE_INHERIT_MODEL_VALUE;
   const nativeModelAvailable = isSubagentModelAvailable(
     nativeModelGroups,
@@ -125,10 +137,19 @@ export function AcpDefaultAgentConfig({
     modelCatalogStatus: nativeCatalogStatus,
     thoughtLevel: nativeDefault?.modelSelection?.options?.reasoningLevel,
   });
-  const nativeModelTriggerLabel =
-    nativeModelValue === DEFAULT_NATIVE_INHERIT_MODEL_VALUE
-      ? intl.formatMessage({ id: "settings.acp.defaultModelInherit" })
-      : (resolveModelDisplayName(nativeModelGroups, nativeModelValue) ?? nativeModelValue);
+  let nativeModelTriggerLabel: string;
+  if (nativeModelValue === DEFAULT_NATIVE_INHERIT_MODEL_VALUE) {
+    nativeModelTriggerLabel = intl.formatMessage({ id: "settings.acp.defaultModelInherit" });
+  } else {
+    const displayName = resolveModelDisplayName(nativeModelGroups, nativeModelValue);
+    const persistedSelection = nativeDefault?.modelSelection;
+    nativeModelTriggerLabel =
+      displayName ??
+      // 候选里已不存在（provider 被删或停用）时退回可读身份，不能展示编码串。
+      (persistedSelection
+        ? `${persistedSelection.providerId} / ${persistedSelection.modelId}`
+        : nativeModelValue);
+  }
   // 原生分支选模型（§24）：落盘保存控件展示的正常默认档位，避免界面有值而持久化缺少 reasoningLevel。
   const handleNativeModelChange = useCallback(
     (nextValue: string) => {
@@ -168,6 +189,86 @@ export function AcpDefaultAgentConfig({
     },
     [nativeDefault, onChange],
   );
+  const handleTestNativeModel = useCallback(async () => {
+    const selection = nativeDefault?.modelSelection;
+    if (!selection || nativeModelTestPending) {
+      return;
+    }
+
+    const modelLabel =
+      resolveModelDisplayName(nativeModelGroups, nativeModelValue) ?? selection.modelId;
+    const unknownReason = intl.formatMessage({
+      id: "settings.modelProvider.testModel.error.unknown",
+    });
+    const feedbackKey = `acp-default-native-test:${selection.providerId}:${selection.modelId}`;
+    const showResult = (message: string, success: boolean) =>
+      toast(message, {
+        variant: success ? "success" : "warning",
+        dedupeKey: feedbackKey,
+        durationMs: success ? 3_500 : 8_000,
+        dismissible: true,
+        dismissLabel: intl.formatMessage({ id: "common.close" }),
+      });
+
+    setNativeModelTestPending(true);
+    try {
+      // Provider 配置与连通性测试属于本机 Host；远程 workspace 的路径不能交给本机，
+      // 改用 Host 解析的本机对话目录作为 cwd（与模型供应商设置同一条链路）。
+      let testWorkspacePath = workspaceIdentity?.trim() ? "" : (workspacePath?.trim() ?? "");
+      if (!testWorkspacePath) {
+        testWorkspacePath = (await fileService.ensureConversationWorkspace()).path;
+      }
+      const result = await providerSettingsService.testModelConnectivity({
+        workspacePath: testWorkspacePath,
+        providerId: selection.providerId,
+        modelId: selection.modelId,
+      });
+      if (result.success) {
+        showResult(
+          intl.formatMessage({ id: "settings.acp.testModel.success" }, { model: modelLabel }),
+          true,
+        );
+      } else {
+        // 与模型供应商设置同一口径：资格失败用本地化原因，其他执行错误保留原消息。
+        const reason =
+          result.error.code === "provider-unavailable"
+            ? intl.formatMessage({ id: "settings.modelProvider.testModel.providerUnavailable" })
+            : result.error.code === "model-unavailable"
+              ? intl.formatMessage({ id: "settings.modelProvider.testModel.modelUnavailable" })
+              : result.error.message.trim() || unknownReason;
+        showResult(
+          intl.formatMessage(
+            { id: "settings.acp.testModel.failed" },
+            { model: modelLabel, reason },
+          ),
+          false,
+        );
+      }
+    } catch (error) {
+      showResult(
+        intl.formatMessage(
+          { id: "settings.acp.testModel.failed" },
+          {
+            model: modelLabel,
+            reason: error instanceof Error ? error.message : unknownReason,
+          },
+        ),
+        false,
+      );
+    } finally {
+      setNativeModelTestPending(false);
+    }
+  }, [
+    fileService,
+    intl,
+    nativeDefault,
+    nativeModelGroups,
+    nativeModelTestPending,
+    nativeModelValue,
+    providerSettingsService,
+    workspaceIdentity,
+    workspacePath,
+  ]);
   const nativeFooterActions = useMemo<ModelSelectFooterAction[]>(
     () => [
       {
@@ -203,7 +304,9 @@ export function AcpDefaultAgentConfig({
               void onChange(
                 backendId
                   ? { kind: "acp", agentBackendId: backendId }
-                  : (defaultAgent?.kind === "native" ? defaultAgent : { kind: "native" }),
+                  : defaultAgent?.kind === "native"
+                    ? defaultAgent
+                    : { kind: "native" },
               )
             }
           />
@@ -283,6 +386,26 @@ export function AcpDefaultAgentConfig({
                 triggerLabelClassName="inline-flex min-w-0 truncate text-left"
                 disabled={nativeCatalogStatus !== "ready"}
               />
+              {nativeDefault?.modelSelection ? (
+                <ControlHintTooltip
+                  title={intl.formatMessage({ id: "settings.acp.testModel.hint" })}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    disabled={nativeModelTestPending}
+                    onClick={() => void handleTestNativeModel()}
+                  >
+                    {nativeModelTestPending ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Unplug className="size-3.5" />
+                    )}
+                    {intl.formatMessage({ id: "settings.acp.testModel" })}
+                  </Button>
+                </ControlHintTooltip>
+              ) : null}
             </div>
             {nativeThoughtState.kind !== "not-applicable" ? (
               <div className="flex items-center gap-2">

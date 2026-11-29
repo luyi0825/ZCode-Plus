@@ -10,6 +10,11 @@ export interface CliRunOptions {
   args: string[];
   /** stdin 输入（评论正文走 stdin，避免参数长度与转义问题）。 */
   input?: string;
+  /**
+   * 额外环境变量（GH_HOST / GITLAB_HOST 切自建实例，§6）；与父进程 env 合并注入，
+   * 不整体替换（子进程还需要 PATH 等）。
+   */
+  env?: Record<string, string>;
   timeoutMs?: number;
 }
 
@@ -36,6 +41,9 @@ export function runCli(binaryPath: string, options: CliRunOptions): Promise<CliR
       cwd: options.cwd,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
+      ...(options.env && Object.keys(options.env).length > 0
+        ? { env: { ...process.env, ...options.env } }
+        : {}),
     });
 
     let stdout = "";

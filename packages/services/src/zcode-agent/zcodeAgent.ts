@@ -24,6 +24,7 @@ import type {
   AcpCustomAgent,
   AcpCustomAgentSaveInput,
   AcpDefaultAgentSelection,
+  AcpCommitMessageConfig,
   ZCodeAcpProbeModelsResult,
 } from "@zcode/shared";
 /* eslint-disable max-lines -- ZCode agent service 接口集中声明 protocol/session/workspace 方法，拆分会增加 service descriptor 迁移成本。 */
@@ -817,6 +818,25 @@ export interface IZCodeAgentService {
   getDefaultAcpAgent?(): Promise<AcpDefaultAgentSelection | null>;
   /** 设置默认智能体（§24）：null = 清除默认；设置前 Host 校验后端候选存在。 */
   setDefaultAcpAgent?(params: { agent: AcpDefaultAgentSelection | null }): Promise<void>;
+  /**
+   * 提交消息生成配置（docs/git/commit-message-generation-config.md）：null = 清除并回到现状行为；
+   * 缺席方法（旧 Host）按无配置处理，生成保持现状。设置前 Host 校验 acp 后端候选存在。
+   */
+  getCommitMessageConfig?(): Promise<AcpCommitMessageConfig | null>;
+  setCommitMessageConfig?(params: { config: AcpCommitMessageConfig | null }): Promise<void>;
+  /**
+   * 一次性 ACP 文本生成（docs/git/commit-message-generation-config.md §3）：Host 从受控注册表
+   * 解析启动配置后经 acp/generateText 下发；需要 agentBackendAcp 能力，失败可读回传。
+   */
+  generateAcpAgentText?(
+    params: ZCodeAgentWorkspaceTarget & {
+      agentBackendId: string;
+      modelId?: string;
+      thoughtLevel?: string;
+      prompt: string;
+      querySource: string;
+    },
+  ): Promise<{ text: string }>;
   getTaskTokenUsage(params: ZCodeAgentTaskTokenUsageParams): Promise<ZCodeTaskTokenUsageResult>;
   readSession(params: ZCodeAgentReadSessionParams): Promise<ZCodeSessionStateSnapshot>;
   readSessionMessages(

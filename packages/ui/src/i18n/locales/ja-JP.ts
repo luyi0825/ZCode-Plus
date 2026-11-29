@@ -2145,8 +2145,7 @@ const jaJP: Record<string, string> = {
   "git.actionMenu.review.dialog.scopeRepo": "現在のリポジトリ",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
     "プロジェクト全体（現在のワークスペースはどのプロジェクトにも属していません）",
-  "git.actionMenu.review.dialog.projectCount":
-    "{repoCount} リポジトリ · 変更あり {withChanges}",
+  "git.actionMenu.review.dialog.projectCount": "{repoCount} リポジトリ · 変更あり {withChanges}",
   "git.actionMenu.review.dialog.previewFailed": "プロジェクト範囲の確認に失敗しました：{error}",
   "git.actionMenu.review.dialog.sourceLabel": "変更ソース",
   "git.actionMenu.review.source.unstaged": "未ステージの変更",
@@ -2649,7 +2648,10 @@ const jaJP: Record<string, string> = {
   "reviewCenter.tabFindings": "指摘 {count}",
   "reviewCenter.tabDrafts": "コメント {count}",
   "reviewCenter.refresh": "更新",
-  "reviewCenter.emptyRecords": "レビュー記録はまだありません。Git センターの「コードレビューを開始」から始めます。",
+  "reviewCenter.emptyRecords":
+    "レビュー記録はまだありません。Git センターの「コードレビューを開始」から始めます。",
+  "reviewCenter.toastFixLaunched":
+    "修正セッションを作成しました。問題は修正中です。完了後、詳細画面で確認してください。",
   "reviewCenter.emptyRepos": "参照できるリポジトリがありません",
   "reviewCenter.emptyFindings": "このレビューでは指摘が登録されていません。",
   "reviewCenter.emptyPullRequests": "このリポジトリにオープンな PR はありません",
@@ -2676,18 +2678,22 @@ const jaJP: Record<string, string> = {
   "reviewCenter.publishConfirm": "{target} に公開します。取り消せません",
   "reviewCenter.confirm": "公開する",
   "reviewCenter.cancel": "キャンセル",
-  "reviewCenter.unavailable": "この Host はレビュー公開を提供していません（デスクトップローカル Host のみ）。",
+  "reviewCenter.unavailable":
+    "この Host はレビュー公開を提供していません（デスクトップローカル Host のみ）。",
   "reviewCenter.needsWorkspace": "レビューにはワークスペースを開く必要があります",
-  "reviewCenter.needsWorkspaceHint": "タスクを作成するかプロジェクトを開いてください。ワークスペースを開くとレビュー記録とリポジトリの PR が表示されます。",
+  "reviewCenter.needsWorkspaceHint":
+    "タスクを作成するかプロジェクトを開いてください。ワークスペースを開くとレビュー記録とリポジトリの PR が表示されます。",
   "reviewCenter.prDraft": "下書き",
   "reviewCenter.addLink": "レビューリンク",
-  "reviewCenter.linkPlaceholder": "PR / MR またはリポジトリのリンクを貼り付け（github.com / gitlab.com）",
+  "reviewCenter.linkPlaceholder":
+    "PR / MR またはリポジトリのリンクを貼り付け（github.com / gitlab.com）",
   "reviewCenter.linkPr": "PR",
   "reviewCenter.linkRepo": "リポジトリ",
   "reviewCenter.linkInvalid": "PR またはリポジトリのリンクとして認識できません",
   "reviewCenter.readonlyReview": "読み取り専用レビュー",
   "reviewCenter.cloneAndReview": "クローンしてレビュー",
-  "reviewCenter.linkPending": "リンクを認識しました。次の段階で起動フローを接続します：URL から PR を解決し、外部レビュー用 cwd を準備して読み取り専用セッションを作成します。",
+  "reviewCenter.linkPending":
+    "リンクを認識しました。次の段階で起動フローを接続します：URL から PR を解決し、外部レビュー用 cwd を準備して読み取り専用セッションを作成します。",
   "workspace.backToWorkspace": "ワークスペースに戻る",
   "workspace.wslUncPrompt.title": "WSL リモート接続で開きますか？",
   "workspace.wslUncPrompt.description":
@@ -4166,9 +4172,30 @@ const jaJP: Record<string, string> = {
   "settings.acp.defaultModelHint":
     "新規セッションで既定使用するモデル。ネイティブは「最近使用に従う」で上書きせず、ACP 未選択ならエージェント既定モデル。",
   "settings.acp.defaultThoughtLabel": "思考レベル",
-  "settings.acp.defaultThoughtHint":
-    "新規セッションで既定使用する思考レベル。未選択なら各既定値。",
+  "settings.acp.defaultThoughtHint": "新規セッションで既定使用する思考レベル。未選択なら各既定値。",
   "settings.acp.defaultModelInherit": "最近使用に従う",
+  "settings.acp.commit.group": "コミットメッセージ生成",
+  "settings.acp.commit.backendLabel": "生成バックエンド",
+  "settings.acp.commit.backendHint":
+    "コミットメッセージの生成に使うバックエンド。「ZCode ネイティブ」なら現在のセッションモデルに従い、ACP バックエンドを選ぶとモデルと思考レベルも指定できます。",
+  "settings.acp.commit.detailLabel": "詳細度",
+  "settings.acp.commit.detailHint":
+    "生成されるコミットメッセージの詳細さを制御します。簡潔は件名のみ、標準は短い本文付き、詳細は箇条書きの本文付きです。",
+  "settings.acp.commit.detail.concise": "簡潔",
+  "settings.acp.commit.detail.standard": "標準",
+  "settings.acp.commit.detail.detailed": "詳細",
+  "settings.acp.commit.promptLabel": "追加プロンプト",
+  "settings.acp.commit.promptHint":
+    "組み込みテンプレートの後に追加される要件です。空欄なら組み込みテンプレートのみを使用します。",
+  "settings.acp.commit.promptPlaceholder":
+    "例：本文で影響範囲を必ず説明する／件名は日本語でスコープ付き……",
+  "settings.acp.commit.promptFootnote":
+    "フォーカスが外れたときに保存されます。組み込みの形式制約（Conventional Commit の件名行）は常に適用され、このプロンプトの影響を受けません。",
+  "settings.acp.testModel": "可用性をテスト",
+  "settings.acp.testModel.hint":
+    "現在の既定モデルへ最小限のリクエストを送り、利用可能か確認します。",
+  "settings.acp.testModel.success": "{model} に接続できました",
+  "settings.acp.testModel.failed": "{model} への接続に失敗しました：{reason}",
   "settings.acp.available": "利用可能",
   "settings.acp.add": "エージェントを登録",
   "settings.acp.edit": "編集",
@@ -4481,6 +4508,19 @@ const jaJP: Record<string, string> = {
   "settings.modelProvider.apiKeyDisabledHint":
     "このプロバイダーを有効にするには API Key を設定してください。",
   "settings.modelProvider.getApiKey": "API Key を取得",
+  "settings.modelProvider.customHeaders": "カスタムヘッダー",
+  "settings.modelProvider.customHeadersHint":
+    "このプロバイダーのすべてのモデルリクエストにヘッダーを追加します。",
+  "settings.modelProvider.customHeadersEmpty": "カスタムヘッダーは設定されていません。",
+  "settings.modelProvider.addHeader": "追加",
+  "settings.modelProvider.headerName": "名前",
+  "settings.modelProvider.headerValue": "値",
+  "settings.modelProvider.headerNamePlaceholder": "例: X-Org-Id",
+  "settings.modelProvider.deleteHeader": "ヘッダーを削除",
+  "settings.modelProvider.headerNameInvalid":
+    "ヘッダー名は空にできず、英数字と - _ . など HTTP で使用できる文字のみ指定できます。",
+  "settings.modelProvider.headerNameDuplicate":
+    "ヘッダー名が重複しています（大文字小文字を区別しません）。",
   "settings.modelProvider.viewUsage": "使用量を表示",
   "settings.modelProvider.useSubscription": "サブスクリプションを使用",
   "settings.modelProvider.or": "または",
@@ -7016,6 +7056,7 @@ const jaJP: Record<string, string> = {
   "workflows.hub.card.run": "実行",
   "workflows.hub.card.menu": "その他の操作",
   "workflows.hub.card.open": "詳細を表示",
+  "workflows.hub.card.preview": "プレビュー",
   "workflows.hub.card.edit": "ワークフローを編集",
   "workflows.hub.card.revise": "チャットで修正",
   "workflows.hub.card.copyPath": "パスをコピー",

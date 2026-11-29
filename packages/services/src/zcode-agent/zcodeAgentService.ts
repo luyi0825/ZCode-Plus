@@ -169,6 +169,7 @@ import {
   zcodeProviderTestModelConnectivityResultSchema,
   zcodeAcpProbeModelsResultSchema,
   zcodeAcpProbeAgentInfoResultSchema,
+  zcodeAcpGenerateTextResultSchema,
   ACP_AGENT_CATALOG,
   zcodeOfficialMcpAuthHeadersRequestParamsSchema,
   type OfficialAuthConsumerKind,
@@ -372,6 +373,8 @@ import {
   setAcpAgentEnabled,
   getDefaultAcpAgent,
   setDefaultAcpAgent,
+  getCommitMessageConfig,
+  setCommitMessageConfig,
 } from "./acpAgentRegistry.js";
 import {
   getAcpRegistry,
@@ -8267,6 +8270,41 @@ export function createZCodeAgentService(
 
     async setDefaultAcpAgent(params) {
       await setDefaultAcpAgent(params.agent);
+    },
+
+    async getCommitMessageConfig() {
+      return getCommitMessageConfig();
+    },
+
+    async setCommitMessageConfig(params) {
+      await setCommitMessageConfig(params.config);
+    },
+
+    async generateAcpAgentText(params) {
+      // 与 listAcpAgentModels 同一门禁（docs/git/commit-message-generation-config.md §4）：
+      // agentBackendAcp 能力位 + 受控注册表命中；command 不经 renderer。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      if (!resolved) throw new Error(`未知的 ACP 会话后端「${params.agentBackendId}」。`);
+      return await client.request(
+        zcodeProtocolMethods.acpGenerateText,
+        {
+          command: resolved.command,
+          ...(resolved.args ? { args: resolved.args } : {}),
+          ...(resolved.env ? { env: resolved.env } : {}),
+          cwd: params.workspacePath,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          ...(params.thoughtLevel ? { thoughtLevel: params.thoughtLevel } : {}),
+          prompt: params.prompt,
+          querySource: params.querySource,
+        },
+        zcodeAcpGenerateTextResultSchema,
+        // CLI 侧 180s 生成超时；Host 留余量覆盖 spawn/握手开销。
+        { timeoutMs: 210_000 },
+      );
     },
 
     disposeAll(): void {

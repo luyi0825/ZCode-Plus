@@ -107,8 +107,6 @@
   #zcode-cr-app .comment .cb { margin-top: 6px; }
   #zcode-cr-app .cmt-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
   #zcode-cr-app .pubbar { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
-  #zcode-cr-app .intent { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  #zcode-cr-app .intent .tab.active { color: var(--tx); background: var(--sel); box-shadow: inset 0 0 0 1px var(--selline); }
   #zcode-cr-app .pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 0 4px; color: var(--mut); font-size: 12px; }
   #zcode-cr-app .dir-actions { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
   #zcode-cr-app .planedit { width: 100%; min-height: 72px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--tx); font: inherit; font-size: 13px; }
@@ -142,6 +140,8 @@
   #zcode-cr-app .wfrow { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
   #zcode-cr-app .wfrow svg { width: 16px; height: 16px; color: var(--mut); }
   #zcode-cr-app .wfselect { background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--tx); font: inherit; font-size: 13px; }
+  #zcode-cr-app #zcr-start-overlay .wfselect { flex: 1; min-width: 200px; }
+  #zcode-cr-app #zcr-start-overlay .wfrow .small.muted { flex: none; }
   #zcode-cr-app .actionrow { display: flex; align-items: center; gap: 10px; padding: 14px; border-top: 1px solid var(--line); }
   #zcode-cr-app .note { display: flex; gap: 10px; margin-top: 14px; padding: 12px 14px; background: var(--inset); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; color: var(--mut); }
   #zcode-cr-app .note svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
@@ -152,10 +152,19 @@
   #zcode-cr-app .diff .del { color: var(--red); }
   @media (max-width: 720px) {
     #zcode-cr-app .win { flex-direction: column; }
+    #zcode-cr-app .head { flex-wrap: wrap; gap: 8px; }
+    #zcode-cr-app .head h1 { flex: 1; }
+    #zcode-cr-app .head .tabs { order: 5; width: 100%; }
+    #zcode-cr-app .head .tabs .tab { flex: 1; }
+    #zcode-cr-app .head .spacer { display: none; }
     #zcode-cr-app .side { width: 100%; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--line); }
     #zcode-cr-app .projlabel, #zcode-cr-app .side .proj { display: none; }
     #zcode-cr-app .body { flex-direction: column; }
     #zcode-cr-app .list { width: 100%; border-right: none; border-bottom: 1px solid var(--line); max-height: 240px; }
+    #zcode-cr-app .directory { flex-wrap: wrap; }
+    #zcode-cr-app .directory .dir-actions { width: 100%; justify-content: flex-start; }
+    #zcode-cr-app .mrrow { flex-wrap: wrap; row-gap: 6px; }
+    #zcode-cr-app .mrrow .btn { white-space: nowrap; }
   }
 </style>
 
@@ -190,7 +199,7 @@
     <div class="dialog" role="dialog" aria-modal="true" aria-label="评审外部 PR / 仓库">
       <div class="dlg-body">
         <h2>评审外部 PR / 仓库</h2>
-        <div class="dlg-sub">别人发来的链接。只读评审不加进项目、不落盘；要修才克隆。</div>
+        <div class="dlg-sub">别人发来的链接。只读评审不加进项目、不克隆、不改代码；会话与评审记录保存在本机。要修才克隆。</div>
         <input class="urlinput" id="zcr-url" type="text" value="github.com/acme/payments-api/pull/418" aria-label="PR 或仓库链接" />
         <div class="parsed" id="zcr-parsed">
           <div class="parsed-top">
@@ -210,7 +219,7 @@
             <button class="btn pri" type="button" id="zcr-readonly"><i data-lucide="eye" aria-hidden="true"></i>只读评审</button>
             <button class="btn" type="button" id="zcr-clone"><i data-lucide="download" aria-hidden="true"></i>克隆并评审</button>
             <div class="spacer"></div>
-            <span class="small muted">只读不落盘</span>
+            <span class="small muted">免 clone · 不改代码</span>
           </div>
         </div>
         <div class="note"><i data-lucide="info" aria-hidden="true"></i><span>评审记录归到工作台对应对象下（点该对象即加载已有问题状态）；评论发布直接用这个 PR 的 ref，不依赖当前工作区。</span></div>
@@ -223,6 +232,60 @@
     </div>
   </div>
 
+  <div class="overlay" id="zcr-start-overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="发起代码评审" style="max-width:760px">
+      <div class="dlg-body">
+        <h2 id="zcr-start-title">发起代码评审</h2>
+        <div class="dlg-sub" id="zcr-start-sub">选择本次 CR 后的处理方式</div>
+        <div class="confirm-box" id="zcr-start-mode-box" style="display:flex;flex-direction:column;gap:10px">
+          <label class="switch" style="color:var(--tx)"><input type="radio" name="zcr-start-mode" value="fix" />自己处理（CR 后本地修复）</label>
+          <label class="switch" style="color:var(--tx)"><input type="radio" name="zcr-start-mode" value="pub" />MR评论（发给作者 / 他人修）</label>
+          <label class="switch" id="zcr-start-autofix-box" hidden style="color:var(--tx)"><input type="checkbox" id="zcr-start-autofix" />完成后自动修复（直接修复，仍到「待确认」人工闸门）</label>
+          <label class="switch" id="zcr-start-autopub-box" hidden style="color:var(--tx)"><input type="checkbox" id="zcr-start-autopub" />完成后自动发表（过行级校验与优先级阈值）</label>
+          <div class="small muted">自己处理走本地修复闭环；MR评论的发现项就是可编辑评论，确认后发到 MR。本地未提交变更没有 MR，不能选 MR评论；免 clone 链接要先克隆才能自己处理。</div>
+          <div class="small" id="zcr-start-session-hint" style="border-top:1px solid var(--line);padding-top:8px"></div>
+        </div>
+        <div class="confirm-box" id="zcr-start-scope-box" hidden style="display:flex;flex-direction:column;gap:10px">
+          <div class="small muted">变更范围（项目级 CR）</div>
+          <label class="switch" style="color:var(--tx)"><input type="radio" name="zcr-start-scope" value="uncommitted" checked />未提交的内容（各目录工作区改动）</label>
+          <label class="switch" style="color:var(--tx)"><input type="radio" name="zcr-start-scope" value="branch-diff" />改动的所有内容（分支 diff）</label>
+          <div class="small muted">问题会按目录 / 仓库归属分散，回到各目录详情处理。</div>
+        </div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:12px"><i data-lucide="workflow" aria-hidden="true"></i><span class="small">工作流</span><select class="wfselect" id="zcr-start-workflow" aria-label="评审工作流"><option>内置默认（review）</option></select><span class="small muted">评审执行流程</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="puzzle" aria-hidden="true"></i><span class="small">技能</span><select class="wfselect" id="zcr-start-skill" aria-label="评审技能"><option>不使用</option><option>技能：cross-cr</option><option>技能：code-review-ocr</option></select><span class="small muted">并入评审首条输入</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="plug" aria-hidden="true"></i><span class="small">ACP</span><select class="wfselect" id="zcr-start-acp" aria-label="ACP 后端"><option>内置 Agent</option><option>ACP：qoder</option><option>ACP：claude-code</option></select><span class="small muted">会话主 agent 执行端</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="cpu" aria-hidden="true"></i><span class="small">模型</span><select class="wfselect" id="zcr-start-model" aria-label="会话模型"><option>默认模型</option><option>kimi-k3.1-pro</option><option>claude-sonnet-4-5</option><option>gpt-5-codex</option></select><i data-lucide="brain" aria-hidden="true" style="margin-left:12px"></i><span class="small">思考程度</span><select class="wfselect" id="zcr-start-thinking" aria-label="思考程度"></select></div>
+        <div style="margin-top:10px"><textarea class="urlinput" id="zcr-start-prompt" style="font-family:inherit;min-height:60px" placeholder="自定义提示词（可选）：重点看并发与鉴权；忽略命名 nit…"></textarea><div class="small muted" id="zcr-start-save-hint" style="margin-top:4px">这里的修改只对本次评审生效，不会保存；要改默认配置请用仓库 / 项目的「编辑 CR」。</div></div>
+      </div>
+      <div class="dlg-foot">
+        <span id="zcr-start-foot-hint">只读评审会话 · 发现项按所选路径分组</span>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="zcr-start-cancel">取消</button>
+        <button class="btn pri" type="button" id="zcr-start-confirm"><i data-lucide="sparkles" aria-hidden="true"></i><span id="zcr-start-confirm-text">开始评审</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="zcr-issue-overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="问题详情" style="max-width:680px">
+      <div class="dlg-body">
+        <div style="display:flex;align-items:center;gap:10px"><h2 id="zcr-issue-title" style="flex:1;min-width:0;margin:0"></h2><span class="badge" id="zcr-issue-state"></span></div>
+        <div class="dlg-sub" id="zcr-issue-meta"></div>
+        <div class="confirm-box"><div class="small muted">问题</div><div id="zcr-issue-desc" style="margin-top:6px"></div></div>
+        <div id="zcr-issue-suggestion-box" style="margin-top:12px"><div class="small muted">修复建议</div><textarea class="planedit" id="zcr-issue-suggestion" style="margin-top:6px"></textarea><div class="small muted" id="zcr-issue-suggestion-hint" style="margin-top:4px"></div></div>
+        <div id="zcr-issue-plan-box" style="margin-top:12px"><div class="small muted">修复方案</div><div id="zcr-issue-plan" style="margin-top:6px" class="fd"></div><div class="diff" id="zcr-issue-diff" hidden></div></div>
+        <div id="zcr-issue-comment-box" hidden><div class="small muted" style="margin-top:12px">MR评论</div><textarea class="planedit" id="zcr-issue-comment" style="margin-top:6px"></textarea><div class="small muted" style="margin-top:4px">这条问题要发给别人修；评论内容可直接修改，确认发布后转入 Git 评论，与本地的修复方案无关。</div></div>
+      </div>
+      <div class="dlg-foot">
+        <span id="zcr-issue-foot-hint">问题 / 建议 / 方案按问题留痕，可追溯</span>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="zcr-issue-close">关闭</button>
+        <button class="btn pri" type="button" id="zcr-issue-save" hidden><i data-lucide="check" aria-hidden="true"></i>保存建议</button>
+        <button class="btn pri" type="button" id="zcr-issue-save-comment" hidden><i data-lucide="check" aria-hidden="true"></i>保存评论</button>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay" id="zcr-pub-overlay" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-label="发布评论确认" style="max-width:480px">
       <div class="dlg-body">
@@ -230,9 +293,8 @@
         <div class="dlg-sub" id="zcr-pub-sub">hrod-ng MR!128 · 修复登录校验</div>
         <div class="confirm-box">
           <div id="zcr-pub-count" style="font-weight:500">将发布 2 条评论</div>
-          <div class="small muted" style="margin-top:6px">你是 reviewer，把问题发回仓库给别人修。行级先过 commit 一致性 + 行可锚定校验；不可锚定降级文件级并提示。</div>
+          <div class="small muted" style="margin-top:6px">你是 reviewer，把问题发回仓库给别人修。行级先过 commit 一致性 + 行可锚定校验；不可锚定降级文件级并提示。自动发表授权在「发起 CR」弹窗勾选。</div>
         </div>
-        <label class="switch"><input type="checkbox" id="zcr-pub-auto" />以后对这个 MR 自动发表（仅 AI 发现项）</label>
       </div>
       <div class="dlg-foot">
         <div class="spacer"></div>
@@ -297,9 +359,9 @@
   var detailEl = root.querySelector("#zcr-detail");
 
   var records = [
-    { id: "r1", label: "MR", badge: "mr", title: "hrod-ng MR!128", desc: "修复登录校验 · 已评审", repo: "hrod-ng", mr: "!128", mrTitle: "修复登录校验", handlingMode: "pub" },
-    { id: "r2", label: "本地", badge: "local", local: true, title: "本地未暂存", desc: "GitPane 重构 · 已评审", repo: "ZCode", mr: null, mrTitle: "GitPane 重构（本地 diff）", handlingMode: "fix" },
-    { id: "r3", label: "外部", badge: "ext", title: "payments-api #418", desc: "外部链接 · 已评审", repo: "payments-api", mr: "#418", mrTitle: "Fix idempotency key for retries", handlingMode: "pub", canFix: false }
+    { id: "r1", label: "MR", badge: "mr", title: "hrod-ng MR!128", desc: "修复登录校验 · 已评审", repo: "hrod-ng", mr: "!128", mrTitle: "修复登录校验", handlingMode: "pub", ctxPct: 74 },
+    { id: "r2", label: "本地", badge: "local", local: true, title: "本地未暂存", desc: "GitPane 重构 · 已评审", repo: "ZCode", mr: null, mrTitle: "GitPane 重构（本地 diff）", handlingMode: "fix", ctxPct: 46 },
+    { id: "r3", label: "外部", badge: "ext", title: "payments-api #418", desc: "外部链接 · 已评审", repo: "payments-api", mr: "#418", mrTitle: "Fix idempotency key for retries", handlingMode: "pub", canFix: false, ctxPct: 31 }
   ];
   var repos = [
     { id: "zcode", name: "ZCode", kind: "本地", path: "D:/workspace/ZCode", starred: true, mrs: [
@@ -369,9 +431,10 @@
   function fClosed(f) { return f.state === "ignored" || f.state === "dismissed"; }
   function fPublished(f) { return f.state === "published"; }
   function fOpen(f) { return !fResolved(f) && !fClosed(f) && !fPublished(f); }
+  function findingComment(f) { return f.commentText || "[" + f.label + "] " + f.title + "：" + f.desc; }
   function publishFinding(f) {
     f.state = "published"; f.checked = false;
-    comments.push({ id: "c" + Date.now() + Math.random().toString(36).slice(2, 5), author: "我（AI CR）", time: "刚刚", loc: f.loc, discussionId: "d" + f.id, body: "[" + f.label + "] " + f.title + "：" + f.desc, resolved: false, checked: false, fixState: "open", fixPlan: "", fixDiff: "" });
+    comments.push({ id: "c" + Date.now() + Math.random().toString(36).slice(2, 5), author: "我（AI CR）", time: "刚刚", loc: f.loc, discussionId: "d" + f.id, body: findingComment(f), resolved: false, checked: false, fixState: "open", fixPlan: "", fixDiff: "" });
   }
   var comments = [
     { id: "c1", author: "zhang.wei", time: "2 小时前", loc: "login.ts:42", discussionId: "d1", body: "这里确实要判空，我之前也踩过。", resolved: false, checked: false, fixState: "open", fixPlan: "", fixDiff: "" },
@@ -389,14 +452,40 @@
     { file: "src/git/DiffViewer.tsx", add: 50, del: 10 }
   ];
   var reviewed = { r1: true, r2: true, r3: true };
+  var WORKFLOWS = ["内置默认（review）"];
+  var SKILLS = ["不使用", "技能：cross-cr", "技能：code-review-ocr"];
+  var ACPS = ["内置 Agent", "ACP：qoder", "ACP：claude-code"];
+  var MODELS = ["默认模型", "kimi-k3.1-pro", "claude-sonnet-4-5", "gpt-5-codex"];
+  // 思考程度跟随模型能力：不同模型支持不同推理档位，由模型决定选项，不写死。
+  var THINKING_BY_MODEL = {
+    "默认模型": ["默认思考"],
+    "kimi-k3.1-pro": ["默认思考", "低", "中", "高"],
+    "claude-sonnet-4-5": ["默认思考", "中", "高"],
+    "gpt-5-codex": ["默认思考", "低", "中"]
+  };
+  function thinkingOptionsFor(model) { return THINKING_BY_MODEL[model] || ["默认思考"]; }
+  function refreshThinkingOptions() {
+    var modelSel = root.querySelector("#zcr-start-model");
+    var thinkSel = root.querySelector("#zcr-start-thinking");
+    var opts = thinkingOptionsFor(modelSel.value);
+    var cur = thinkSel.value;
+    thinkSel.innerHTML = opts.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join("");
+    thinkSel.value = opts.indexOf(cur) >= 0 ? cur : opts[0];
+  }
+  function defaultCrConfig() { return { workflow: WORKFLOWS[0], skill: SKILLS[0], acp: ACPS[0], model: MODELS[0], thinking: "默认思考", customPrompt: "" }; }
+  // 仓库 / 项目级持久配置；发起时的临时修改不写回这里。
+  var repoConfigs = { hrod: { workflow: WORKFLOWS[0], skill: "技能：cross-cr", acp: ACPS[0], model: MODELS[0], thinking: "默认思考", customPrompt: "" } };
+  var projectConfigs = {};
   var PROBLEM_PAGE_SIZE = 5;
-  var state = { mode: "repos", repo: "hrod", project: "zcode", detailRecord: null, sub: "diff", auto: false, runningFor: null, filter: "all", fixTargets: [], fixDrafts: [], replyFor: null, planTarget: null, repoQuery: "", repoStarOnly: false, mrQuery: "", mrStarOnly: false, customPrompt: "", promptOpen: false, findingPage: 1, commentPage: 1 };
+  var state = { mode: "repos", repo: "hrod", project: "zcode", detailRecord: null, sub: "diff", runningFor: null, filter: "all", fixTargets: [], fixDrafts: [], replyFor: null, planTarget: null, repoQuery: "", repoStarOnly: false, mrQuery: "", mrStarOnly: false, findingPage: 1, commentPage: 1, startTargetId: null };
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function icons() { if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } }); }
   function currentRecId() { return state.detailRecord; }
   function findRec(id) { return records.filter(function (r) { return r.id === id; })[0]; }
+  function openRecord(id) { state.detailRecord = id; state.findingPage = 1; state.commentPage = 1; state.filter = "all"; }
   function handlingOf(rec) { return rec.handlingMode || (rec.local || rec.repo === "ZCode" ? "fix" : "pub"); }
+  function problemTabOf(rec) { return handlingOf(rec) === "pub" && !rec.local ? "publish" : "findings"; }
   function canFixRecord(rec) { return rec.badge !== "ext" || rec.canFix === true; }
   function pager(kind, total, page) {
     if (total <= PROBLEM_PAGE_SIZE) return "";
@@ -423,11 +512,13 @@
       rs.sort(function (a, b) { return (b.starred ? 1 : 0) - (a.starred ? 1 : 0); });
       if (!rs.length) h += '<div class="empty" style="padding:20px">无匹配仓库</div>';
       rs.forEach(function (rp) {
-        h += '<div class="card' + (state.repo === rp.id ? ' sel' : '') + '" data-repo="' + rp.id + '"><div class="t"><button class="star' + (rp.starred ? ' on' : '') + '" type="button" data-starr="' + rp.id + '" aria-label="标星"><i data-lucide="star" aria-hidden="true"></i></button><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(rp.name) + '<span class="badge">' + rp.kind + '</span></div><div class="d">' + esc(rp.path) + '</div></div>';
+        h += '<div class="card' + (state.repo === rp.id ? ' sel' : '') + '" data-repo="' + rp.id + '"><div class="t"><button class="star' + (rp.starred ? ' on' : '') + '" type="button" data-starr="' + rp.id + '" aria-label="标星"><i data-lucide="star" aria-hidden="true"></i></button><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(rp.name) + '<span class="badge">' + rp.kind + '</span><button class="btn xs" type="button" data-cfgrepo="' + rp.id + '" style="margin-left:auto"><i data-lucide="settings-2" aria-hidden="true"></i>编辑 CR</button></div><div class="d">' + esc(rp.path) + '</div></div>';
       });
       listEl.innerHTML = h;
       listEl.querySelectorAll("[data-repo]").forEach(function (el) { el.addEventListener("click", function () { state.repo = el.getAttribute("data-repo"); state.detailRecord = null; state.mrQuery = ""; render(); }); });
       listEl.querySelectorAll("[data-starr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var rp = repos.filter(function (x) { return x.id === el.getAttribute("data-starr"); })[0]; rp.starred = !rp.starred; render(); }); });
+      listEl.querySelectorAll("[data-cfgrepo]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("repo", el.getAttribute("data-cfgrepo")); }); });
+      listEl.querySelectorAll("[data-cfgproj]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("project", el.getAttribute("data-cfgproj")); }); });
       var so = listEl.querySelector("#zcr-repo-staronly"); if (so) so.addEventListener("change", function () { state.repoStarOnly = so.checked; render(); });
       var si = listEl.querySelector("#zcr-repo-search"); if (si) si.addEventListener("input", function () { state.repoQuery = si.value; render(); var ni = listEl.querySelector("#zcr-repo-search"); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
     } else {
@@ -436,26 +527,28 @@
         var rn = pj.repos.filter(function (r) { return !r.skipped; }).length;
         var cn = pj.repos.filter(function (r) { return r.changed; }).length;
         var pc = projCounts(pj);
-        h += '<div class="card' + (state.project === pj.id ? ' sel' : '') + '" data-proj="' + pj.id + '"><div class="t"><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(pj.name) + '</div><div class="d">' + rn + ' 个仓库 · ' + cn + ' 个有变更</div><div class="d">问题 ' + pc.total + ' · <span style="color:var(--org)">未解决 ' + pc.unres + '</span> · <span style="color:var(--grn)">已解决 ' + pc.fixed + '</span></div></div>';
+        h += '<div class="card' + (state.project === pj.id ? ' sel' : '') + '" data-proj="' + pj.id + '"><div class="t"><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(pj.name) + '<button class="btn xs" type="button" data-cfgproj="' + pj.id + '" style="margin-left:auto"><i data-lucide="settings-2" aria-hidden="true"></i>编辑 CR</button></div><div class="d">' + rn + ' 个仓库 · ' + cn + ' 个有变更</div><div class="d">问题 ' + pc.total + ' · <span style="color:var(--org)">未解决 ' + pc.unres + '</span> · <span style="color:var(--grn)">已解决 ' + pc.fixed + '</span></div></div>';
       });
       listEl.innerHTML = h;
       listEl.querySelectorAll("[data-proj]").forEach(function (el) { el.addEventListener("click", function () { state.project = el.getAttribute("data-proj"); state.detailRecord = null; render(); }); });
+      listEl.querySelectorAll("[data-cfgproj]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("project", el.getAttribute("data-cfgproj")); }); });
     }
   }
 
   function pubBar(rec) {
     var base = recordFindings(rec);
-    var handling = handlingOf(rec);
     var nFix = base.filter(function (f) { return f.checked && fOpen(f) && f.disp === "fix"; }).length;
     var nPub = base.filter(function (f) { return f.checked && fOpen(f) && f.disp === "pub"; }).length;
-    var disFix = nFix === 0 || !canFixRecord(rec) ? " disabled" : "";
-    var disPub = nPub === 0 ? " disabled" : "";
-    var fixBtns = '<button class="btn' + (handling === "fix" ? " pri" : "") + '" type="button" id="zcr-fix-direct-btn"' + disFix + '><i data-lucide="wrench" aria-hidden="true"></i>直接修复（' + nFix + '）</button>' +
-      '<button class="btn' + (handling === "fix" ? " pri" : "") + '" type="button" id="zcr-fix-plan-btn"' + disFix + '><i data-lucide="list-checks" aria-hidden="true"></i>出方案（' + nFix + '）</button>';
-    if (rec && rec.local) {
-      return '<div class="pubbar"><span class="small muted">本地变更未关联 MR · 不发表评论</span><div class="spacer"></div>' + fixBtns + '</div>';
+    if (state.sub === "publish") {
+      var disPub = nPub === 0 ? " disabled" : "";
+      var autoHint = rec.autoPublish ? '<span class="small" style="color:var(--grn)">发起时已授权自动发表（过行级校验与阈值）</span>' : '<span class="small muted">自动发表未授权 · 勾选后需逐条确认发布</span>';
+      return '<div class="pubbar">' + autoHint + '<div class="spacer"></div><button class="btn pri" type="button" id="zcr-publish"' + disPub + '><i data-lucide="send" aria-hidden="true"></i>发布到 MR（' + nPub + '）</button></div>';
     }
-    return '<div class="pubbar"><label class="switch"><input type="checkbox" id="zcr-auto"' + (state.auto ? " checked" : "") + ' />完成后自动发表</label><div class="spacer"></div>' + fixBtns + '<button class="btn' + (handling === "pub" ? " pri" : "") + '" type="button" id="zcr-publish"' + disPub + '><i data-lucide="send" aria-hidden="true"></i>发布到 MR（' + nPub + '）</button></div>';
+    var disFix = nFix === 0 || !canFixRecord(rec) ? " disabled" : "";
+    var fixHint = rec.autoFix ? '<span class="small" style="color:var(--grn)">发起时已授权自动修复（到待确认闸门）</span>' : '<span class="small muted">勾选后手动修复 / 出方案</span>';
+    var fixBtns = '<button class="btn" type="button" id="zcr-fix-direct-btn"' + disFix + '><i data-lucide="wrench" aria-hidden="true"></i>直接修复（' + nFix + '）</button>' +
+      '<button class="btn pri" type="button" id="zcr-fix-plan-btn"' + disFix + '><i data-lucide="list-checks" aria-hidden="true"></i>出方案（' + nFix + '）</button>';
+    return '<div class="pubbar">' + fixHint + '<div class="spacer"></div>' + fixBtns + '</div>';
   }
 
   function renderRecordDetail(recId) {
@@ -465,14 +558,9 @@
     var running = state.runningFor === rec.id;
     var backBtn = '<button class="btn ghost" type="button" id="zcr-back" aria-label="返回对象列表"><i data-lucide="arrow-left" aria-hidden="true"></i></button>';
     var head = '<div class="dhead">' + backBtn + '<h2>' + esc(rec.title) + ' · ' + esc(rec.mrTitle) + '</h2><span class="badge ' + rec.badge + '">' + esc(rec.label) + '</span></div>';
-    var handling = handlingOf(rec);
-    var reviewBar = '<div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-bottom:12px"><i data-lucide="sparkles" aria-hidden="true"></i><span class="small">评审工作流</span><select class="wfselect" aria-label="评审工作流"><option>内置默认（review）</option><option>技能：cross-cr</option><option>技能：code-review-ocr</option></select><span class="small" style="margin-left:8px">CR 后</span><div class="tabs intent" aria-label="CR 后处理方式">' +
-      '<button class="tab' + (handling === "fix" ? " active" : "") + '" type="button" data-handling="fix"' + (!canFixRecord(rec) ? " disabled" : "") + '>本地修复</button>' +
-      '<button class="tab' + (handling === "pub" ? " active" : "") + '" type="button" data-handling="pub"' + (rec.local ? " disabled" : "") + '>发布评论</button></div>' +
-      (!canFixRecord(rec) ? '<span class="small muted">免 clone 为只读；本地修复需先克隆</span>' : '') + '<div class="spacer"></div>' +
-      (running ? '<span class="small" style="color:var(--org)">AI 评审中…（只读会话' + (state.customPrompt ? '·含自定义提示词' : '') + '）</span>' : '<button class="btn pri" type="button" id="zcr-aicr"><i data-lucide="sparkles" aria-hidden="true"></i>' + (isReviewed ? '重新评审' : '让 AI CR') + '</button>') + '</div>';
-    var promptBar = '<div style="margin-bottom:12px"><button class="btn xs ghost" type="button" id="zcr-prompt-toggle"><i data-lucide="pencil-line" aria-hidden="true"></i>自定义提示词' + (state.customPrompt ? '（已设置）' : '') + '</button>' +
-      (state.promptOpen ? '<textarea class="urlinput" id="zcr-prompt-text" style="font-family:inherit;min-height:70px;margin-top:6px" placeholder="追加你自己的评审要求，并入评审首条输入。如：重点看并发与鉴权；忽略命名 nit；按团队规范检查错误处理…">' + esc(state.customPrompt) + '</textarea><div class="small muted" style="margin-top:4px">自定义提示词与所选工作流合并进评审首条输入；只读约束不被覆盖。</div>' : '') + '</div>';
+    // 详情页不再放配置编辑；配置入口收敛到仓库/项目「编辑 CR」与发起弹窗。
+    var runCfg = rec.runConfig || recordBaseConfig(rec);
+    var runHint = running ? '<div class="small" style="color:var(--org);margin-bottom:12px"><i data-lucide="sparkles" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"></i> AI 评审中…（' + esc(runCfg.acp || ACPS[0]) + ' · ' + esc(runCfg.model || MODELS[0]) + ' · 思考:' + esc(runCfg.thinking || "默认思考") + (runCfg.customPrompt ? '·含自定义提示词' : '') + '）</div>' : '';
     var prob = comments.filter(function (c) { return !c.reply; });
     var gitUnres = prob.filter(function (c) { return !c.resolved; }).length;
     var gitRes = prob.length - gitUnres;
@@ -481,6 +569,8 @@
     var cRecheck = prob.filter(function (c) { return c.fixState === "recheck"; }).length;
     var cFixed = prob.filter(function (c) { return c.fixState === "fixed"; }).length;
     var rf = recordFindings(rec);
+    var ownRf = rf.filter(function (f) { return f.disp === "fix"; });
+    var publishRf = rf.filter(function (f) { return f.disp === "pub" && !fPublished(f) && !fClosed(f); });
     var aiOpen = isReviewed ? rf.filter(function (f) { return f.state === "open"; }).length : 0;
     var aiFixing = isReviewed ? rf.filter(function (f) { return f.state === "fixing"; }).length : 0;
     var aiRecheck = isReviewed ? rf.filter(function (f) { return f.state === "recheck"; }).length : 0;
@@ -492,14 +582,15 @@
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="small" style="min-width:64px"><strong>CR 问题</strong></span><span class="badge fs">待修复 ' + aiOpen + '</span>' + (aiFixing ? '<span class="badge fix">修复中 ' + aiFixing + '</span>' : '') + '<span class="badge wait">待确认 ' + aiRecheck + '</span><span class="badge ok">已修复 ' + aiFixed + '</span>' + (aiPub ? '<span class="badge mr">已发布 ' + aiPub + '</span>' : '') + (aiClosed ? '<span class="badge">已关闭 ' + aiClosed + '</span>' : '') + '<span class="small muted">本地修复状态机</span></div>' +
       '<div style="display:flex;align-items:center;gap:8px"><span class="small muted">筛选当前页签</span><div class="tabs" style="padding:2px">' +
       '<button class="tab' + (state.filter === "all" ? " active" : "") + '" data-filter="all" type="button">全部</button>' +
-      '<button class="tab' + (state.filter === "unres" ? " active" : "") + '" data-filter="unres" type="button">未解决</button>' +
-      '<button class="tab' + (state.filter === "res" ? " active" : "") + '" data-filter="res" type="button">已解决</button>' +
+      '<button class="tab' + (state.filter === "unres" ? " active" : "") + '" data-filter="unres" type="button">' + (state.sub === "publish" ? "MR评论" : "未解决") + '</button>' +
+      (state.sub === "publish" ? "" : '<button class="tab' + (state.filter === "res" ? " active" : "") + '" data-filter="res" type="button">已解决</button>') +
       '</div></div></div>';
+    var hasMr = !rec.local && !!rec.mr;
     var subs = '<div class="subtabs" role="tablist">' +
       '<button class="subtab' + (state.sub === "diff" ? " active" : "") + '" data-sub="diff" type="button">代码变更</button>' +
-      '<button class="subtab' + (state.sub === "comments" ? " active" : "") + '" data-sub="comments" type="button">Git 评论 (' + comments.length + ')</button>' +
-      '<button class="subtab' + (state.sub === "findings" ? " active" : "") + '" data-sub="findings" type="button">AI 发现项 (' + (isReviewed ? rf.length : 0) + ')</button>' +
-      '<button class="subtab' + (state.sub === "drafts" ? " active" : "") + '" data-sub="drafts" type="button">草稿</button>' +
+      (hasMr ? '<button class="subtab' + (state.sub === "comments" ? " active" : "") + '" data-sub="comments" type="button">Git 评论 (' + comments.length + ')</button>' : '') +
+      '<button class="subtab' + (state.sub === "findings" ? " active" : "") + '" data-sub="findings" type="button">CR问题(' + (isReviewed ? ownRf.length : 0) + ')</button>' +
+      (hasMr ? '<button class="subtab' + (state.sub === "publish" ? " active" : "") + '" data-sub="publish" type="button">MR评论(' + (isReviewed ? publishRf.length : 0) + ')</button>' : '') +
       '</div>';
     var body = "";
     if (state.sub === "diff") {
@@ -521,14 +612,16 @@
         }
         var platBadge = c.resolved ? '<span class="badge ok" data-tooltip="平台 API 解决态">已解决</span>' : '<span class="badge fix" data-tooltip="平台 API 解决态">待解决</span>';
         var fixBadge = '<span class="badge ' + fsBadgeClass(c.fixState) + '" data-tooltip="本地修复流水线状态"><i data-lucide="wrench" aria-hidden="true" style="width:11px;height:11px;vertical-align:-1px"></i> ' + FSTATE[c.fixState] + '</span>';
+        // 主操作放卡头右上角，次要操作（回复 / Resolve）留在底部动作行。
+        var mainAct = "";
+        if (c.fixState === "open") mainAct = '<button class="btn xs" type="button" data-cfix="' + c.id + '"' + (!canFixRecord(rec) ? ' disabled' : '') + ' style="margin-left:auto"><i data-lucide="wrench" aria-hidden="true"></i>' + (!canFixRecord(rec) ? '克隆后修复' : '让 AI 修复') + '</button>';
+        else if (c.fixState === "recheck") mainAct = '<button class="btn xs pri" type="button" data-cplan="' + c.id + '" style="margin-left:auto"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案 · 待确认</button>';
+        else if (c.fixState === "fixed") mainAct = '<button class="btn xs" type="button" data-cplan="' + c.id + '" style="margin-left:auto"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案</button>';
         var acts = "";
-        if (c.fixState === "open") acts += '<button class="btn xs" type="button" data-cfix="' + c.id + '"><i data-lucide="wrench" aria-hidden="true"></i>让 AI 修复</button>';
-        else if (c.fixState === "fixing") acts += '<span class="small" style="color:var(--org)">AI 修复中…</span>';
-        else if (c.fixState === "recheck") acts += '<button class="btn xs pri" type="button" data-cplan="' + c.id + '"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案 · 待确认</button>';
-        else acts += '<button class="btn xs" type="button" data-cplan="' + c.id + '"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案</button>';
+        if (c.fixState === "fixing") acts += '<span class="small" style="color:var(--org)">AI 修复中…</span>';
         acts += '<button class="btn xs" type="button" data-creply="' + c.id + '"><i data-lucide="reply" aria-hidden="true"></i>回复</button>';
         acts += '<button class="btn xs" type="button" data-cres="' + c.id + '"><i data-lucide="check-circle" aria-hidden="true"></i>' + (c.resolved ? '取消解决' : 'Resolve（API）') + '</button>';
-        body += '<div class="comment" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-ccheck="' + c.id + '"' + (c.checked ? " checked" : "") + ' style="margin-top:3px;width:16px;height:16px;accent-color:var(--blu);cursor:pointer" aria-label="选择评论" /><div style="flex:1;min-width:0"><div class="ch"><i data-lucide="message-square" aria-hidden="true" style="width:14px;height:14px"></i><strong style="color:var(--tx)">' + esc(c.author) + '</strong><span>' + esc(c.time) + '</span>' + (c.loc ? '<span class="badge">' + esc(c.loc) + '</span>' : '<span class="badge">PR 级</span>') + platBadge + fixBadge + '</div><div class="cb">' + esc(c.body) + '</div>' +
+        body += '<div class="comment" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-ccheck="' + c.id + '"' + (c.checked ? " checked" : "") + ' style="margin-top:3px;width:16px;height:16px;accent-color:var(--blu);cursor:pointer" aria-label="选择评论" /><div style="flex:1;min-width:0"><div class="ch"><i data-lucide="message-square" aria-hidden="true" style="width:14px;height:14px"></i><strong style="color:var(--tx)">' + esc(c.author) + '</strong><span>' + esc(c.time) + '</span>' + (c.loc ? '<span class="badge">' + esc(c.loc) + '</span>' : '<span class="badge">PR 级</span>') + platBadge + fixBadge + mainAct + '</div><div class="cb">' + esc(c.body) + '</div>' +
           (c.fixPlan ? '<div class="fd" style="margin-top:6px;color:var(--grn)">修复方案：' + esc(c.fixPlan) + '</div>' : '') +
           (c.userNote ? '<div class="fd" style="margin-top:4px;color:var(--blu)">我的补充：' + esc(c.userNote) + '</div>' : '') +
           '<div class="cmt-actions">' + acts + '</div>' +
@@ -537,78 +630,63 @@
       });
       body += pager("comments", cs.length, state.commentPage);
       var cn = comments.filter(function (c) { return c.checked; }).length;
-      var cdis = cn === 0 ? " disabled" : "";
+      var cdis = cn === 0 || !canFixRecord(rec) ? " disabled" : "";
       body += '<div class="pubbar"><span class="small muted">勾选评论批量修复</span><div class="spacer"></div><button class="btn" type="button" id="zcr-cfix-direct"' + cdis + '><i data-lucide="wrench" aria-hidden="true"></i>直接修复（' + cn + '）</button><button class="btn" type="button" id="zcr-cfix-plan"' + cdis + '><i data-lucide="list-checks" aria-hidden="true"></i>出方案（' + cn + '）</button></div>';
-    } else if (state.sub === "findings") {
+    } else if (state.sub === "findings" || state.sub === "publish") {
       if (!isReviewed) {
-        body += '<div class="empty">尚未评审。<br />点上方「让 AI CR」发起评审，AI 发现项会出现在这里。</div>';
+        body += '<div class="empty">尚未评审。<br />点「发起 CR」，在弹窗中勾选处理方式后开始。</div>';
       } else {
         var findCard = function (f) {
           var stCls = fPublished(f) ? "mr" : (fClosed(f) ? "" : fsBadgeClass(f.state));
+          // 主操作放卡头右上角；切换意图 / 忽略等次要操作留在底部。
+          var mainAct = "";
           var acts = "";
           if (f.state === "open") {
-            if (f.disp === "fix") acts += '<button class="btn xs" type="button" data-ffix="' + f.id + '"><i data-lucide="wrench" aria-hidden="true"></i>让 AI 修复</button>';
-            else acts += '<button class="btn xs" type="button" data-fpub="' + f.id + '"><i data-lucide="send" aria-hidden="true"></i>发布到 Git</button>';
-            acts += '<button class="btn xs ghost" type="button" data-fdisp="' + f.id + '"><i data-lucide="repeat" aria-hidden="true"></i>' + (f.disp === "fix" ? "改为发布评论" : "改为自己修复") + '</button>';
+            if (f.disp === "fix") mainAct = '<button class="btn xs" type="button" data-ffix="' + f.id + '"' + (!canFixRecord(rec) ? ' disabled' : '') + ' style="margin-left:auto"><i data-lucide="wrench" aria-hidden="true"></i>' + (!canFixRecord(rec) ? '克隆后修复' : '让 AI 修复') + '</button>';
+            else mainAct = '<button class="btn xs" type="button" data-fpub="' + f.id + '" style="margin-left:auto"><i data-lucide="send" aria-hidden="true"></i>发布到 Git</button>';
+            if (!rec.local) acts += '<button class="btn xs ghost" type="button" data-fdisp="' + f.id + '"><i data-lucide="repeat" aria-hidden="true"></i>' + (f.disp === "fix" ? "改为发布评论" : "改为自己修复") + '</button>';
             acts += '<button class="btn xs" type="button" data-fign="' + f.id + '">忽略</button>';
           } else if (f.state === "fixing") {
             acts += '<span class="small" style="color:var(--org)">AI 修复中…</span>';
           } else if (f.state === "recheck") {
-            acts += '<button class="btn xs pri" type="button" data-fplan="' + f.id + '"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案 · 待确认</button>';
+            mainAct = '<button class="btn xs pri" type="button" data-fplan="' + f.id + '" style="margin-left:auto"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案 · 待确认</button>';
           } else if (f.state === "fixed") {
-            acts += '<button class="btn xs" type="button" data-fplan="' + f.id + '"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案</button>';
+            mainAct = '<button class="btn xs" type="button" data-fplan="' + f.id + '" style="margin-left:auto"><i data-lucide="file-check" aria-hidden="true"></i>查看修复方案</button>';
           }
-          return '<div class="find"><input type="checkbox" data-fid="' + f.id + '"' + (f.checked ? " checked" : "") + ' aria-label="选择 ' + esc(f.title) + '" /><div style="flex:1"><div class="ft"><span class="pri ' + f.pri + '">' + f.label + '</span>' + esc(f.title) + '<span class="badge ' + stCls + '">' + FSTATE[f.state] + '</span><span class="badge">' + esc(f.repo) + '</span></div><div class="fd">' + esc(f.loc) + ' · ' + esc(f.desc) + '</div>' + (f.fixPlan ? '<div class="fd" style="margin-top:4px;color:var(--grn)">修复方案：' + esc(f.fixPlan) + '</div>' : '') + (f.userNote ? '<div class="fd" style="margin-top:4px;color:var(--blu)">我的补充：' + esc(f.userNote) + '</div>' : '') + (acts ? '<div class="cmt-actions">' + acts + '</div>' : '') + '</div></div>';
+          var draftEditor = state.sub === "publish" && f.state === "open" ? '<div class="fd" style="margin-top:10px">MR评论内容（可直接修改，无需另建草稿）</div><textarea class="planedit note-input" data-comment-draft="' + f.id + '" aria-label="编辑MR评论">' + esc(findingComment(f)) + '</textarea>' : '';
+          return '<div class="find" data-fissue="' + f.id + '" style="cursor:pointer"><input type="checkbox" data-fid="' + f.id + '"' + (f.checked ? " checked" : "") + ' aria-label="选择 ' + esc(f.title) + '" /><div style="flex:1"><div class="ft"><span class="pri ' + f.pri + '">' + f.label + '</span>' + esc(f.title) + '<span class="badge ' + stCls + '">' + FSTATE[f.state] + '</span><span class="badge">' + esc(f.repo) + '</span>' + mainAct + '</div><div class="fd">' + esc(f.loc) + ' · ' + esc(f.desc) + '</div>' + (f.fixPlan ? '<div class="fd" style="margin-top:4px;color:var(--grn)">修复方案：' + esc(f.fixPlan) + '</div>' : '') + (f.userNote ? '<div class="fd" style="margin-top:4px;color:var(--blu)">我的补充：' + esc(f.userNote) + '</div>' : '') + draftEditor + (acts ? '<div class="cmt-actions">' + acts + '</div>' : '') + '</div></div>';
         };
-        var fs = rf.filter(function (f) { return state.filter === "all" || (state.filter === "unres" ? fOpen(f) : fResolved(f)); });
-        if (!fs.length) body += '<div class="empty">无符合筛选的发现项</div>';
-        // 先按处理意图排序再分页；勾选保存在问题本身，翻页不会丢失批量操作范围。
-        var fixG = fs.filter(function (f) { return fOpen(f) && f.disp === "fix"; });
-        var pubG = fs.filter(function (f) { return fOpen(f) && f.disp === "pub"; });
+        var tabRf = state.sub === "publish" ? publishRf : ownRf;
+        var fs = tabRf.filter(function (f) { return state.filter === "all" || (state.filter === "unres" ? fOpen(f) : fResolved(f)); });
+        if (!fs.length) body += '<div class="empty">' + (state.sub === "publish" ? '暂无 MR评论。<br />已发布内容请查看「Git 评论」。' : '无符合筛选的 CR 问题') + '</div>';
+        // 当前页签只承接一种处理意图；未处理项排在前面，勾选跨页保留。
+        var activeG = fs.filter(fOpen);
         var doneG = fs.filter(function (f) { return !fOpen(f); });
-        var orderedFs = fixG.concat(pubG, doneG);
+        var orderedFs = activeG.concat(doneG);
         var fPages = Math.max(1, Math.ceil(orderedFs.length / PROBLEM_PAGE_SIZE));
         if (state.findingPage > fPages) state.findingPage = fPages;
         var fStart = (state.findingPage - 1) * PROBLEM_PAGE_SIZE;
         var pageFs = orderedFs.slice(fStart, fStart + PROBLEM_PAGE_SIZE);
-        var pageFix = pageFs.filter(function (f) { return fOpen(f) && f.disp === "fix"; });
-        var pagePub = pageFs.filter(function (f) { return fOpen(f) && f.disp === "pub"; });
-        var pageDone = pageFs.filter(function (f) { return !fOpen(f); });
-        var groupHead = function (icon, label, n, hint) {
-          return '<div class="listhead" style="padding:8px 2px 6px"><span><i data-lucide="' + icon + '" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"></i> ' + label + '（' + n + '）</span><span class="small muted">' + hint + '</span></div>';
-        };
-        if (pageFix.length) { body += groupHead("wrench", "需自己修复", fixG.length, "勾选后直接修复 / 出方案"); pageFix.forEach(function (f) { body += findCard(f); }); }
-        if (pagePub.length) { body += groupHead("send", "需发布评论", pubG.length, "我是 reviewer，发回仓库给作者修"); pagePub.forEach(function (f) { body += findCard(f); }); }
-        if (pageDone.length) { body += groupHead("check-circle", "已处理", doneG.length, "已修复 / 已发布 / 已关闭"); pageDone.forEach(function (f) { body += findCard(f); }); }
+        body += '<div class="small muted" style="margin:4px 0 10px">' + (state.sub === "publish" ? 'MR评论：发现项即评论，内容可直接修改，勾选后确认发布；发布成功转入 Git 评论。' : 'CR问题：需要自己修复的发现项，勾选后直接修复或出方案，修复确认前都可修改建议并补充要求。') + '</div>';
+        pageFs.forEach(function (f) { body += findCard(f); });
         body += pager("findings", orderedFs.length, state.findingPage);
         body += pubBar(rec);
       }
-    } else {
-      body += '<div class="empty">暂无待发布草稿。<br />在「AI 发现项」勾选后点「发布到 MR」，或在此手写评论。</div>';
     }
-    detailEl.innerHTML = head + reviewBar + promptBar + statusBar + subs + body;
+    detailEl.innerHTML = head + runHint + statusBar + subs + body;
 
-    var pt = detailEl.querySelector("#zcr-prompt-toggle"); if (pt) pt.addEventListener("click", function () { state.promptOpen = !state.promptOpen; render(); });
-    var ptx = detailEl.querySelector("#zcr-prompt-text"); if (ptx) ptx.addEventListener("input", function () { state.customPrompt = ptx.value; render(); var ni = detailEl.querySelector("#zcr-prompt-text"); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
-    detailEl.querySelectorAll("[data-handling]").forEach(function (el) { el.addEventListener("click", function () { rec.handlingMode = el.getAttribute("data-handling"); render(); }); });
-    var aicr = detailEl.querySelector("#zcr-aicr");
-    if (aicr) aicr.addEventListener("click", function () {
-      state.runningFor = rec.id; render();
-      setTimeout(function () {
-        // 发起前选定的处理路径统一下发给本次发现项，事后再允许逐条调整例外。
-        recordFindings(rec).forEach(function (f) { if (f.state === "open") f.disp = handlingOf(rec); });
-        reviewed[rec.id] = true; state.runningFor = null; state.sub = "findings"; state.findingPage = 1; rec.desc = rec.desc.replace("待评审", "已评审"); render();
-      }, 1200);
-    });
-    detailEl.querySelectorAll("[data-sub]").forEach(function (el) { el.addEventListener("click", function () { state.sub = el.getAttribute("data-sub"); render(); }); });
-    detailEl.querySelectorAll("[data-filter]").forEach(function (el) { el.addEventListener("click", function () { state.filter = el.getAttribute("data-filter"); render(); }); });
+    detailEl.querySelectorAll("[data-sub]").forEach(function (el) { el.addEventListener("click", function () { state.sub = el.getAttribute("data-sub"); state.filter = "all"; state.findingPage = 1; state.commentPage = 1; render(); }); });
+    detailEl.querySelectorAll("[data-filter]").forEach(function (el) { el.addEventListener("click", function () { state.filter = el.getAttribute("data-filter"); state.findingPage = 1; state.commentPage = 1; render(); }); });
+    detailEl.querySelectorAll("[data-page-kind]").forEach(function (el) { el.addEventListener("click", function () { if (el.getAttribute("data-page-kind") === "findings") state.findingPage = Number(el.getAttribute("data-page")); else state.commentPage = Number(el.getAttribute("data-page")); render(); }); });
+    detailEl.querySelectorAll("[data-fissue]").forEach(function (el) { el.addEventListener("click", function (e) { if (e.target.closest("button,textarea,input")) return; openIssueDialog(el.getAttribute("data-fissue")); }); });
     detailEl.querySelectorAll("[data-fplan]").forEach(function (el) { el.addEventListener("click", function () { openPlan("finding", el.getAttribute("data-fplan")); }); });
     detailEl.querySelectorAll("[data-cplan]").forEach(function (el) { el.addEventListener("click", function () { openPlan("comment", el.getAttribute("data-cplan")); }); });
     detailEl.querySelectorAll("[data-fign]").forEach(function (el) { el.addEventListener("click", function () { var f = findings.filter(function (x) { return x.id === el.getAttribute("data-fign"); })[0]; f.state = "ignored"; render(); }); });
-    detailEl.querySelectorAll("[data-fpub]").forEach(function (el) { el.addEventListener("click", function () { var f = findings.filter(function (x) { return x.id === el.getAttribute("data-fpub"); })[0]; publishFinding(f); render(); }); });
+    detailEl.querySelectorAll("[data-fpub]").forEach(function (el) { el.addEventListener("click", function () { var f = findings.filter(function (x) { return x.id === el.getAttribute("data-fpub"); })[0]; f.checked = true; openPublish(); }); });
     detailEl.querySelectorAll("[data-ffix]").forEach(function (el) { el.addEventListener("click", function () { openFixFindings([el.getAttribute("data-ffix")]); }); });
     detailEl.querySelectorAll("[data-fdisp]").forEach(function (el) { el.addEventListener("click", function () { var f = findF(el.getAttribute("data-fdisp")); f.disp = f.disp === "fix" ? "pub" : "fix"; f.checked = false; render(); }); });
     detailEl.querySelectorAll("[data-fid]").forEach(function (el) { el.addEventListener("change", function () { var f = findings.filter(function (x) { return x.id === el.getAttribute("data-fid"); })[0]; f.checked = el.checked; render(); }); });
+    detailEl.querySelectorAll("[data-comment-draft]").forEach(function (el) { el.addEventListener("input", function () { findF(el.getAttribute("data-comment-draft")).commentText = el.value; }); });
     detailEl.querySelectorAll("[data-cfix]").forEach(function (el) { el.addEventListener("click", function () { openFixComments([el.getAttribute("data-cfix")]); }); });
     detailEl.querySelectorAll("[data-ccheck]").forEach(function (el) { el.addEventListener("change", function () { var c = comments.filter(function (x) { return x.id === el.getAttribute("data-ccheck"); })[0]; c.checked = el.checked; render(); }); });
     var cdb = detailEl.querySelector("#zcr-cfix-direct"); if (cdb) cdb.addEventListener("click", function () { executeFix(checkedCommentIds().map(function (id) { return { kind: "comment", id: id }; })); });
@@ -617,7 +695,6 @@
     detailEl.querySelectorAll("[data-cres]").forEach(function (el) { el.addEventListener("click", function () { var c = comments.filter(function (x) { return x.id === el.getAttribute("data-cres"); })[0]; c.resolved = !c.resolved; render(); }); });
     detailEl.querySelectorAll("[data-replysend]").forEach(function (el) { el.addEventListener("click", function () { var id = el.getAttribute("data-replysend"); var ta = detailEl.querySelector('[data-replytext="' + id + '"]'); var txt = ta ? ta.value.trim() : ""; var c = comments.filter(function (x) { return x.id === id; })[0]; if (txt) comments.push({ id: "c" + Date.now(), author: "我", time: "刚刚", loc: c.loc, discussionId: c.discussionId, body: txt, resolved: c.resolved, reply: true }); state.replyFor = null; render(); }); });
     detailEl.querySelectorAll("[data-replycancel]").forEach(function (el) { el.addEventListener("click", function () { state.replyFor = null; render(); }); });
-    var auto = detailEl.querySelector("#zcr-auto"); if (auto) auto.addEventListener("change", function () { state.auto = auto.checked; });
     var pub = detailEl.querySelector("#zcr-publish"); if (pub) pub.addEventListener("click", openPublish);
     var fdb = detailEl.querySelector("#zcr-fix-direct-btn"); if (fdb) fdb.addEventListener("click", function () { executeFix(checkedFindingIds("fix").map(function (id) { return { kind: "finding", id: id }; })); });
     var fpb = detailEl.querySelector("#zcr-fix-plan-btn"); if (fpb) fpb.addEventListener("click", function () { openFixFindings(checkedFindingIds("fix")); });
@@ -628,7 +705,7 @@
     var rp = repos.filter(function (r) { return r.id === state.repo; })[0];
     var h = '<div class="dhead"><h2>' + esc(rp.name) + ' · 评审对象</h2><span class="badge">' + rp.kind + '</span><span class="small muted">' + esc(rp.path) + '</span></div>';
     if (rp.kind === "本地") {
-      h += '<div class="card" data-localrepo="' + rp.id + '" style="cursor:pointer"><div class="t"><i data-lucide="file-diff" aria-hidden="true" style="width:15px;height:15px"></i>本地未提交变更<span class="badge local">来源</span></div><div class="d">未暂存 diff · 让 AI CR → 修复，不发表评论（无 MR）</div></div>';
+      h += '<div class="card" data-localrepo="' + rp.id + '" style="cursor:pointer"><div class="t"><i data-lucide="file-diff" aria-hidden="true" style="width:15px;height:15px"></i>本地未提交变更<span class="badge local">来源</span><button class="btn xs" type="button" data-localcr="' + esc(rp.id) + '" style="margin-left:auto"><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button></div><div class="d">未暂存 diff · 发起 CR → 自己修复，不发表评论（无 MR）</div></div>';
     }
     h += '<div class="listhead" style="padding:4px 2px 6px"><span>开放 MR</span></div>';
     h += '<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><input class="searchinput" id="zcr-mr-search" type="text" style="margin-bottom:0;flex:1;min-width:180px" placeholder="搜索 MR 标题 / 编号…" value="' + esc(state.mrQuery) + '" aria-label="搜索 MR"><label class="switch" style="flex:none"><input type="checkbox" id="zcr-mr-staronly"' + (state.mrStarOnly ? " checked" : "") + '>只看标星</label></div>';
@@ -642,7 +719,7 @@
         (mr.cr ? '<span class="badge mr" data-tooltip="AI / 我 CR 发现的问题，待修复">CR ' + mr.cr + ' 待修复</span>' : '<span class="badge">CR 0</span>') +
         '</div>';
       var star = '<button class="star' + (mr.starred ? ' on' : '') + '" type="button" data-starm="' + esc(mr.num) + '" aria-label="标星"><i data-lucide="star" aria-hidden="true"></i></button>';
-      h += '<div class="card" data-cr="' + esc(mr.num) + '" style="cursor:pointer"><div class="mrrow">' + star + '<span class="mrnum">' + esc(mr.num) + '</span><div style="flex:1;min-width:0"><div class="t">' + esc(mr.title) + '</div><div class="addstat"><span class="g">+' + mr.add + '</span> <span class="r">−' + mr.del + '</span> <span class="muted">· ' + mr.files + ' 个文件</span></div></div>' + badges + '<span class="btn" style="pointer-events:none"><i data-lucide="arrow-right" aria-hidden="true"></i>打开</span></div></div>';
+      h += '<div class="card" data-cr="' + esc(mr.num) + '" style="cursor:pointer"><div class="mrrow">' + star + '<span class="mrnum">' + esc(mr.num) + '</span><div style="flex:1;min-width:150px"><div class="t">' + esc(mr.title) + '</div><div class="addstat"><span class="g">+' + mr.add + '</span> <span class="r">−' + mr.del + '</span> <span class="muted">· ' + mr.files + ' 个文件</span></div></div>' + badges + '<button class="btn xs" type="button" data-mrcr="' + esc(mr.num) + '"><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button><span class="btn" style="pointer-events:none"><i data-lucide="arrow-right" aria-hidden="true"></i>打开</span></div></div>';
     });
     detailEl.innerHTML = h;
     detailEl.querySelectorAll("[data-cr]").forEach(function (el) {
@@ -654,10 +731,12 @@
         var id;
         if (existing) { id = existing.id; }
         else { id = "r" + Date.now(); records.unshift({ id: id, label: "MR", badge: "mr", title: rp.name + " " + num, desc: mr.title + " · 待评审", repo: rp.name, mr: num, mrTitle: mr.title }); }
-        state.detailRecord = id; state.sub = reviewed[id] ? "findings" : "diff"; render();
+        openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff"; render();
       });
     });
     detailEl.querySelectorAll("[data-starm]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var mr = rp.mrs.filter(function (m) { return m.num === el.getAttribute("data-starm"); })[0]; mr.starred = !mr.starred; render(); }); });
+    detailEl.querySelectorAll("[data-mrcr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var mr = rp.mrs.filter(function (m) { return m.num === el.getAttribute("data-mrcr"); })[0]; startMRReview(rp, mr); }); });
+    detailEl.querySelectorAll("[data-localcr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); startLocalReview(rp); }); });
     detailEl.querySelectorAll("[data-localrepo]").forEach(function (el) { el.addEventListener("click", function () { openLocalRecord(rp.name); }); });
     var so = detailEl.querySelector("#zcr-mr-staronly"); if (so) so.addEventListener("change", function () { state.mrStarOnly = so.checked; render(); });
     var si = detailEl.querySelector("#zcr-mr-search"); if (si) si.addEventListener("input", function () { state.mrQuery = si.value; render(); var ni = detailEl.querySelector("#zcr-mr-search"); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
@@ -668,27 +747,60 @@
     var rn = pj.repos.filter(function (r) { return !r.skipped; }).length;
     var cn = pj.repos.filter(function (r) { return r.changed; }).length;
     var sn = pj.repos.filter(function (r) { return r.skipped; }).length;
-    var h = '<div class="dhead"><h2>' + esc(pj.name) + ' · 联合评审</h2><span class="badge proj">项目</span></div><div class="small muted" style="margin-bottom:12px">' + rn + ' 个仓库 · ' + cn + ' 个有变更' + (sn ? ' · 跳过 ' + sn + ' 个非仓库目录' : '') + '</div>';
+    var jointRec = records.filter(function (r) { return r.kind === "project" && r.projectId === pj.id; })[0];
+    var jointRunning = jointRec && state.runningFor === jointRec.id;
+    var h = '<div class="dhead"><h2>' + esc(pj.name) + ' · 目录</h2><span class="badge proj">项目</span></div><div class="small muted" style="margin-bottom:12px">' + rn + ' 个 git 仓库 · ' + cn + ' 个有变更' + (sn ? ' · ' + sn + ' 个非 git 目录' : '') + ' · 目录对象页与「按仓库」结构一致，非 git 目录少 Git 功能</div>';
     var pc = projCounts(pj);
     h += '<div style="margin-bottom:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="small"><strong>项目问题</strong></span><span class="badge fs">待修复 ' + pc.open + '</span>' + (pc.fixing ? '<span class="badge fix">修复中 ' + pc.fixing + '</span>' : '') + '<span class="badge wait">待确认 ' + pc.recheck + '</span><span class="badge ok">已解决 ' + pc.fixed + '</span>' + (pc.pub ? '<span class="badge mr">已发布 ' + pc.pub + '</span>' : '') + (pc.closed ? '<span class="badge">已关闭 ' + pc.closed + '</span>' : '') + '<span class="small muted">共 ' + pc.total + ' · 未解决 ' + pc.unres + '</span></div>';
     pj.repos.forEach(function (r) {
       var rf = findings.filter(function (f) { return f.repo === r.name; });
       var rUnres = rf.filter(fOpen).length, rFixed = rf.filter(fResolved).length;
-      var probTxt = r.skipped ? '' : ' · 问题 ' + rf.length + '（<span style="color:var(--org)">未解决 ' + rUnres + '</span> / <span style="color:var(--grn)">已解决 ' + rFixed + '</span>）';
-      h += '<div class="find" style="cursor:default"><div style="flex:1"><div class="ft">' + esc(r.name) + '<span class="badge">' + esc(r.kind) + '</span></div><div class="fd">' + (r.skipped ? '非 git 目录，不参与评审' : (r.changed ? '<span style="color:var(--grn)">+' + r.add + '</span> <span style="color:var(--red)">−' + r.del + '</span> · 有变更' : '无变更')) + probTxt + '</div></div></div>';
+      var probTxt = r.skipped ? '非 git 目录：少 Git 功能（无 CR / MR）' : ' · 问题 ' + rf.length + '（<span style="color:var(--org)">未解决 ' + rUnres + '</span> / <span style="color:var(--grn)">已解决 ' + rFixed + '</span>）';
+      var changeTxt = r.skipped ? '' : (r.changed ? '<span style="color:var(--grn)">+' + r.add + '</span> <span style="color:var(--red)">−' + r.del + '</span> · 有变更' : '无变更');
+      h += '<div class="card directory" data-dirobj="' + esc(r.name) + '" style="cursor:pointer"><div class="mrrow"><div style="flex:1;min-width:150px"><div class="t">' + esc(r.name) + '<span class="badge">' + esc(r.kind) + '</span></div><div class="fd">' + changeTxt + probTxt + '</div></div>' + (r.skipped ? '' : '<button class="btn xs" type="button" data-dircr="' + esc(r.name) + '"><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button>') + '<span class="btn" style="pointer-events:none"><i data-lucide="arrow-right" aria-hidden="true"></i>打开</span></div></div>';
     });
-    h += '<div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:12px"><i data-lucide="git-compare" aria-hidden="true"></i><span class="small">变更来源</span><select class="wfselect" aria-label="变更来源"><option>未暂存变更</option><option>已暂存变更</option><option>分支差异</option></select><div class="spacer"></div><span class="small muted">项目级不支持「当前 MR」</span></div>';
-    h += '<div class="note"><i data-lucide="info" aria-hidden="true"></i><span>多服务关联代码联合一次 CR：一个只读会话覆盖所有有变更仓库；发现项按仓库归属，修复按仓库拆会话。超体量拒绝不截断。</span></div>';
-    h += '<div class="pubbar"><div class="spacer"></div><button class="btn pri" type="button" id="zcr-joint"' + (cn === 0 ? " disabled" : "") + '><i data-lucide="layers" aria-hidden="true"></i>联合 CR 整个项目（' + cn + ' 个仓库）</button></div>';
+    h += '<div class="note"><i data-lucide="info" aria-hidden="true"></i><span>项目 = 多个仓库的集合视图：点目录直接进入该目录的评审详情（结构同构）；行内「发起 CR」弹窗发起。联合 CR 弹窗确认后在后台跑，问题按目录 / 仓库归属分散回各目录详情。</span></div>';
+    h += '<div class="pubbar"><div class="spacer"></div><button class="btn" type="button" id="zcr-joint"' + (cn === 0 || jointRunning ? ' disabled' : '') + '><i data-lucide="layers" aria-hidden="true"></i>' + (jointRunning ? '联合 CR 进行中…' : '联合 CR 整个项目（' + cn + ' 个仓库）') + '</button></div>';
     detailEl.innerHTML = h;
+    detailEl.querySelectorAll("[data-dirobj]").forEach(function (el) { el.addEventListener("click", function () { var name = el.getAttribute("data-dirobj"); var r = pj.repos.filter(function (x) { return x.name === name; })[0]; if (r.skipped) openDirInfo(r); else { state.dirInfo = null; openLocalRecord(r.name); render(); } }); });
+    detailEl.querySelectorAll("[data-dircr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); startLocalReviewByName(el.getAttribute("data-dircr")); }); });
     var j = detailEl.querySelector("#zcr-joint");
     if (j) j.addEventListener("click", function () {
-      var existing = records.filter(function (r) { return r.kind === "project" && r.repo === pj.name; })[0];
+      var existing = jointRec;
       var id;
       if (existing) { id = existing.id; }
-      else { id = "r" + Date.now(); records.unshift({ id: id, kind: "project", local: true, label: "项目", badge: "proj", title: pj.name + " · 联合评审", desc: rn + " 个仓库 · " + findings.length + " 发现", repo: pj.name, mr: null, mrTitle: "项目级聚合（一次会话）" }); reviewed[id] = true; }
-      state.detailRecord = id; state.sub = "findings"; render();
+      else { id = "r" + Date.now(); records.unshift({ id: id, kind: "project", projectId: pj.id, local: true, label: "项目", badge: "proj", title: pj.name + " · 联合评审", desc: rn + " 个仓库 · 联合 CR", repo: pj.name, mr: null, mrTitle: "项目级聚合（一次会话）", handlingMode: "fix" }); }
+      openStartDialog(projectConfigOf(pj.id), id, { joint: true });
     });
+  }
+
+  // 非 git 目录：详情结构同构，仅少 Git 功能（无 diff / CR / MR）。
+  function renderDirInfo(r) {
+    var h = '<div class="dhead"><button class="btn ghost" type="button" id="zcr-dir-back" aria-label="返回目录列表"><i data-lucide="arrow-left" aria-hidden="true"></i></button><h2>' + esc(r.name) + '</h2><span class="badge">' + esc(r.kind) + '</span></div>';
+    h += '<div class="subtabs"><button class="subtab active" type="button">代码变更</button><button class="subtab" type="button" disabled>CR问题(0)</button></div>';
+    h += '<div class="empty">非 git 目录：结构与其他目录一致，但没有 diff 可评审，也没有 CR / MR 能力。</div>';
+    detailEl.innerHTML = h;
+    detailEl.querySelector("#zcr-dir-back").addEventListener("click", function () { state.dirInfo = null; render(); });
+  }
+
+  function openDirInfo(r) { state.dirInfo = { name: r.name, kind: r.kind }; state.detailRecord = null; render(); }
+
+  function startLocalReviewByName(repoName) {
+    openLocalRecord(repoName);
+    openStartDialog(repoConfigOf(repoName), state.detailRecord);
+  }
+
+  // MR 行内一键发起：定位/登记记录后直接弹窗，不先进详情页。
+  function startMRReview(rp, mr) {
+    var existing = records.filter(function (r) { return r.repo === rp.name && r.mr === mr.num; })[0];
+    var id;
+    if (existing) { id = existing.id; }
+    else { id = "r" + Date.now(); records.unshift({ id: id, label: "MR", badge: "mr", title: rp.name + " " + mr.num, desc: mr.title + " · 待评审", repo: rp.name, mr: mr.num, mrTitle: mr.title }); }
+    openRecord(id); openStartDialog(repoConfigOf(rp.id), id);
+  }
+  function startLocalReview(rp) {
+    openLocalRecord(rp.name);
+    openStartDialog(repoConfigOf(rp.id), state.detailRecord);
   }
 
   // 本地未提交变更是仓库/项目的一种变更来源（不是独立对象页签）：加载已有本地记录，无则登记。
@@ -696,11 +808,12 @@
     var existing = records.filter(function (r) { return r.local && !r.kind && r.repo === repoName; })[0];
     var id;
     if (existing) { id = existing.id; }
-    else { id = "r" + Date.now(); records.unshift({ id: id, local: true, label: "本地", badge: "local", title: repoName + " 本地未暂存", desc: repoName + " 工作区 · 待评审", repo: repoName, mr: null, mrTitle: "本地变更（未提交）" }); }
-    state.detailRecord = id; state.sub = reviewed[id] ? "findings" : "diff"; render();
+    else { id = "r" + Date.now(); records.unshift({ id: id, local: true, label: "本地", badge: "local", title: repoName + " 本地未暂存", desc: repoName + " 工作区 · 待评审", repo: repoName, mr: null, mrTitle: "本地变更（未提交）", handlingMode: "fix" }); }
+    openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff"; render();
   }
 
   function renderDetail() {
+    if (state.dirInfo) { renderDirInfo(state.dirInfo); return; }
     var recId = currentRecId();
     if (recId) { renderRecordDetail(recId); return; }
     if (state.mode === "repos") renderRepoMRList();
@@ -712,9 +825,18 @@
   root.querySelectorAll("#zcr-modes .tab").forEach(function (t) { t.addEventListener("click", function () { state.mode = t.getAttribute("data-mode"); state.detailRecord = null; render(); }); });
 
   var linkOverlay = root.querySelector("#zcr-link-overlay");
+  var startOverlay = root.querySelector("#zcr-start-overlay");
+  var issueOverlay = root.querySelector("#zcr-issue-overlay");
   var pubOverlay = root.querySelector("#zcr-pub-overlay");
   var fixOverlay = root.querySelector("#zcr-fix-overlay");
   var planOverlay = root.querySelector("#zcr-plan-overlay");
+  var issueTarget = null;
+  document.addEventListener("keydown", function (e) {
+    // 弹层统一支持 Escape 关闭；当前可见的弹层可能有多个，全部收起即可。
+    if (e.key !== "Escape") return;
+    [linkOverlay, startOverlay, issueOverlay, pubOverlay, fixOverlay, planOverlay].forEach(function (ov) { ov.hidden = true; });
+    if (state.planTarget) state.planTarget = null;
+  });
   function openLink() { linkOverlay.hidden = false; icons(); }
   root.querySelector("#zcr-addlink").addEventListener("click", openLink);
   root.querySelector("#zcr-link-close").addEventListener("click", function () { linkOverlay.hidden = true; });
@@ -732,32 +854,201 @@
     else if (v) { title.textContent = v.split("/").pop() || v; meta.textContent = "仓库链接 · 可列 MR 后评审"; }
     else { title.textContent = "—"; meta.textContent = "粘贴 PR / MR / 仓库链接"; }
   });
-  function createExternal() {
+  function createExternal(cloned) {
     var title = root.querySelector("#zcr-parsed-title").textContent;
     var existing = records.filter(function (r) { return r.badge === "ext" && r.repo === title; })[0];
     var id;
-    if (existing) { id = existing.id; }
-    else { id = "r" + Date.now(); records.unshift({ id: id, label: "外部", badge: "ext", title: title, desc: "只读评审 · 免 clone · 待评审", repo: title, mr: null, mrTitle: "外部链接只读评审" }); }
-    state.detailRecord = id; state.sub = reviewed[id] ? "findings" : "diff";
+    if (existing) { id = existing.id; if (cloned) { existing.canFix = true; existing.handlingMode = "fix"; } }
+    else { id = "r" + Date.now(); records.unshift({ id: id, label: "外部", badge: "ext", title: title, desc: cloned ? "已克隆 · 可本地修复 · 待评审" : "只读评审 · 免 clone · 待评审", repo: title, mr: null, mrTitle: cloned ? "外部链接（已克隆，可修复）" : "外部链接只读评审", handlingMode: cloned ? "fix" : "pub", canFix: cloned }); }
+    openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff";
     linkOverlay.hidden = true; render();
   }
-  root.querySelector("#zcr-readonly").addEventListener("click", createExternal);
-  root.querySelector("#zcr-clone").addEventListener("click", createExternal);
+  root.querySelector("#zcr-readonly").addEventListener("click", function () { createExternal(false); });
+  root.querySelector("#zcr-clone").addEventListener("click", function () { createExternal(true); });
+
+  function openStartDialog(base, recId, opts) {
+    opts = opts || {};
+    var rec = findRec(recId || currentRecId());
+    if (!rec) return;
+    state.startTargetId = rec.id;
+    dialogMode = "start"; configTarget = null;
+    root.querySelector("#zcr-start-title").textContent = opts.joint ? "联合 CR 整个项目" : "发起代码评审";
+    root.querySelector("#zcr-start-sub").textContent = opts.joint ? rec.title + " · 问题将分散到各目录详情" : rec.title + " · " + rec.mrTitle;
+    root.querySelector("#zcr-start-mode-box").hidden = false;
+    root.querySelector("#zcr-start-scope-box").hidden = !opts.joint;
+    var fixInput = root.querySelector('input[name="zcr-start-mode"][value="fix"]');
+    var pubInput = root.querySelector('input[name="zcr-start-mode"][value="pub"]');
+    fixInput.disabled = !canFixRecord(rec);
+    // 本地单对象无 MR 禁 MR评论；项目聚合不禁——问题分散到各目录后各自发布到各自 MR。
+    pubInput.disabled = !!rec.local && rec.kind !== "project";
+    var target = handlingOf(rec) === "pub" && !pubInput.disabled ? pubInput : fixInput;
+    target.checked = true;
+    // 会话策略透明：同版本追问续用原会话；重新评审/版本变化新开；达收敛线自动交接摘要。
+    var ctx = rec.ctxPct || 0;
+    var sessionHint;
+    if (!reviewed[rec.id]) sessionHint = "会话：将新开评审会话（后续同版本追问可续用）";
+    else if (ctx >= 70) sessionHint = "会话：上次上下文 " + ctx + "%，已达收敛线 70% → 本次新开会话，自动携带交接摘要（发现项与状态已结构化保留）";
+    else sessionHint = "会话：上次上下文 " + ctx + "% → 追问 / 追加评审将续用原会话；重新评审将新开会话（结论已保留在发现项）";
+    root.querySelector("#zcr-start-session-hint").textContent = sessionHint;
+    syncAutoBoxes(rec);
+    fillStartDialog(base || defaultCrConfig());
+    root.querySelector("#zcr-start-confirm-text").textContent = "开始评审";
+    root.querySelector("#zcr-start-foot-hint").textContent = "只读评审会话 · 这里的修改仅本次评审生效，不保存";
+    startOverlay.hidden = false; icons();
+  }
+  function openConfigDialog(kind, id) {
+    dialogMode = "config"; configTarget = { kind: kind, id: id };
+    var label = kind === "repo" ? "仓库" : "项目";
+    root.querySelector("#zcr-start-title").textContent = "编辑 CR 配置（" + label + "）";
+    root.querySelector("#zcr-start-sub").textContent = label + " · 保存后作为其下发起 CR 的默认";
+    root.querySelector("#zcr-start-mode-box").hidden = true;
+    fillStartDialog(kind === "repo" ? repoConfigOf(id) : projectConfigOf(id));
+    root.querySelector("#zcr-start-confirm-text").textContent = "保存配置";
+    root.querySelector("#zcr-start-foot-hint").textContent = "配置保存在本机，按仓库 / 项目继承生效";
+    startOverlay.hidden = false; icons();
+  }
+  var dialogMode = "start";
+  var configTarget = null;
+  function repoConfigOf(repoId) { return repoConfigs[repoId] || defaultCrConfig(); }
+  function projectConfigOf(pjId) { return projectConfigs[pjId] || defaultCrConfig(); }
+  function recordBaseConfig(rec) { return rec.kind === "project" ? projectConfigOf(rec.projectId) : repoConfigOf(rec.repo); }
+  function fillStartDialog(cfg) {
+    root.querySelector("#zcr-start-workflow").value = cfg.workflow || WORKFLOWS[0];
+    root.querySelector("#zcr-start-skill").value = cfg.skill || SKILLS[0];
+    root.querySelector("#zcr-start-acp").value = cfg.acp || ACPS[0];
+    root.querySelector("#zcr-start-model").value = cfg.model || MODELS[0];
+    root.querySelector("#zcr-start-thinking").value = cfg.thinking || "默认思考";
+    root.querySelector("#zcr-start-prompt").value = cfg.customPrompt || "";
+    refreshThinkingOptions();
+  }
+  // 自动动作（自动修复 / 自动发表）跟随所选处理路径联动显示；授权只在发起时勾选。
+  function syncAutoBoxes(rec) {
+    var isFix = root.querySelector('input[name="zcr-start-mode"][value="fix"]').checked;
+    root.querySelector("#zcr-start-autofix-box").hidden = !isFix;
+    root.querySelector("#zcr-start-autopub-box").hidden = isFix;
+    root.querySelector("#zcr-start-autofix").checked = !!(rec && rec.autoFix);
+    root.querySelector("#zcr-start-autopub").checked = !!(rec && rec.autoPublish);
+  }
+  root.querySelectorAll('input[name="zcr-start-mode"]').forEach(function (r) { r.addEventListener("change", function () { syncAutoBoxes(findRec(state.startTargetId) || findRec(currentRecId())); }); });
+
+  function startReview(rec) {
+    state.runningFor = rec.id; render();
+    setTimeout(function () {
+      // 发起弹窗选定的处理路径统一下发给本次发现项，事后再允许逐条调整例外。
+      recordFindings(rec).forEach(function (f) { if (f.state === "open") f.disp = handlingOf(rec); });
+      // 发起时授权的自动动作在评审完成后由 Host 编排执行（agent 会话始终只读）。
+      if (rec.autoFix) {
+        var fixIds = recordFindings(rec).filter(function (f) { return f.state === "open" && f.disp === "fix"; }).map(function (f) { return f.id; });
+        if (fixIds.length) executeFix(fixIds.map(function (id) { return { kind: "finding", id: id }; }));
+      }
+      if (rec.autoPublish) {
+        recordFindings(rec).forEach(function (f) { if (f.state === "open" && f.disp === "pub") publishFinding(f); });
+      }
+      reviewed[rec.id] = true; state.runningFor = null; state.sub = problemTabOf(rec); state.findingPage = 1; rec.desc = rec.desc.replace("待评审", "已评审"); render();
+    }, 1200);
+  }
+  root.querySelector("#zcr-start-cancel").addEventListener("click", function () { startOverlay.hidden = true; });
+  root.querySelector("#zcr-start-model").addEventListener("change", refreshThinkingOptions);
+  startOverlay.addEventListener("click", function (e) { if (e.target === startOverlay) startOverlay.hidden = true; });
+  root.querySelector("#zcr-start-confirm").addEventListener("click", function () {
+    var cfg = {
+      workflow: root.querySelector("#zcr-start-workflow").value,
+      skill: root.querySelector("#zcr-start-skill").value,
+      acp: root.querySelector("#zcr-start-acp").value,
+      model: root.querySelector("#zcr-start-model").value,
+      thinking: root.querySelector("#zcr-start-thinking").value || "默认思考",
+      customPrompt: root.querySelector("#zcr-start-prompt").value.trim()
+    };
+    if (dialogMode === "config") {
+      // 编辑模式：保存到仓库 / 项目级配置，作为其下发起 CR 的默认。
+      (configTarget.kind === "repo" ? repoConfigs : projectConfigs)[configTarget.id] = cfg;
+      startOverlay.hidden = true; render();
+      return;
+    }
+    // 发起模式：配置随本次评审生效（runConfig 仅作展示快照），不写回仓库 / 项目配置。
+    var rec = findRec(state.startTargetId) || findRec(currentRecId());
+    var mode = root.querySelector('input[name="zcr-start-mode"]:checked');
+    if (rec && mode) rec.handlingMode = mode.value;
+    // 自动动作授权只在发起时勾选；只对所选路径生效。
+    if (rec) {
+      rec.autoFix = rec.handlingMode === "fix" ? root.querySelector("#zcr-start-autofix").checked : false;
+      rec.autoPublish = rec.handlingMode === "pub" ? root.querySelector("#zcr-start-autopub").checked : false;
+    }
+    if (rec && !root.querySelector("#zcr-start-scope-box").hidden) {
+      var scope = root.querySelector('input[name="zcr-start-scope"]:checked');
+      if (scope) rec.scope = scope.value;
+    }
+    if (rec) rec.runConfig = cfg;
+    startOverlay.hidden = true;
+    if (rec) startReview(rec);
+  });
+
+  // 问题详情弹窗：按处理路径分两种形态——CR问题走【问题/修复建议/修复方案】，
+  // MR评论（发给别人修）只展示【问题】+ 可编辑评论，不出现本地修复内容。
+  function openIssueDialog(id) {
+    var f = findF(id);
+    if (!f) return;
+    issueTarget = id;
+    var isPub = f.disp === "pub";
+    var titleEl = root.querySelector("#zcr-issue-title");
+    titleEl.innerHTML = '<span class="pri ' + f.pri + '">' + f.label + '</span> ' + esc(f.title);
+    var stCls = fPublished(f) ? "mr" : (fClosed(f) ? "" : fsBadgeClass(f.state));
+    var stateEl = root.querySelector("#zcr-issue-state");
+    stateEl.textContent = FSTATE[f.state];
+    stateEl.className = "badge " + stCls;
+    root.querySelector("#zcr-issue-meta").textContent = f.repo + " · " + f.loc;
+    root.querySelector("#zcr-issue-desc").textContent = f.desc;
+    var sugBox = root.querySelector("#zcr-issue-suggestion-box");
+    var planBox = root.querySelector("#zcr-issue-plan-box");
+    var commentBox = root.querySelector("#zcr-issue-comment-box");
+    var saveBtn = root.querySelector("#zcr-issue-save");
+    var saveCommentBtn = root.querySelector("#zcr-issue-save-comment");
+    sugBox.hidden = isPub; planBox.hidden = isPub; commentBox.hidden = !isPub;
+    saveBtn.hidden = isPub; saveCommentBtn.hidden = !isPub;
+    root.querySelector("#zcr-issue-foot-hint").textContent = isPub ? "评论保存后，在「MR评论」页签勾选发布" : "问题 / 建议 / 方案按问题留痕，可追溯";
+    if (isPub) {
+      root.querySelector("#zcr-issue-comment").value = findingComment(f);
+      issueOverlay.hidden = false; icons();
+      return;
+    }
+    var sug = root.querySelector("#zcr-issue-suggestion");
+    sug.value = f.fixPlan || targetPlan({ kind: "finding", id: id });
+    var editable = f.state === "open";
+    sug.disabled = !editable;
+    saveBtn.hidden = !editable;
+    root.querySelector("#zcr-issue-suggestion-hint").textContent = editable ? "可修改后保存，进入修复会话时以此为准。" : "已进入修复流程；要修改方案请退回重修。";
+    var planEl = root.querySelector("#zcr-issue-plan");
+    planEl.textContent = f.fixPlan || "尚未生成修复方案；勾选后「出方案 / 直接修复」会落地到这里。";
+    var diffEl = root.querySelector("#zcr-issue-diff");
+    if (f.fixDiff) { diffEl.hidden = false; diffEl.innerHTML = diffHtml(f.fixDiff); }
+    else diffEl.hidden = true;
+    issueOverlay.hidden = false; icons();
+  }
+  root.querySelector("#zcr-issue-close").addEventListener("click", function () { issueOverlay.hidden = true; });
+  issueOverlay.addEventListener("click", function (e) { if (e.target === issueOverlay) issueOverlay.hidden = true; });
+  root.querySelector("#zcr-issue-save").addEventListener("click", function () {
+    var f = findF(issueTarget);
+    if (f) f.fixPlan = root.querySelector("#zcr-issue-suggestion").value.trim();
+    issueOverlay.hidden = true; render();
+  });
+  root.querySelector("#zcr-issue-save-comment").addEventListener("click", function () {
+    var f = findF(issueTarget);
+    if (f) f.commentText = root.querySelector("#zcr-issue-comment").value.trim();
+    issueOverlay.hidden = true; render();
+  });
 
   function openPublish() {
     var rec = findRec(currentRecId());
     var n = checkedFindingIds("pub").length;
     root.querySelector("#zcr-pub-sub").textContent = rec ? rec.title + " · " + rec.mrTitle : "";
     root.querySelector("#zcr-pub-count").textContent = "将发布 " + n + " 条评论";
-    root.querySelector("#zcr-pub-auto").checked = state.auto;
     pubOverlay.hidden = false; icons();
   }
-  root.querySelector("#zcr-pub-cancel").addEventListener("click", function () { pubOverlay.hidden = true; });
+  root.querySelector("#zcr-pub-cancel").addEventListener("click", function () { pubOverlay.hidden = true; render(); });
   pubOverlay.addEventListener("click", function (e) { if (e.target === pubOverlay) pubOverlay.hidden = true; });
   root.querySelector("#zcr-pub-confirm").addEventListener("click", function () {
-    state.auto = root.querySelector("#zcr-pub-auto").checked;
     recordFindings(findRec(currentRecId())).forEach(function (f) { if (f.checked && fOpen(f) && f.disp === "pub") publishFinding(f); });
-    pubOverlay.hidden = true; state.sub = "comments"; render();
+    pubOverlay.hidden = true; state.sub = "publish"; state.findingPage = 1; render();
   });
 
   function targetLabel(t) {
@@ -768,9 +1059,16 @@
     if (t.kind === "finding") { var f = findings.filter(function (x) { return x.id === t.id; })[0]; return "在 " + f.loc + " 修复「" + f.title + "」：" + f.desc + " 生成补丁并跑相关测试验证。"; }
     var c = comments.filter(function (x) { return x.id === t.id; })[0]; return "按 " + c.author + " 的意见修改 " + (c.loc || "相关代码") + "，修复后回复说明改法并 Resolve。";
   }
+  function prepareFixDrafts() {
+    state.fixDrafts = state.fixTargets.map(function (t) {
+      var item = t.kind === "finding" ? findF(t.id) : findC(t.id);
+      return { plan: item.fixPlan || targetPlan(t), note: item.userNote || "" };
+    });
+  }
   function renderFixPlan() {
-    root.querySelector("#zcr-fix-planlist").innerHTML = state.fixTargets.map(function (t) {
-      return '<div class="find" style="cursor:default;margin-bottom:0"><div style="flex:1"><div class="ft" style="font-size:13px">' + esc(targetLabel(t)) + '</div><div class="fd">' + esc(targetPlan(t)) + '</div></div></div>';
+    root.querySelector("#zcr-fix-planlist").innerHTML = state.fixTargets.map(function (t, index) {
+      var draft = state.fixDrafts[index];
+      return '<div class="find" style="cursor:default;margin-bottom:0"><div style="flex:1;min-width:0"><div class="ft" style="font-size:13px">' + esc(targetLabel(t)) + '</div><div class="fd" style="margin:8px 0 4px">修复建议（可直接修改）</div><textarea class="planedit" data-plan-index="' + index + '" aria-label="修改修复建议">' + esc(draft.plan) + '</textarea><div class="fd" style="margin:8px 0 2px">我的补充 / 修改要求（可选）</div><textarea class="planedit note-input" data-note-index="' + index + '" aria-label="补充修复要求" placeholder="例如：不要改公共接口；补并发场景测试；按团队规范处理错误…">' + esc(draft.note) + '</textarea></div></div>';
     }).join("");
   }
   function targetDiff(t) {
@@ -790,9 +1088,13 @@
   // 修复执行只推进到「待确认」并落地方案+diff；是否「已修复」由人在方案弹层确认（Git 评论确认时才回复+Resolve）。
   function executeFix(targets) {
     targets.forEach(function (t) {
-      var plan = targetPlan(t), diff = targetDiff(t);
-      if (t.kind === "finding") { var f = findF(t.id); f.state = "fixing"; f.fixPlan = plan; f.fixDiff = diff; f.checked = false; }
-      else { var c = findC(t.id); c.fixState = "fixing"; c.fixPlan = plan; c.fixDiff = diff; c.checked = false; }
+      var item = t.kind === "finding" ? findF(t.id) : findC(t.id);
+      var plan = item.fixPlan || targetPlan(t);
+      item.fixDiff = "";
+      var diff = targetDiff(t);
+      item.fixPlan = plan; item.fixDiff = diff; item.checked = false;
+      if (t.kind === "finding") item.state = "fixing";
+      else item.fixState = "fixing";
     });
     render();
     setTimeout(function () {
@@ -808,20 +1110,32 @@
     var rec = findRec(currentRecId());
     root.querySelector("#zcr-fix-sub").textContent = rec ? rec.title + " · " + rec.mrTitle : "";
     root.querySelector("#zcr-fix-count").textContent = "将修复 " + state.fixTargets.length + " 个问题";
-    renderFixPlan(); fixOverlay.hidden = false; icons();
+    prepareFixDrafts(); renderFixPlan(); fixOverlay.hidden = false; icons();
   }
   function openFixComments(ids) {
     state.fixTargets = ids.map(function (id) { return { kind: "comment", id: id }; });
     root.querySelector("#zcr-fix-sub").textContent = "Git 评论批量修复";
     root.querySelector("#zcr-fix-count").textContent = "将修复 " + ids.length + " 个评论问题";
-    renderFixPlan(); fixOverlay.hidden = false; icons();
+    prepareFixDrafts(); renderFixPlan(); fixOverlay.hidden = false; icons();
   }
   function checkedFindingIds(disp) { return recordFindings(findRec(currentRecId())).filter(function (f) { return f.checked && fOpen(f) && (!disp || f.disp === disp); }).map(function (f) { return f.id; }); }
   function checkedCommentIds() { return comments.filter(function (c) { return c.checked; }).map(function (c) { return c.id; }); }
   root.querySelector("#zcr-fix-cancel").addEventListener("click", function () { fixOverlay.hidden = true; });
   fixOverlay.addEventListener("click", function (e) { if (e.target === fixOverlay) fixOverlay.hidden = true; });
+  root.querySelector("#zcr-fix-planlist").addEventListener("input", function (e) {
+    var planIndex = e.target.getAttribute("data-plan-index");
+    var noteIndex = e.target.getAttribute("data-note-index");
+    if (planIndex !== null) state.fixDrafts[Number(planIndex)].plan = e.target.value;
+    if (noteIndex !== null) state.fixDrafts[Number(noteIndex)].note = e.target.value;
+  });
   root.querySelector("#zcr-fix-confirm").addEventListener("click", function () {
-    var ts = state.fixTargets; fixOverlay.hidden = true; state.fixTargets = []; executeFix(ts);
+    state.fixTargets.forEach(function (t, index) {
+      var item = t.kind === "finding" ? findF(t.id) : findC(t.id);
+      var draft = state.fixDrafts[index];
+      item.fixPlan = draft.plan.trim() || targetPlan(t);
+      item.userNote = draft.note.trim();
+    });
+    var ts = state.fixTargets; fixOverlay.hidden = true; state.fixTargets = []; state.fixDrafts = []; executeFix(ts);
   });
 
   function openPlan(kind, id) {
@@ -834,6 +1148,9 @@
     root.querySelector("#zcr-plan-kind").textContent = kind === "finding" ? "AI 发现项 · " + item.title : "Git 评论 · " + item.author;
     root.querySelector("#zcr-plan-text").textContent = item.fixPlan || targetPlan({ kind: kind, id: id });
     root.querySelector("#zcr-plan-diff").innerHTML = diffHtml(item.fixDiff || targetDiff({ kind: kind, id: id }));
+    var noteBox = root.querySelector("#zcr-plan-user-note");
+    noteBox.hidden = !item.userNote;
+    root.querySelector("#zcr-plan-user-note-text").textContent = item.userNote || "";
     var recheck = st === "recheck";
     root.querySelector("#zcr-plan-confirm").hidden = !recheck;
     root.querySelector("#zcr-plan-reopen").hidden = !recheck;
@@ -853,9 +1170,12 @@
   }
   function reopenPlan() {
     var t = state.planTarget; if (!t) return;
-    if (t.kind === "finding") { findF(t.id).state = "open"; }
-    else { findC(t.id).fixState = "open"; }
+    if (t.kind === "finding") findF(t.id).state = "open";
+    else findC(t.id).fixState = "open";
     planOverlay.hidden = true; state.planTarget = null; render();
+    // 退回后立刻打开可编辑方案，确保新说明会进入下一轮修复而不是只改展示文本。
+    if (t.kind === "finding") openFixFindings([t.id]);
+    else openFixComments([t.id]);
   }
   root.querySelector("#zcr-plan-close").addEventListener("click", function () { planOverlay.hidden = true; state.planTarget = null; });
   planOverlay.addEventListener("click", function (e) { if (e.target === planOverlay) { planOverlay.hidden = true; state.planTarget = null; } });

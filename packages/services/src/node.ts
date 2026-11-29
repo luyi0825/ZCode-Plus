@@ -2784,6 +2784,30 @@ export function createLocalServices(options: {
         });
       },
     },
+    // 提交消息生成配置（docs/git/commit-message-generation-config.md）：Host 独占持久化
+    // （acp-agents.json），生成时读取分流；旧 Host 缺可选方法时按无配置现状处理。
+    configProvider: {
+      async readConfig() {
+        return (await zcodeAgentService.getCommitMessageConfig?.()) ?? null;
+      },
+    },
+    acpTextGenerator: {
+      async generateText(params) {
+        // 接口方法为 optional（旧 Host 兼容），进程内实现恒在；缺席时显式失败而非静默 undefined。
+        if (!zcodeAgentService.generateAcpAgentText) {
+          throw new Error("当前 Agent 服务不支持一次性 ACP 文本生成。");
+        }
+        return await zcodeAgentService.generateAcpAgentText({
+          workspacePath: params.workspacePath,
+          ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+          agentBackendId: params.agentBackendId,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          ...(params.thoughtLevel ? { thoughtLevel: params.thoughtLevel } : {}),
+          prompt: params.prompt,
+          querySource: params.querySource,
+        });
+      },
+    },
     logger: createServiceLogger("git-commit-message"),
   });
   const gitService = createGitService({
@@ -2792,6 +2816,9 @@ export function createLocalServices(options: {
   const pullRequestService = createPullRequestService();
   const reviewScopeService = createReviewScopeService({
     gitService,
+    // MR 来源（S2）的 diff 端口：复用同一 pullRequestService 实例（评审 §8.1）。
+    getPullRequestFiles: async ({ workspacePath, ref }) =>
+      await pullRequestService.getPullRequestFiles({ workspacePath, ref }),
     // 项目 roots 经窄端口读取，不直接依赖 project-storage 实现（评审菜单 §6.3）。
     getProjectRoots: async ({ hostId, projectId }) => {
       const repository = await taskIndexRepo.getProjectRepository();

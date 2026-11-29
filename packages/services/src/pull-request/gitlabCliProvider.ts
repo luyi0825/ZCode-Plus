@@ -1,15 +1,19 @@
 import type {
+  CommentAnchor,
+  PullRequestComment,
   PullRequestFileSnapshot,
-  PullRequestPublishCommentRequest,
+  PullRequestRef,
   PullRequestSummary,
 } from "@zcode/shared";
 import { parseAnchorableLines } from "./anchorableLines.js";
 import { parseCliJson, runCli } from "./cliRunner.js";
-import type { PullRequestCliProvider } from "./pullRequestCliProvider.js";
+import type { PullRequestCliContext, PullRequestCliProvider } from "./pullRequestCliProvider.js";
 
 /**
  * GitLab 走 glab：数据查询统一走 `glab api`（减少对 glab 子命令旗标的版本依赖），
- * 评论发布用 glab 一级命令（D4 表格裁决的形态）。
+ * 评论发布也走 `glab api`（能拿到 note id / permalink，且行级 position 可精确构造）。
+ * 自建实例经 ctx.env.GITLAB_HOST 切换（§6）；glab api 按 project path 精确操作，
+ * 不依赖 cwd 的 git 推断，因此免 clone 场景 cwd 只需存在即可。
  */
 
 /** glab api 的项目标识需要 URL-encode（owner/repo → owner%2Frepo）。 */
@@ -31,6 +35,8 @@ interface GlabMrJson {
   /** GitLab 以字符串给文件数；additions/deletions 列表接口不提供，用 0 占位。 */
   changes_count?: string | null;
   draft?: boolean;
+  /** 行级评论 position 载荷需要的三把 SHA（§9.2）。 */
+  diff_refs?: { base_sha: string; start_sha: string; head_sha: string } | null;
 }
 
 interface GlabMrDiffJson {
@@ -40,6 +46,32 @@ interface GlabMrDiffJson {
   new_file?: boolean;
   deleted_file?: boolean;
   renamed_file?: boolean;
+}
+
+/** discussions 接口的 note；system note（状态流转）不是协作评论，过滤掉。 */
+interface GlabDiscussionNoteJson {
+  id: number;
+  body: string;
+  author: { username: string } | null;
+  created_at: string;
+  system?: boolean;
+  resolvable?: boolean;
+  resolved?: boolean;
+  position?: {
+    position_type: string;
+    old_path?: string | null;
+    new_path?: string | null;
+    old_line?: number | null;
+    new_line?: number | null;
+    /** position 所在 diff 的 head；与 MR 当前 head 不一致 = force-push 后失效。 */
+    head_sha?: string | null;
+    line_range?: unknown;
+  } | null;
+}
+
+interface GlabDiscussionJson {
+  id: string;
+  notes: GlabDiscussionNoteJson[];
 }
 
 function toSummary(mr: GlabMrJson, owner: string, repo: string): PullRequestSummary {
@@ -88,43 +120,61 @@ function diffToSnapshot(entry: GlabMrDiffJson): PullRequestFileSnapshot {
   };
 }
 
-/** 行级评论按 side 选 --line（新侧）或 --old-line（旧侧）（§6.6 LINE-05）。 */
-function lineNoteArgs(params: PullRequestPublishCommentRequest): string[] {
-  const anchor = params.anchor;
-  if (!anchor || anchor.kind === "file") {
-    return anchor ? ["--file", anchor.path] : [];
+/** position → CommentAnchor：新侧行 right，旧侧行 left；无行号 = 文件级（§10.2）。 */
+function positionToAnchor(
+  position: NonNullable<GlabDiscussionNoteJson["position"]>,
+): CommentAnchor | undefined {
+  if (position.position_type !== "text") {
+    return undefined;
   }
-  if (anchor.kind === "line") {
-    return [
-      "--file",
-      anchor.path,
-      anchor.side === "left" ? "--old-line" : "--line",
-      String(anchor.line),
-    ];
+  const path = position.new_path ?? position.old_path ?? undefined;
+  if (!path) {
+    return undefined;
   }
-  // 多行区间用 --line <start>:<end>（§6.6）；GitLab 只支持新侧区间。
-  return ["--file", anchor.path, "--line", `${anchor.startLine}:${anchor.endLine}`];
+  if (position.new_line != null) {
+    return { kind: "line", path, line: position.new_line, side: "right" };
+  }
+  if (position.old_line != null) {
+    return { kind: "line", path, line: position.old_line, side: "left" };
+  }
+  return { kind: "file", path };
+}
+
+function mrWebUrl(ctx: PullRequestCliContext | undefined, ref: PullRequestRef): string {
+  // 自建实例经 env 传入域名；gitlab.com 缺省可省。
+  const hostname = ctx?.env?.GITLAB_HOST ?? "gitlab.com";
+  return `https://${hostname}/${ref.owner}/${ref.repo}/-/merge_requests/${ref.number}`;
 }
 
 export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvider {
   return {
     host: "gitlab",
 
-    async checkAvailability(cwd) {
-      const result = await runCli(binaryPath, { cwd, args: ["auth", "status"] });
+    async checkAvailability(cwd, ctx) {
+      // 按 identity 选对登录态（§16 自建实例登录态）：全局 auth status 会检查全部已配置
+      // 实例，任一 host 未登录即 exit 1，多 host 并存时被无关实例拖累；--hostname 限定目标，
+      // GITLAB_HOST 缺省即 gitlab.com。
+      const hostname = ctx?.env?.GITLAB_HOST ?? "gitlab.com";
+      const result = await runCli(binaryPath, {
+        cwd,
+        args: ["auth", "status", "--hostname", hostname],
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
       if (result.timedOut) {
         return { available: false, reason: "glab auth status timed out." };
       }
       if (result.exitCode !== 0) {
         return {
           available: false,
-          reason: result.stderr.trim() || "glab is not logged in. Run `glab auth login` first.",
+          reason:
+            result.stderr.trim() ||
+            "glab is not logged in. Run `glab auth login --hostname <host>` first.",
         };
       }
       return { available: true };
     },
 
-    async listPullRequests(cwd, owner, repo, state) {
+    async listPullRequests(cwd, owner, repo, state, ctx) {
       const project = encodeProjectPath(owner, repo);
       const result = await runCli(binaryPath, {
         cwd,
@@ -132,12 +182,13 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
           "api",
           `projects/${project}/merge_requests?state=${toGitLabState(state)}&per_page=50&order_by=updated_at`,
         ],
+        ...(ctx?.env ? { env: ctx.env } : {}),
       });
       const mrs = parseCliJson<GlabMrJson[]>(result, "glab api merge_requests");
       return mrs.map((mr) => toSummary(mr, owner, repo));
     },
 
-    async getCurrentPullRequest(cwd, owner, repo, branchName) {
+    async getCurrentPullRequest(cwd, owner, repo, branchName, ctx) {
       const project = encodeProjectPath(owner, repo);
       const result = await runCli(binaryPath, {
         cwd,
@@ -145,6 +196,7 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
           "api",
           `projects/${project}/merge_requests?source_branch=${encodeURIComponent(branchName)}&state=opened&per_page=1`,
         ],
+        ...(ctx?.env ? { env: ctx.env } : {}),
       });
       if (result.exitCode !== 0 || result.timedOut) {
         return null;
@@ -157,7 +209,18 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
       }
     },
 
-    async getPullRequestFiles(cwd, ref) {
+    async fetchPullRequestSummary(cwd, ref, ctx) {
+      const project = encodeProjectPath(ref.owner, ref.repo);
+      const result = await runCli(binaryPath, {
+        cwd,
+        args: ["api", `projects/${project}/merge_requests/${ref.number}`],
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      const mr = parseCliJson<GlabMrJson>(result, "glab api merge_request");
+      return toSummary(mr, ref.owner, ref.repo);
+    },
+
+    async getPullRequestFiles(cwd, ref, ctx) {
       const project = encodeProjectPath(ref.owner, ref.repo);
       const endpoint = `projects/${project}/merge_requests/${ref.number}/diffs`;
       const snapshots: PullRequestFileSnapshot[] = [];
@@ -166,6 +229,7 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
         const result = await runCli(binaryPath, {
           cwd,
           args: ["api", `${endpoint}?per_page=${perPage}&page=${page}`],
+          ...(ctx?.env ? { env: ctx.env } : {}),
         });
         const entries = parseCliJson<GlabMrDiffJson[]>(result, "glab api mr diffs");
         for (const entry of entries) {
@@ -178,29 +242,167 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
       return snapshots;
     },
 
-    async publishComment(cwd, params) {
-      const { ref, body } = params;
-      // glab mr note create：PR 级 / 文件级 / 行级 / 回复由旗标区分（D4、§6.6）。
-      const args = [
-        "mr",
-        "note",
-        "create",
-        String(ref.number),
-        "--message",
-        body,
-        ...lineNoteArgs(params),
-      ];
-      if (params.inReplyTo !== undefined) {
-        args.push("--reply", params.inReplyTo);
+    async getPullRequestComments(cwd, ref, ctx) {
+      const project = encodeProjectPath(ref.owner, ref.repo);
+      const endpoint = `projects/${project}/merge_requests/${ref.number}/discussions`;
+      const discussions: GlabDiscussionJson[] = [];
+      const perPage = 100;
+      for (let page = 1; page <= 30; page += 1) {
+        const result = await runCli(binaryPath, {
+          cwd,
+          args: ["api", `${endpoint}?per_page=${perPage}&page=${page}`],
+          ...(ctx?.env ? { env: ctx.env } : {}),
+        });
+        const pageDiscussions = parseCliJson<GlabDiscussionJson[]>(result, "glab api discussions");
+        discussions.push(...pageDiscussions);
+        if (pageDiscussions.length < perPage) {
+          break;
+        }
       }
-      const result = await runCli(binaryPath, { cwd, args });
+      const comments: PullRequestComment[] = [];
+      const baseUrl = mrWebUrl(ctx, ref);
+      for (const discussion of discussions) {
+        // system note 是状态流转记录（- assigned to @x），不是协作评论。
+        const notes = discussion.notes.filter((note) => !note.system);
+        if (notes.length === 0) {
+          continue;
+        }
+        // 线程 resolve 态按可解决 note 聚合：全部 resolved 才算已解决（§10.5 平台解决态）。
+        const resolvable = notes.filter((note) => note.resolvable);
+        const threadResolved =
+          resolvable.length > 0 ? resolvable.every((note) => note.resolved) : undefined;
+        const rootId = String(notes[0]!.id);
+        notes.forEach((note, index) => {
+          const anchor = note.position ? positionToAnchor(note.position) : undefined;
+          comments.push({
+            commentId: String(note.id),
+            author: note.author?.username ?? "",
+            body: note.body,
+            createdAt: Date.parse(note.created_at) || 0,
+            ...(anchor ? { anchor } : {}),
+            // 线程内第二条起是回复；父 id 挂线程首条 note（§10.2）。
+            ...(index > 0 ? { inReplyTo: rootId } : {}),
+            discussionId: discussion.id,
+            url: `${baseUrl}#note_${note.id}`,
+            // position 的 head 与 MR 当前 head 不一致 = force-push 后行级失效。
+            ...(note.position?.head_sha && note.position.head_sha !== ref.headSha
+              ? { outdated: true }
+              : {}),
+            ...(threadResolved !== undefined ? { resolved: threadResolved } : {}),
+          });
+        });
+      }
+      return comments;
+    },
+
+    async resolveDiscussion(cwd, ref, discussionId, resolved, ctx) {
+      const project = encodeProjectPath(ref.owner, ref.repo);
+      const result = await runCli(binaryPath, {
+        cwd,
+        args: [
+          "api",
+          `projects/${project}/merge_requests/${ref.number}/discussions/${encodeURIComponent(discussionId)}?resolved=${resolved ? "true" : "false"}`,
+          "-X",
+          "PUT",
+        ],
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
       if (result.exitCode !== 0 || result.timedOut) {
         throw new Error(
-          `glab mr note create failed (exit=${result.exitCode}): ${result.stderr.slice(0, 400) || "no stderr"}`,
+          `glab api resolve discussion failed (exit=${result.exitCode}): ${result.stderr.slice(0, 400) || "no stderr"}`,
         );
       }
-      // glab 的成功输出是非结构化文本，拿不到 note id / permalink；留空由 UI 降级展示。
-      return { commentId: "", url: "" };
+    },
+
+    async publishComment(cwd, params, ctx) {
+      const { ref, body } = params;
+      const project = encodeProjectPath(ref.owner, ref.repo);
+      const base = `projects/${project}/merge_requests/${ref.number}`;
+
+      // 行级 / 文件级评论先取 diff_refs：position 载荷必须带三把 SHA（§9.2）。
+      const needDiffRefs = params.anchor !== undefined && params.inReplyTo === undefined;
+      let diffRefs: GlabMrJson["diff_refs"] | null = null;
+      if (needDiffRefs) {
+        const summaryResult = await runCli(binaryPath, {
+          cwd,
+          args: ["api", base],
+          ...(ctx?.env ? { env: ctx.env } : {}),
+        });
+        diffRefs =
+          parseCliJson<GlabMrJson>(summaryResult, "glab api merge_request").diff_refs ?? null;
+        if (!diffRefs) {
+          throw new Error("GitLab MR has no diff_refs; cannot anchor a line comment.");
+        }
+      }
+
+      // 实测（git.n.xiaomi.com + glab 1.130）：glab api 走 JSON body，括号字段名
+      // （position[base_sha]）会被拒绝；position 必须作为整体 JSON 经 -F 传（§9.2）。
+      const fields: Array<[string, string]> = [["body", body]];
+      const jsonFields: Array<[string, string]> = [];
+      if (params.anchor && params.inReplyTo === undefined) {
+        const anchor = params.anchor;
+        const path = anchor.path;
+        const position: Record<string, unknown> = {
+          base_sha: diffRefs!.base_sha,
+          start_sha: diffRefs!.start_sha,
+          head_sha: ref.headSha,
+          position_type: "text",
+          old_path: path,
+          new_path: path,
+        };
+        if (anchor.kind === "line") {
+          if (anchor.side === "right") {
+            position.new_line = anchor.line;
+          } else {
+            position.old_line = anchor.line;
+          }
+        } else if (anchor.kind === "range") {
+          // GitLab 的区间 line_range 端点要求 line_code（diff SHA 行代码），实测传
+          // {line,type} 形状 400 拒绝（"must be a valid line code"）；区间锚退化为
+          // 起始行单行锚，评论正文自带完整位置说明（§9.2）。
+          position.new_line = anchor.startLine;
+        }
+        jsonFields.push(["position", JSON.stringify(position)]);
+      }
+
+      // 顶层走 discussions / notes 端点；回复挂到既有线程（§10.2 inReplyTo = discussionId）。
+      const endpoint =
+        params.inReplyTo !== undefined
+          ? `${base}/discussions/${encodeURIComponent(params.inReplyTo)}/notes`
+          : params.anchor
+            ? `${base}/discussions`
+            : `${base}/notes`;
+      const args = ["api", endpoint, "-X", "POST"];
+      for (const [name, value] of fields) {
+        // body 等简单字段走 -f；position 等 JSON 载荷走 -F（glab 解析后进 JSON body）。
+        args.push("-f", `${name}=${value}`);
+      }
+      for (const [name, value] of jsonFields) {
+        args.push("-F", `${name}=${value}`);
+      }
+      const result = await runCli(binaryPath, {
+        cwd,
+        args,
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      if (result.exitCode !== 0 || result.timedOut) {
+        throw new Error(
+          `glab api publish comment failed (exit=${result.exitCode}): ${result.stderr.slice(0, 400) || "no stderr"}`,
+        );
+      }
+      const json = parseCliJson<{
+        id?: number | string;
+        note_id?: number;
+        notes?: Array<{ id: number }> | null;
+      }>(result, "glab api publish comment");
+      // notes 端点返回 note 对象（id=note）；discussions 端点返回 discussion
+      // （顶层 id 是 discussion id，评论 id 取首条 note），实测确认。
+      const commentId = String(json.note_id ?? json.notes?.[0]?.id ?? json.id ?? "");
+      const baseUrl = mrWebUrl(ctx, ref);
+      return {
+        commentId,
+        url: commentId ? `${baseUrl}#note_${commentId}` : baseUrl,
+      };
     },
   };
 }

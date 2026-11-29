@@ -21,7 +21,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 // 类型源在 contract 层（ReviewTargetDialog 不再自定义作用域类型）。
-import type { ReviewLaunchRequest, ReviewTargetScopeKind } from "./contract.js";
+import type { ReviewTargetScopeKind, ReviewTargetSelection } from "./contract.js";
 
 interface ReviewTargetDialogProps {
   open: boolean;
@@ -33,7 +33,7 @@ interface ReviewTargetDialogProps {
   project: { hostId: string; projectId: string; name: string } | null;
   /** 旧 Host / 远端 scope 不提供；项目范围探测时 fail-fast。 */
   reviewScopeService: IReviewScopeService | undefined;
-  onConfirm: (request: ReviewLaunchRequest) => void;
+  onConfirm: (request: ReviewTargetSelection) => void;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -94,7 +94,7 @@ export function ReviewTargetDialog({
 }: ReviewTargetDialogProps) {
   const { intl } = useZCodeIntl();
   const [scopeKind, setScopeKind] = useState<ReviewTargetScopeKind>(initialScopeKind);
-  const [sourceId, setSourceId] = useState<ReviewLaunchRequest["sourceId"]>("unstaged");
+  const [sourceId, setSourceId] = useState<ReviewTargetSelection["sourceId"]>("unstaged");
   // 项目作用域的范围计数（§4.1）；只探测归属与 isDirty，不拉 diff 全文。
   const [preview, setPreview] = useState<{ repoCount: number; withChanges: number } | null>(null);
   const [previewPending, setPreviewPending] = useState(false);

@@ -88,6 +88,22 @@ export const acpDefaultAgentSelectionSchema = z.discriminatedUnion("kind", [
 ]);
 export type AcpDefaultAgentSelection = z.infer<typeof acpDefaultAgentSelectionSchema>;
 
+/**
+ * 提交消息生成配置（docs/git/commit-message-generation-config.md）：整组缺席 = 现状行为
+ * （当前会话模型 + 内置模板 + standard 档）。selection 复用默认智能体（§24）双分支结构，
+ * native.modelSelection 缺席 = 跟随当前会话模型；acp 分支 modelId/thoughtLevel 由生成期校验。
+ */
+export const acpCommitMessageConfigSchema = z
+  .object({
+    selection: acpDefaultAgentSelectionSchema.optional(),
+    // 附加提示词：追加在内置模板后（不替换）；服务端 trim，空串等价缺席。
+    promptSuffix: z.string().max(4000).optional(),
+    // 详略档位：concise 仅 subject；standard 同现状；detailed 含分点 body。
+    detailLevel: z.enum(["concise", "standard", "detailed"]).optional(),
+  })
+  .strict();
+export type AcpCommitMessageConfig = z.infer<typeof acpCommitMessageConfigSchema>;
+
 /** ~/.zcode/v2/acp-agents.json 的文件形态；读写归 Host acpAgentRegistry。 */
 export const acpAgentsFileSchema = z.object({
   version: z.literal(1),
@@ -98,6 +114,8 @@ export const acpAgentsFileSchema = z.object({
   // 默认智能体（§24）：缺席 = ZCode 原生。只约束预选，不锁定；
   // 预选时校验候选存在且未停用，失效回落原生；modelId/thoughtLevel 由创建期校验。
   defaultAgent: acpDefaultAgentSelectionSchema.optional(),
+  // 提交消息生成配置（docs/git/commit-message-generation-config.md）：缺席 = 现状行为。
+  commitMessageConfig: acpCommitMessageConfigSchema.optional(),
 });
 export type AcpAgentsFile = z.infer<typeof acpAgentsFileSchema>;
 

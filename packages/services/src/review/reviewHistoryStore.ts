@@ -22,6 +22,7 @@ const findingStateSchema = z.enum([
   "fixing",
   "recheck",
   "fixed",
+  "published",
   "ignored",
   "dismissed",
 ]);
@@ -65,6 +66,24 @@ const reviewFindingSchema = z.object({
   detail: z.string(),
   suggestion: z.string().optional(),
   state: findingStateSchema,
+  // v6 增量（§8.3、§8.4、§10.5）：全部可选，旧记录缺省即为未标注。
+  disposition: z.enum(["fix", "pub"]).optional(),
+  fixPlan: z.string().optional(),
+  fixDiff: z.string().optional(),
+  userNote: z.string().optional(),
+  commentText: z.string().optional(),
+  publishedCommentId: z.string().optional(),
+  publishedCommentUrl: z.string().optional(),
+  fixSessionId: z.string().optional(),
+});
+
+const crConfigSchema = z.object({
+  workflow: z.string(),
+  skill: z.string().optional(),
+  customPrompt: z.string().optional(),
+  acp: z.string().optional(),
+  model: z.string().optional(),
+  thinking: z.string().optional(),
 });
 
 const reviewRecordRepoSchema = z.object({
@@ -82,6 +101,12 @@ const reviewRecordSchema = z.object({
   repos: z.array(reviewRecordRepoSchema),
   reviewedCommitSha: z.string().min(1).optional(),
   findings: z.array(reviewFindingSchema),
+  // v6 增量（§10.3）：展示标题 / 处理方式 / 发布模式 / 本次配置快照。
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  handlingMode: z.enum(["fix", "pub"]).optional(),
+  publishMode: z.enum(["confirm", "auto"]).optional(),
+  runConfig: crConfigSchema.optional(),
 });
 
 const reviewHistoryFileSchema = z.object({
@@ -149,7 +174,8 @@ export async function withReviewHistory(
   // 外层 withAtomicFileLock 已持有同一把锁；内部原子写必须关闭再取锁，否则自等死锁。
   return await withAtomicFileLock(filePath, async () => {
     const current =
-      (await readHistoryFile(filePath)) ?? ({ version: 1, reviews: [] } satisfies ReviewHistoryFile);
+      (await readHistoryFile(filePath)) ??
+      ({ version: 1, reviews: [] } satisfies ReviewHistoryFile);
     const next = await task(current);
     await atomicWriteText(filePath, JSON.stringify(next, null, 2), { useFileLock: false });
     return next;
@@ -171,6 +197,11 @@ export async function readReviewRecords(
     repos: record.repos,
     reviewedCommitSha: record.reviewedCommitSha,
     findings: record.findings,
+    ...(record.title !== undefined ? { title: record.title } : {}),
+    ...(record.subtitle !== undefined ? { subtitle: record.subtitle } : {}),
+    ...(record.handlingMode !== undefined ? { handlingMode: record.handlingMode } : {}),
+    ...(record.publishMode !== undefined ? { publishMode: record.publishMode } : {}),
+    ...(record.runConfig !== undefined ? { runConfig: record.runConfig } : {}),
   }));
 }
 

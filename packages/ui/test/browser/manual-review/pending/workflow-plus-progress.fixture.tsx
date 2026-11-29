@@ -26,6 +26,18 @@ const projectEntry: ZCodeSavedWorkflowEntry = {
   scope: "project",
   path: "/workspace/.zcode/workflows/project-flow.workflow.yaml",
   kind: "declarative",
+  steps: [
+    {
+      name: "调用链路CR",
+      backend: "acp",
+      acp: {
+        backendId: "7315087d-3d5f-49c3-af9f-0dcfd8b11111",
+        modelId: "zhipuai/glm-5.3-flash$max",
+      },
+    },
+    { name: "代码规范CR", backend: "inherit", parallelWithPrevious: true },
+    { name: "CR问题记录", execution: "session" },
+  ],
 };
 const globalEntry: ZCodeSavedWorkflowEntry = {
   name: "global-flow",

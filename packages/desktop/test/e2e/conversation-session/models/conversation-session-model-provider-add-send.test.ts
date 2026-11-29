@@ -31,6 +31,7 @@ import {
   selectUpstreamThoughtLevelValue,
 } from "#e2e/helpers/upstream-provider";
 import { sel } from "#e2e/helpers/selectors";
+import { getUpstreamRequestHeaders } from "#e2e/helpers/conversation-session-network";
 import { waitForProviderConfigPolling } from "#e2e/helpers/provider-config-polling";
 import {
   E2E_REPLY_TOKEN,
@@ -47,6 +48,9 @@ const TEMPLATE_MODEL = "deepseek-flash";
 const CATALOG_MAX_OUTPUT_TOKENS = 384_000;
 const EDITED_MAX_OUTPUT_TOKENS = 64_000;
 const EXPECTED_THOUGHT_LEVEL = "high";
+// 供应商自定义请求头（docs/model-provider-custom-headers.md）：只属于目标 Provider。
+const CUSTOM_HEADER_NAME = "X-E2E-Org";
+const CUSTOM_HEADER_VALUE = "zcode-custom-header";
 const paths = getE2EAppDataPaths();
 
 describe("会话区设置页新增模型供应商首发 E2E", () => {
@@ -93,6 +97,9 @@ describe("会话区设置页新增模型供应商首发 E2E", () => {
       model: TEMPLATE_MODEL,
     });
     assertUpstreamThoughtLevelCapture(captureRecord, EXPECTED_THOUGHT_LEVEL);
+    // 自定义请求头必须进入真实模型请求，而不只是写进设置页。
+    const requestHeaders = await getUpstreamRequestHeaders({ includes: [marker] });
+    expect(requestHeaders?.[CUSTOM_HEADER_NAME.toLowerCase()]).toBe(CUSTOM_HEADER_VALUE);
     expect(readRequestNumber(captureRecord.requestJson, "max_completion_tokens")).toBe(
       EDITED_MAX_OUTPUT_TOKENS,
     );
@@ -119,7 +126,11 @@ async function createCustomUpstreamProvider(providerName: string) {
     baseURL,
     providerName: `${providerName} First`,
   });
-  const provider = await createAndConfigureTemplateProvider({ baseURL, providerName });
+  const provider = await createAndConfigureTemplateProvider({
+    baseURL,
+    providerName,
+    headers: [{ name: CUSTOM_HEADER_NAME, value: CUSTOM_HEADER_VALUE }],
+  });
   expect(provider.id).not.toBe(firstProvider.id);
 
   // Provider Template 已自带模型成员；只编辑目标实例的模型 Overlay，证明同一
@@ -137,21 +148,26 @@ async function createCustomUpstreamProvider(providerName: string) {
     TEMPLATE_MODEL,
     EDITED_MAX_OUTPUT_TOKENS,
   );
+  // 自定义请求头属于 Personal Overlay，不能因后续模型编辑被覆盖。
+  expect(savedProvider.headers?.[CUSTOM_HEADER_NAME]).toBe(CUSTOM_HEADER_VALUE);
   await waitForProviderConfigPolling();
   return savedProvider;
 }
 
 async function createAndConfigureTemplateProvider({
   baseURL,
+  headers,
   providerName,
 }: {
   baseURL: string;
+  headers?: readonly { name: string; value: string }[];
   providerName: string;
 }) {
   await createAndConfigurePersonalProvider({
     apiFormat: "openai-chat-completions",
     apiKey: getUpstreamApiKey(),
     baseURL,
+    ...(headers ? { headers } : {}),
     providerName,
     templateId: "deepseek",
   });

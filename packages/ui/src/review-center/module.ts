@@ -4,7 +4,7 @@
  */
 export const reviewCenterModule = {
   id: "review-center",
-  requires: ["services", "shared", "ui"],
+  requires: ["services", "shared", "ui", "git-action-menu", "acp-composer-model"],
   provides: ["review-center"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

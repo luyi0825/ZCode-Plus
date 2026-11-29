@@ -101,6 +101,27 @@ for (const scenario of scenarios) {
     page.on("pageerror", (error) => errors.push(String(error)));
     try {
       await page.goto(`${origin}fixture?theme=${scenario.theme}&locale=${scenario.locale}`);
+      // 卡片默认不内联步骤流程；「预览」按钮按需在弹窗里展开。
+      const previewButton = page.getByTestId("workflow-plus-card-preview-project-flow");
+      await previewButton.waitFor();
+      const previewBox = await previewButton.boundingBox();
+      assert.ok(
+        previewBox && previewBox.x >= 0 && previewBox.x + previewBox.width <= scenario.width,
+      );
+      assert.equal(await page.getByTestId("workflow-plus-card-steps").count(), 0);
+      await previewButton.click();
+      const previewDialog = page.getByTestId("workflow-plus-card-preview-dialog");
+      await previewDialog.waitFor();
+      assert.equal(await previewDialog.getByTestId("workflow-plus-card-steps").count(), 1);
+      assert.match(await previewDialog.innerText(), /调用链路CR/u);
+      assert.match(await previewDialog.innerText(), /代码规范CR/u);
+      await page.screenshot({
+        path: join(artifacts, `${scenario.width}-${scenario.theme}-${scenario.locale}-preview.png`),
+        fullPage: true,
+      });
+      await page.keyboard.press("Escape");
+      await previewDialog.waitFor({ state: "detached" });
+
       const progress = page.getByTestId("workflow-plus-card-progress-project-flow");
       await progress.waitFor();
       assert.match(await progress.innerText(), /1\/2/u);

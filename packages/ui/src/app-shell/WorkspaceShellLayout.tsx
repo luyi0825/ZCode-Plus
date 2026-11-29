@@ -51,6 +51,7 @@ import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
 import { WorkspacePluginPreview } from "@/workspace-plugin-preview/index.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
+import { useCodeReviewPluginGate } from "@/code-review-gate/index.js";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import {
   ManagedWorktreeCreationView,
@@ -526,6 +527,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const [draftHeaderDropTargetController, registerDraftHeaderDropTarget] =
     useConversationDropTarget();
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+  // CR 插件门控（docs/plugins/code-review-plugin.md §2）：review 主视图两个渲染分支
+  // 与侧栏「审查」入口（App 层按同一 hook 门控 handleOpenReview）共用判定。
+  const reviewPluginEnabled = useCodeReviewPluginGate({
+    workspacePath: workspaceAbsPath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
   const fileTreeOpenRequestIdRef = useRef(0);
   const [fileTreeOpenRequest, setFileTreeOpenRequest] = useState<SidebarFileTreeOpenRequest | null>(
     () =>
@@ -1505,7 +1512,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       // 远控不承载 Automations，必须立即回落到 continuous/replayable 边界之外的聊天页。
       onWorkspaceMainViewChange("chat");
     }
-  }, [isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
+    if (!reviewPluginEnabled && workspaceMainView === "review") {
+      // CR 插件停用 / 卸载后 review 主视图分支不再渲染，必须回落聊天页，
+      // 否则停留在 review 状态会渲染成聊天页且侧栏高亮错位。
+      onWorkspaceMainViewChange("chat");
+    }
+  }, [isWebRemoteControlShell, onWorkspaceMainViewChange, reviewPluginEnabled, workspaceMainView]);
   const handleCreateTaskInChat = useCallback(
     (request?: Parameters<typeof onCreateTask>[0]) => {
       // workspaceReadOnlyReason 判定的是活动 workspace；当 request 显式带 targetWorkspace 时
@@ -2633,10 +2645,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                 </div>
               </AutomationsMainBreadcrumbFrame>
             </main>
-          ) : workspaceMainView === "review" ? (
+          ) : workspaceMainView === "review" && reviewPluginEnabled ? (
             // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，页面自带左右分栏。
             // 设计 §4 双端范围要求桌面与手机 Web 都可用，因此不排除 webRemoteControlShell
-            //（web 端恒带 workspace switcher，不等于手机远控壳）。
+            //（web 端恒带 workspace switcher，不等于手机远控壳）。插件停用时由主视图重置 effect 回落 chat。
             <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
               <ReviewCenterPage
                 workspacePath={workspaceAbsPath}
@@ -3117,9 +3129,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               </div>
                             </AutomationsMainBreadcrumbFrame>
                           </main>
-                        ) : workspaceMainView === "review" ? (
+                        ) : workspaceMainView === "review" && reviewPluginEnabled ? (
                           // 审查中心（docs/git/code-review-menu-design.md §4）：web 端布局同样支持，
-                          // 设计 §4 双端范围要求手机 Web 也能看发现与发布评论。
+                          // 设计 §4 双端范围要求手机 Web 也能看发现与发布评论。插件停用时由主视图重置 effect 回落 chat。
                           <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
                             <ReviewCenterPage
                               workspacePath={workspaceAbsPath}

@@ -93,6 +93,7 @@ export {
   acpCustomAgentSaveInputSchema,
   acpAgentsFileSchema,
   acpDefaultAgentSelectionSchema,
+  acpCommitMessageConfigSchema,
   acpSubagentBackendSelectionSchema,
   acpResolvedBackendSchema,
   type AcpAgentCatalogEntry,
@@ -100,6 +101,7 @@ export {
   type AcpCustomAgentSaveInput,
   type AcpAgentsFile,
   type AcpDefaultAgentSelection,
+  type AcpCommitMessageConfig,
   type AcpSubagentBackendSelection,
   type AcpResolvedBackend,
 } from "./acp-agent-catalog.js";

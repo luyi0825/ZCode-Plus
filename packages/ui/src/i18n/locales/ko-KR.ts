@@ -2083,8 +2083,7 @@ const koKR: Record<string, string> = {
   "git.actionMenu.review.dialog.scopeRepo": "현재 저장소",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
     "프로젝트 전체(현재 워크스페이스는 어떤 프로젝트에도 속하지 않음)",
-  "git.actionMenu.review.dialog.projectCount":
-    "저장소 {repoCount}개 · 변경 있음 {withChanges}개",
+  "git.actionMenu.review.dialog.projectCount": "저장소 {repoCount}개 · 변경 있음 {withChanges}개",
   "git.actionMenu.review.dialog.previewFailed": "프로젝트 범위 확인 실패: {error}",
   "git.actionMenu.review.dialog.sourceLabel": "변경 소스",
   "git.actionMenu.review.source.unstaged": "스테이지되지 않은 변경",
@@ -2577,7 +2576,10 @@ const koKR: Record<string, string> = {
   "reviewCenter.tabFindings": "지적 {count}",
   "reviewCenter.tabDrafts": "댓글 {count}",
   "reviewCenter.refresh": "새로 고침",
-  "reviewCenter.emptyRecords": "리뷰 기록이 없습니다. Git 센터의 「코드 리뷰 시작」에서 시작하세요.",
+  "reviewCenter.emptyRecords":
+    "리뷰 기록이 없습니다. Git 센터의 「코드 리뷰 시작」에서 시작하세요.",
+  "reviewCenter.toastFixLaunched":
+    "수정 세션이 생성되었습니다. 문제는 수정 중이며, 완료 후 상세 화면에서 확인하세요.",
   "reviewCenter.emptyRepos": "볼 수 있는 저장소가 없습니다",
   "reviewCenter.emptyFindings": "이 리뷰에는 등록된 지적이 없습니다.",
   "reviewCenter.emptyPullRequests": "이 저장소에는 열린 PR이 없습니다",
@@ -2606,7 +2608,8 @@ const koKR: Record<string, string> = {
   "reviewCenter.cancel": "취소",
   "reviewCenter.unavailable": "이 Host는 리뷰 게시를 제공하지 않습니다(데스크톱 로컬 Host만 지원).",
   "reviewCenter.needsWorkspace": "리뷰하려면 먼저 워크스페이스를 열어야 합니다",
-  "reviewCenter.needsWorkspaceHint": "작업을 만들거나 프로젝트를 여세요. 워크스페이스가 열리면 리뷰 기록과 저장소 PR이 표시됩니다.",
+  "reviewCenter.needsWorkspaceHint":
+    "작업을 만들거나 프로젝트를 여세요. 워크스페이스가 열리면 리뷰 기록과 저장소 PR이 표시됩니다.",
   "reviewCenter.prDraft": "초안",
   "reviewCenter.addLink": "리뷰 링크",
   "reviewCenter.linkPlaceholder": "PR / MR 또는 저장소 링크 붙여넣기(github.com / gitlab.com)",
@@ -2615,7 +2618,8 @@ const koKR: Record<string, string> = {
   "reviewCenter.linkInvalid": "PR 또는 저장소 링크로 인식되지 않습니다",
   "reviewCenter.readonlyReview": "읽기 전용 리뷰",
   "reviewCenter.cloneAndReview": "클론 후 리뷰",
-  "reviewCenter.linkPending": "링크를 인식했습니다. 다음 단계에서 시작 흐름을 연결합니다: URL로 PR 해석 → 외부 리뷰 cwd 준비 → 읽기 전용 세션 생성.",
+  "reviewCenter.linkPending":
+    "링크를 인식했습니다. 다음 단계에서 시작 흐름을 연결합니다: URL로 PR 해석 → 외부 리뷰 cwd 준비 → 읽기 전용 세션 생성.",
   "workspace.backToWorkspace": "워크스페이스로 돌아가기",
   "workspace.wslUncPrompt.title": "WSL 원격 연결로 여시겠습니까?",
   "workspace.wslUncPrompt.description":
@@ -4063,14 +4067,36 @@ const koKR: Record<string, string> = {
   "settings.acp.defaultGroup": "기본 에이전트",
   "settings.acp.defaultAgentLabel": "에이전트",
   "settings.acp.defaultAgentHint":
-    "새 세션에서 기본 선택되는 에이전트입니다. \"ZCode 네이티브\"를 선택하면 네이티브 기본값으로 돌아갑니다.",
+    '새 세션에서 기본 선택되는 에이전트입니다. "ZCode 네이티브"를 선택하면 네이티브 기본값으로 돌아갑니다.',
   "settings.acp.defaultModelLabel": "모델",
   "settings.acp.defaultModelHint":
-    "새 세션에서 기본 사용할 모델입니다. 네이티브는 \"최근 사용 따르기\"로 덮어쓰지 않고, ACP 미선택 시 에이전트 기본 모델을 사용합니다.",
+    '새 세션에서 기본 사용할 모델입니다. 네이티브는 "최근 사용 따르기"로 덮어쓰지 않고, ACP 미선택 시 에이전트 기본 모델을 사용합니다.',
   "settings.acp.defaultThoughtLabel": "사고 수준",
   "settings.acp.defaultThoughtHint":
     "새 세션에서 기본 사용할 사고 수준입니다. 선택하지 않으면 각 기본값을 사용합니다.",
   "settings.acp.defaultModelInherit": "최근 사용 따르기",
+  "settings.acp.commit.group": "커밋 메시지 생성",
+  "settings.acp.commit.backendLabel": "생성 백엔드",
+  "settings.acp.commit.backendHint":
+    "커밋 메시지 생성에 사용할 백엔드입니다. \"ZCode 네이티브\"를 선택하면 현재 세션 모델을 따르며, ACP 백엔드를 선택하면 모델과 사고 수준도 지정할 수 있습니다.",
+  "settings.acp.commit.detailLabel": "상세 수준",
+  "settings.acp.commit.detailHint":
+    "생성되는 커밋 메시지의 자세함을 제어합니다. 간결은 제목 한 줄, 표준은 짧은 본문, 상세는 목록형 본문입니다.",
+  "settings.acp.commit.detail.concise": "간결",
+  "settings.acp.commit.detail.standard": "표준",
+  "settings.acp.commit.detail.detailed": "상세",
+  "settings.acp.commit.promptLabel": "추가 프롬프트",
+  "settings.acp.commit.promptHint":
+    "기본 템플릿 뒤에 추가되는 요구 사항입니다. 비워 두면 기본 템플릿만 사용합니다.",
+  "settings.acp.commit.promptPlaceholder":
+    "예: 본문에 영향 범위를 반드시 설명할 것／제목은 한국어로 스코프 포함……",
+  "settings.acp.commit.promptFootnote":
+    "포커스가 벗어나면 저장됩니다. 기본 형식 제약(Conventional Commit 제목 줄)은 항상 적용되며 이 프롬프트의 영향을 받지 않습니다.",
+  "settings.acp.testModel": "사용 가능 여부 테스트",
+  "settings.acp.testModel.hint":
+    "현재 기본 모델에 최소 요청을 보내 사용 가능한지 확인합니다.",
+  "settings.acp.testModel.success": "{model} 연결 성공",
+  "settings.acp.testModel.failed": "{model} 연결 실패: {reason}",
   "settings.acp.available": "사용 가능",
   "settings.acp.add": "에이전트 등록",
   "settings.acp.edit": "편집",
@@ -4377,6 +4403,18 @@ const koKR: Record<string, string> = {
   "settings.modelProvider.apiKeyPlaceholder": "API Key 입력",
   "settings.modelProvider.apiKeyDisabledHint": "이 공급자를 사용하려면 API Key를 설정하세요.",
   "settings.modelProvider.getApiKey": "API Key 받기",
+  "settings.modelProvider.customHeaders": "사용자 지정 헤더",
+  "settings.modelProvider.customHeadersHint":
+    "이 공급자의 모든 모델 요청에 헤더를 추가합니다.",
+  "settings.modelProvider.customHeadersEmpty": "사용자 지정 헤더가 없습니다.",
+  "settings.modelProvider.addHeader": "추가",
+  "settings.modelProvider.headerName": "이름",
+  "settings.modelProvider.headerValue": "값",
+  "settings.modelProvider.headerNamePlaceholder": "예: X-Org-Id",
+  "settings.modelProvider.deleteHeader": "헤더 삭제",
+  "settings.modelProvider.headerNameInvalid":
+    "헤더 이름은 비워 둘 수 없으며 영문자, 숫자 및 - _ . 등 HTTP에서 허용되는 문자만 사용할 수 있습니다.",
+  "settings.modelProvider.headerNameDuplicate": "헤더 이름이 중복되었습니다(대소문자 구분 없음).",
   "settings.modelProvider.viewUsage": "사용량 보기",
   "settings.modelProvider.useSubscription": "구독 사용",
   "settings.modelProvider.or": "또는",
@@ -6853,6 +6891,7 @@ const koKR: Record<string, string> = {
   "workflows.hub.card.run": "실행",
   "workflows.hub.card.menu": "추가 작업",
   "workflows.hub.card.open": "상세 보기",
+  "workflows.hub.card.preview": "미리보기",
   "workflows.hub.card.edit": "워크플로 편집",
   "workflows.hub.card.revise": "채팅에서 수정",
   "workflows.hub.card.copyPath": "경로 복사",

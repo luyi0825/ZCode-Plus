@@ -101,7 +101,11 @@ export const TID_WORKFLOW_PLUS_CARD_EDIT = "workflow-plus-card-edit";
 export const TID_WORKFLOW_PLUS_CARD_RUN = "workflow-plus-card-run";
 export const TID_WORKFLOW_PLUS_CARD_DELETE = "workflow-plus-card-delete";
 export const TID_WORKFLOW_PLUS_CARD_PROGRESS = "workflow-plus-card-progress";
-/** 卡片的步骤缩略链（横向流程，并行组内上下堆叠）；缺席（老 CLI）不渲染。 */
+/** 卡片的「预览」按钮与它打开的步骤预览弹窗。 */
+export const TID_WORKFLOW_PLUS_CARD_PREVIEW = "workflow-plus-card-preview";
+export const TID_WORKFLOW_PLUS_CARD_PREVIEW_DIALOG =
+  "workflow-plus-card-preview-dialog";
+/** 预览弹窗里的纵向步骤流程（并行组内上下堆叠）；摘要缺席（老 CLI）不渲染。 */
 export const TID_WORKFLOW_PLUS_CARD_STEPS = "workflow-plus-card-steps";
 export const TID_WORKFLOW_PLUS_EMPTY = "workflow-plus-empty";
 

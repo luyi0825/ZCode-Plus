@@ -2129,8 +2129,7 @@ const ruRU: Record<string, string> = {
   "git.actionMenu.review.source.staged": "Проиндексированные изменения",
   "git.actionMenu.review.source.branch": "Разница веток",
   "git.actionMenu.review.dialog.confirm": "Начать ревью",
-  "git.actionMenu.review.toast.launched":
-    "Ревью запущено; ход выполнения смотрите в списке задач",
+  "git.actionMenu.review.toast.launched": "Ревью запущено; ход выполнения смотрите в списке задач",
   "git.actionMenu.review.toast.noChanges":
     "В выбранной области нет изменений; сессия ревью не создана",
   "git.actionMenu.review.toast.failed": "Не удалось запустить ревью: {error}",
@@ -2621,6 +2620,8 @@ const ruRU: Record<string, string> = {
   "reviewCenter.tabDrafts": "Комментарии {count}",
   "reviewCenter.refresh": "Обновить",
   "reviewCenter.emptyRecords": "Записей ревью пока нет. Начните с «Начать код-ревью» в Git-центре.",
+  "reviewCenter.toastFixLaunched":
+    "Сессия исправления создана; проблемы исправляются. Подтвердите результат в деталях после завершения.",
   "reviewCenter.emptyRepos": "Нет репозиториев для просмотра",
   "reviewCenter.emptyFindings": "В этом ревью не зарегистрировано замечаний.",
   "reviewCenter.emptyPullRequests": "В этом репозитории нет открытых PR",
@@ -2647,18 +2648,22 @@ const ruRU: Record<string, string> = {
   "reviewCenter.publishConfirm": "Публикация в {target}; отменить нельзя",
   "reviewCenter.confirm": "Опубликовать",
   "reviewCenter.cancel": "Отмена",
-  "reviewCenter.unavailable": "Этот Host не предоставляет публикацию ревью (только локальный Host десктопа).",
+  "reviewCenter.unavailable":
+    "Этот Host не предоставляет публикацию ревью (только локальный Host десктопа).",
   "reviewCenter.needsWorkspace": "Для ревью нужна открытая рабочая область",
-  "reviewCenter.needsWorkspaceHint": "Создайте задачу или откройте проект; после открытия рабочей области здесь появятся записи ревью и PR репозиториев.",
+  "reviewCenter.needsWorkspaceHint":
+    "Создайте задачу или откройте проект; после открытия рабочей области здесь появятся записи ревью и PR репозиториев.",
   "reviewCenter.prDraft": "Черновик",
   "reviewCenter.addLink": "Ссылка на ревью",
-  "reviewCenter.linkPlaceholder": "Вставьте ссылку на PR / MR или репозиторий (github.com / gitlab.com)",
+  "reviewCenter.linkPlaceholder":
+    "Вставьте ссылку на PR / MR или репозиторий (github.com / gitlab.com)",
   "reviewCenter.linkPr": "PR",
   "reviewCenter.linkRepo": "Репозиторий",
   "reviewCenter.linkInvalid": "Ссылка не распознана как PR или репозиторий",
   "reviewCenter.readonlyReview": "Только чтение",
   "reviewCenter.cloneAndReview": "Клонировать и проверить",
-  "reviewCenter.linkPending": "Ссылка распознана. Следующий шаг: разобрать PR по URL, подготовить cwd внешнего ревью и создать сессию только для чтения.",
+  "reviewCenter.linkPending":
+    "Ссылка распознана. Следующий шаг: разобрать PR по URL, подготовить cwd внешнего ревью и создать сессию только для чтения.",
   "workspace.backToWorkspace": "К рабочей области",
   "workspace.wslUncPrompt.title": "Открыть через удалённое подключение WSL?",
   "workspace.wslUncPrompt.description":
@@ -4145,6 +4150,28 @@ const ruRU: Record<string, string> = {
   "settings.acp.defaultThoughtHint":
     "Уровень мышления для новых сессий; если не выбран — значения по умолчанию.",
   "settings.acp.defaultModelInherit": "Как в недавних",
+  "settings.acp.commit.group": "Генерация сообщений коммитов",
+  "settings.acp.commit.backendLabel": "Бэкенд генерации",
+  "settings.acp.commit.backendHint":
+    "Бэкенд для генерации сообщений коммитов; «ZCode нативный» следует текущей модели сессии, а при выборе ACP-бэкенда можно также указать его модель и уровень мышления.",
+  "settings.acp.commit.detailLabel": "Степень детализации",
+  "settings.acp.commit.detailHint":
+    "Управляет подробностью создаваемых сообщений: «кратко» — только строка заголовка; «стандарт» — с коротким телом; «подробно» — с телом в виде списка.",
+  "settings.acp.commit.detail.concise": "Кратко",
+  "settings.acp.commit.detail.standard": "Стандарт",
+  "settings.acp.commit.detail.detailed": "Подробно",
+  "settings.acp.commit.promptLabel": "Дополнительный промпт",
+  "settings.acp.commit.promptHint":
+    "Дополнительные требования, добавляемые после встроенного шаблона; пусто — использовать только встроенный шаблон.",
+  "settings.acp.commit.promptPlaceholder":
+    "напр.: в теле обязательно описывать область влияния；заголовок на русском с указанием scope……",
+  "settings.acp.commit.promptFootnote":
+    "Сохраняется при потере фокуса. Встроенные ограничения формата (строка заголовка Conventional Commit) применяются всегда и не зависят от этого промпта.",
+  "settings.acp.testModel": "Проверить доступность",
+  "settings.acp.testModel.hint":
+    "Отправить минимальный запрос текущей модели по умолчанию, чтобы проверить её доступность.",
+  "settings.acp.testModel.success": "{model} подключена успешно",
+  "settings.acp.testModel.failed": "Не удалось подключиться к {model}: {reason}",
   "settings.acp.available": "Доступно",
   "settings.acp.add": "Зарегистрировать агента",
   "settings.acp.edit": "Изменить",
@@ -4454,6 +4481,19 @@ const ruRU: Record<string, string> = {
   "settings.modelProvider.apiKeyPlaceholder": "Введите API Key",
   "settings.modelProvider.apiKeyDisabledHint": "Задайте API Key, чтобы включить этого провайдера.",
   "settings.modelProvider.getApiKey": "Получить API Key",
+  "settings.modelProvider.customHeaders": "Пользовательские заголовки",
+  "settings.modelProvider.customHeadersHint":
+    "Заголовки добавляются во все запросы моделей этого провайдера.",
+  "settings.modelProvider.customHeadersEmpty": "Пользовательские заголовки не заданы.",
+  "settings.modelProvider.addHeader": "Добавить",
+  "settings.modelProvider.headerName": "Имя",
+  "settings.modelProvider.headerValue": "Значение",
+  "settings.modelProvider.headerNamePlaceholder": "напр. X-Org-Id",
+  "settings.modelProvider.deleteHeader": "Удалить заголовок",
+  "settings.modelProvider.headerNameInvalid":
+    "Имя заголовка не может быть пустым и может содержать только буквы, цифры и допустимые в HTTP символы, такие как - _ .",
+  "settings.modelProvider.headerNameDuplicate":
+    "Имя заголовка повторяется (без учёта регистра).",
   "settings.modelProvider.viewUsage": "Посмотреть использование",
   "settings.modelProvider.useSubscription": "Использовать подписку",
   "settings.modelProvider.or": "или",
@@ -6988,6 +7028,7 @@ const ruRU: Record<string, string> = {
   "workflows.hub.card.run": "Запустить",
   "workflows.hub.card.menu": "Другие действия",
   "workflows.hub.card.open": "Подробнее",
+  "workflows.hub.card.preview": "Просмотр",
   "workflows.hub.card.edit": "Изменить рабочий процесс",
   "workflows.hub.card.revise": "Доработать в чате",
   "workflows.hub.card.copyPath": "Копировать путь",

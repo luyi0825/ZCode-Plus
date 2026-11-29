@@ -1,6 +1,8 @@
 import type {
   GitDiffTextRequest,
   GitRepositoryRequest,
+  PullRequestFileSnapshot,
+  PullRequestRef,
   ReviewPlan,
   ReviewRepoPlan,
   ReviewScope,
@@ -14,6 +16,7 @@ import { createServiceDescriptor } from "../descriptors.js";
 /**
  * 评审作用域解析（docs/git/code-review-menu-design.md §6.3）。
  * 纯编排：仓库归属与种类探测复用既有 IGitService 方法，diff 复用 getDiffText；
+ * MR 来源（S2）diff 经窄端口 getPullRequestFiles 取平台侧 patch 拼接；
  * 项目 roots 经窄端口注入，不直接依赖 project-storage 实现。
  */
 export interface IReviewScopeService {
@@ -28,7 +31,9 @@ export interface IReviewScopeService {
 
 export interface ReviewScopeResolveParams {
   scope: ReviewScope;
-  sourceId: "unstaged" | "staged" | "branch-comparison";
+  /** MR 来源（S2）带 ref；diff 类来源用 sourceId，二者互斥。 */
+  pullRequestRef?: PullRequestRef;
+  sourceId?: "unstaged" | "staged" | "branch-comparison";
   /** sourceId = branch-comparison 时用；缺省跟当前分支的 upstream 比（与 GitPane branch source 同语义）。 */
   baseRef?: string;
   headRef?: string;
@@ -46,9 +51,10 @@ export interface ReviewScopePreview {
 }
 
 /** 项目 roots 读取端口；由 Host 装配层注入，隔离 project-storage 实现细节。项目不存在时返回 null。 */
-export type ProjectRootsPort = (
-  params: { hostId: string; projectId: string },
-) => Promise<Array<{ rootPath: string; position: number }> | null>;
+export type ProjectRootsPort = (params: {
+  hostId: string;
+  projectId: string;
+}) => Promise<Array<{ rootPath: string; position: number }> | null>;
 
 export interface ReviewScopeServiceDeps {
   gitService: Pick<
@@ -56,6 +62,11 @@ export interface ReviewScopeServiceDeps {
     "getRepositorySummary" | "getWorkspaceRepositoryInfo" | "getDiffText"
   >;
   getProjectRoots: ProjectRootsPort;
+  /** MR 来源（S2）的平台侧 patch 端口；缺省时 pull-request 来源 resolve 报错 fail-fast。 */
+  getPullRequestFiles?: (params: {
+    workspacePath: string;
+    ref: PullRequestRef;
+  }) => Promise<PullRequestFileSnapshot[]>;
 }
 
 interface ScopedRoot {
@@ -132,10 +143,36 @@ async function probeRoots(
 }
 
 function buildSource(params: ReviewScopeResolveParams): ReviewSource {
-  return { kind: "diff", sourceId: params.sourceId };
+  if (params.pullRequestRef) {
+    return { kind: "pull-request", ref: params.pullRequestRef };
+  }
+  return { kind: "diff", sourceId: params.sourceId ?? "unstaged" };
 }
 
-export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewScopeService {  return {
+/** 由 files patch 统计 +/- 行数（行级 hunk 头不计入）。 */
+function countPatchLines(files: PullRequestFileSnapshot[]): {
+  additions: number;
+  deletions: number;
+} {
+  let additions = 0;
+  let deletions = 0;
+  for (const file of files) {
+    if (!file.patch) {
+      continue;
+    }
+    for (const line of file.patch.split("\n")) {
+      if (line.startsWith("+") && !line.startsWith("+++")) {
+        additions += 1;
+      } else if (line.startsWith("-") && !line.startsWith("---")) {
+        deletions += 1;
+      }
+    }
+  }
+  return { additions, deletions };
+}
+
+export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewScopeService {
+  return {
     async resolve(params: ReviewScopeResolveParams): Promise<ReviewPlan> {
       const roots = await collectRoots(params.scope, deps);
       const { probed, skippedRoots } = await probeRoots(roots, deps);
@@ -158,11 +195,32 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
           };
           const request: GitDiffTextRequest = {
             workspacePath: probe.rootPath,
-            sourceId: params.sourceId,
+            sourceId: params.sourceId ?? "unstaged",
             baseRef: params.baseRef,
             headRef: params.headRef,
           };
           try {
+            if (params.pullRequestRef) {
+              // S2：MR 来源的 diff 来自平台侧 patch（§8.1），本地 cwd 只提供仓库定位。
+              if (!deps.getPullRequestFiles) {
+                throw new Error("Pull-request diff port is not available on this host.");
+              }
+              const files = await deps.getPullRequestFiles({
+                workspacePath: probe.rootPath,
+                ref: params.pullRequestRef,
+              });
+              const counts = countPatchLines(files);
+              return {
+                ...base,
+                diffText: files
+                  .map((file) => file.patch)
+                  .filter((patch): patch is string => Boolean(patch))
+                  .join("\n\n"),
+                files: files.map((file) => file.path),
+                additions: counts.additions,
+                deletions: counts.deletions,
+              };
+            }
             const diff = await deps.gitService.getDiffText(request);
             return {
               ...base,

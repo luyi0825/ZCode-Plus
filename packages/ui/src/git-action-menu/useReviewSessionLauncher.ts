@@ -1,20 +1,34 @@
-// 评审会话发起编排（docs/git/code-review-menu-design.md §8.1）。
+// 评审会话发起编排（docs/git/code-review-menu-design.md §8.1、§8.3）。
 //
 // 复用「提升为全局工作流」的 createSession(firstInput) 模式：GUI 建一个新会话、首条用户消息
 // 自动发送（要么整体接受要么被拒，没有「会话建了、消息没发」的中间态）。评审会话按设计是
 // 后台运行：accepted 后不切换前台，用户从任务列表进入查看进度。
 //
+// 三条路径共用同一会话创建与登记：launch（本地 diff / MR，S1/S2）、launchRemoteMr
+// （注册表远程仓库 MR，S4 免 clone）、launchExternal（链接 MR，S3 免 clone）。
+//
 // shortcut: 只读强制目前只有 prompt 一道防线（REVIEW_SYSTEM_PROMPT 并入首条输入）；
 // v4 createSession 命令 payload 尚不支持 toolDenylist / Bash 只读策略下发，工具面收口
-// 等 §6.4 会话创建编排层落地后补齐。
+// 等 §6.4 会话创建编排层落地后补齐。CrConfig 的 acp / model / thinking 目前只落
+// runConfig 快照与配置存储（详情展示与下次默认），注入会话执行端等编排层支持（§14 切片 5/6）。
 import { useCallback, useRef, useState } from "react";
-// 服务面与请求类型源都在本模块 contract 层（ui 层不直接依赖 services 实现）。
+import {
+  parseModelPickerValue,
+  parseRemoteReviewRepoKey,
+  parseReviewUrl,
+  pullRequestRepoKey,
+} from "@zcode/shared";
 import {
   REVIEW_SYSTEM_PROMPT,
+  buildExternalReviewSessionInput,
   buildReviewSessionInput,
+  type IProjectService,
   type IReviewHistoryService,
+  type IPullRequestService,
   type IReviewScopeService,
-  type ReviewLaunchRequest,
+  type ReviewPlan,
+  type ReviewScope,
+  type ReviewSource,
   type ReviewTarget,
 } from "./contract.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
@@ -23,16 +37,45 @@ import {
   type WorkspaceConnectionAgentService,
 } from "@/v4/workspaceConnectionRegistry.js";
 import { logger } from "@/logger.js";
+import type { CrConfig, PullRequestRef } from "@zcode/shared";
 
 export type ReviewLaunchResult =
   | { ok: true; sessionId: string }
   | { ok: false; code: string; message?: string };
+
+/** 评审发起请求（§4.1、§8.3）：作用域 × 变更来源（或 MR ref）× 处理方式 × 本次配置。 */
+export interface ReviewLaunchRequest {
+  /** repo / project 作用域走本地评审计划；external-repo 作用域 = 远程仓库 MR（S4）。 */
+  scope: ReviewScope | { kind: "external-repo"; repoRoot: string; workspacePath: string };
+  /** 与 GitDiffTextSourceId 同域；MR 来源时省略，二者互斥。 */
+  sourceId?: "unstaged" | "staged" | "branch-comparison";
+  /** MR 来源（S2）：diff 来自平台侧 patch。 */
+  pullRequestRef?: PullRequestRef;
+  /** 本次 CR 后的主路径（§8.3）：fix=本地修复 / pub=发布 MR 评论。 */
+  handlingMode: "fix" | "pub";
+  /** 发布模式（§9.4）；缺省 confirm。 */
+  publishMode?: "confirm" | "auto";
+  /** 本次评审生效的 CR 配置（发起弹窗值，含临时修改；runConfig 快照 + 首条输入注入）。 */
+  crConfig?: CrConfig;
+}
+
+/** 外部 MR 链接评审（S3）：免 clone，只读，登记到发起 workspace 的评审历史。 */
+export interface ExternalReviewLaunchRequest {
+  url: string;
+  handlingMode: "fix" | "pub";
+  publishMode?: "confirm" | "auto";
+  crConfig?: CrConfig;
+}
 
 interface UseReviewSessionLauncherParams {
   /** 旧 Host / 远端 scope 不提供评审服务；缺失时发起直接失败（fail-fast，不静默）。 */
   reviewScopeService: IReviewScopeService | undefined;
   /** 评审历史服务：会话创建成功后登记记录，审查页据此列出。 */
   reviewHistoryService?: IReviewHistoryService;
+  /** MR 来源（S2/S4）与外部评审（S3）的 PR 服务；缺失时 MR 评审不可用。 */
+  pullRequestService?: IPullRequestService;
+  /** 项目树：解析发起工作区归属的项目，Web 独立宿主的新会话必须挂靠（见 resolveOwningProjectId）。 */
+  projectService?: Pick<IProjectService, "readTree">;
   /** 当前 workspace 的 agent 连接载体；与会话体系同一连接口径。 */
   agentService: WorkspaceConnectionAgentService;
   workspacePath: string;
@@ -41,28 +84,253 @@ interface UseReviewSessionLauncherParams {
 
 interface UseReviewSessionLauncherResult {
   launch: (request: ReviewLaunchRequest) => Promise<ReviewLaunchResult>;
+  /** S3：外部 MR 链接只读评审（免 clone）。 */
+  launchExternal: (request: ExternalReviewLaunchRequest) => Promise<ReviewLaunchResult>;
   /** 正在解析计划 / 创建会话：菜单项禁用，防重复发起。 */
   pending: boolean;
 }
 
-/**
- * workspaceId 与 conversation 连接口径一致：identity 优先，否则路径
- * （与 launchWorkspaceId 同一规则，见 useSavedWorkflowLauncher.ts）。
- */
-function reviewWorkspaceId(workspacePath: string, workspaceIdentity?: string): string {
-  return workspaceIdentity ?? workspacePath;
+/** 把 CrConfig 里真正影响输入的部分（技能 / 自定义提示词）合并进评审首条输入（§8.3）。 */
+function appendCrConfigToInput(inputText: string, crConfig: CrConfig | undefined): string {
+  if (!crConfig) {
+    return inputText;
+  }
+  const parts: string[] = [];
+  if (crConfig.skill) {
+    // 技能并入首条输入：指名技能作为评审关注流程，agent 会话内按技能指引执行。
+    parts.push(`评审技能：请按「${crConfig.skill}」技能的流程与视角执行本次评审。`);
+  }
+  if (crConfig.customPrompt?.trim()) {
+    // 自定义提示词只改变关注点，不削弱只读约束（§12）。
+    parts.push(`用户自定义评审要求：\n${crConfig.customPrompt.trim()}`);
+  }
+  return parts.length > 0 ? `${inputText}\n\n${parts.join("\n\n")}` : inputText;
+}
+
+/** 远程 MR 评审（S4）的计划形状：单仓库 + 平台 patch，cwd 用发起 workspace（记录挂靠）。 */
+function buildRemoteMrPlan(params: {
+  repoRoot: string;
+  workspacePath: string;
+  ref: PullRequestRef;
+  diffText: string;
+  files: string[];
+  additions: number;
+  deletions: number;
+}): ReviewPlan {
+  const source: ReviewSource = { kind: "pull-request", ref: params.ref };
+  return {
+    target: {
+      scope: {
+        kind: "external-repo",
+        repoRoot: params.repoRoot,
+        workspacePath: params.workspacePath,
+      },
+      source,
+    },
+    repos: [
+      {
+        repoRoot: params.repoRoot,
+        workspacePath: params.workspacePath,
+        workspaceInRepoPath: "",
+        repoKind: "main-tree",
+        source,
+        diffText: params.diffText,
+        files: params.files,
+        additions: params.additions,
+        deletions: params.deletions,
+        status: "pending",
+      },
+    ],
+    skippedRoots: [],
+    createdAt: Date.now(),
+  };
 }
 
 export function useReviewSessionLauncher(
   params: UseReviewSessionLauncherParams,
 ): UseReviewSessionLauncherResult {
-  const { reviewScopeService, reviewHistoryService, agentService, workspacePath, workspaceIdentity } =
-    params;
+  const {
+    reviewScopeService,
+    reviewHistoryService,
+    pullRequestService,
+    projectService,
+    agentService,
+    workspacePath,
+    workspaceIdentity,
+  } = params;
   const [pending, setPending] = useState(false);
   // 同一帧内防重入的同步事实源（setPending 异步，单靠 state 挡不住双击）。
   const pendingRef = useRef(false);
   // identity 只 trim 一次，连接 scope 与 workspaceId 共用同一口径。
   const stableWorkspaceIdentity = workspaceIdentity?.trim() || undefined;
+
+  /**
+   * workspaceId 与 conversation 连接口径一致：identity 优先，否则路径
+   * （与 launchWorkspaceId 同一规则，见 useSavedWorkflowLauncher.ts）。
+   */
+  const reviewWorkspaceId = useCallback(
+    () => stableWorkspaceIdentity ?? workspacePath,
+    [stableWorkspaceIdentity, workspacePath],
+  );
+
+  /**
+   * 解析发起工作区归属的项目。Web 独立宿主的数据归属收口不变量：新建会话必须挂靠项目
+   * 且 cwd = 项目唯一 root（project.remote-project-required / cwd-not-in-roots 门禁），
+   * 评审会话遵循同一规则；Desktop 本地宿主门禁不拦，找不到项目时按原样发起（行为不变）。
+   * UI 侧匹配放宽（大小写 / 斜杠归一），误判由 Host 端 roots 精确校验兜底拒绝。
+   */
+  const resolveOwningProjectId = useCallback(async (): Promise<string | null> => {
+    if (!projectService) {
+      return null;
+    }
+    const normalize = (value: string) => value.replace(/[\\/]+$/, "").toLowerCase();
+    const target = normalize(workspacePath);
+    try {
+      const tree = await projectService.readTree();
+      const matchesRoot = (rootPath: string) => normalize(rootPath) === target;
+      // 门禁要求挂靠项目是单 root 且 root 即会话 cwd，优先精确命中的项目。
+      const owning = tree.projects.find(
+        (project) => project.roots.length === 1 && matchesRoot(project.roots[0]!.rootPath),
+      );
+      if (owning) {
+        return owning.id;
+      }
+      // 工作区没有专属项目时，看已有任务是否落在某个满足门禁形状的项目里。
+      for (const task of tree.tasks) {
+        if (!task.projectId || !matchesRoot(task.workspacePath)) {
+          continue;
+        }
+        const project = tree.projects.find((candidate) => candidate.id === task.projectId);
+        if (project && project.roots.length === 1 && matchesRoot(project.roots[0]!.rootPath)) {
+          return project.id;
+        }
+      }
+      return null;
+    } catch (error) {
+      logger.warn("[review-launch] 项目归属解析失败，按无挂靠发起", {
+        workspacePath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }, [projectService, workspacePath]);
+
+  /** 创建后台评审会话（§8.1：不切前台）；会话仍建在当前 workspace 连接上，原文可追溯。 */
+  const createReviewSession = useCallback(
+    async (inputText: string, crConfig?: CrConfig): Promise<ReviewLaunchResult> => {
+      const lease = acquireWorkspaceConnection(
+        {
+          workspacePath,
+          ...(stableWorkspaceIdentity ? { workspaceIdentity: stableWorkspaceIdentity } : {}),
+        },
+        agentService,
+      );
+      try {
+        // Web 独立宿主的新会话必须挂靠项目；本地宿主（或未提供项目服务时）不带归属原样发起。
+        const projectId = await resolveOwningProjectId();
+        // CR 配置的执行端注入（§14 切片 5）：ACP 后端选 id（Host 解析受控注册表），
+        // 内置 Agent 选 modelSelection（provider/model 形状）。选了就随会话创建生效。
+        // 评审是后台会话：没人守着点权限确认，统一 guarded 模式放行只读探查
+        // （git status/log、读文件）；写操作仍受 REVIEW_SYSTEM_PROMPT 约束与权限闸门拦截。
+        const sessionConfig: Record<string, unknown> = { mode: "guarded" };
+        if (crConfig?.acp) {
+          sessionConfig.agentBackendId = crConfig.acp;
+          sessionConfig.agentBackendMode = "guarded";
+          if (crConfig.model) sessionConfig.agentBackendModelId = crConfig.model;
+          if (crConfig.thinking) sessionConfig.agentBackendThoughtLevel = crConfig.thinking;
+        } else if (crConfig?.model) {
+          sessionConfig.modelSelection = parseModelPickerValue(crConfig.model);
+        }
+        const ack = await lease.transport.sendCommand(
+          createCommandEnvelope({
+            type: "createSession",
+            payload: {
+              workspaceId: reviewWorkspaceId(),
+              firstInput: { text: inputText },
+              ...(Object.keys(sessionConfig).length > 0 ? { config: sessionConfig } : {}),
+            },
+            sessionId: null,
+          }),
+          // context 只接受 undefined（不传）或具体 id；null 是「显式无归属」语义，不能传。
+          projectId ? { projectId } : undefined,
+        );
+        if (ack.status !== "accepted" || ack.result?.type !== "createSession") {
+          logger.warn("[review-launch] createSession(firstInput) 被拒", {
+            workspacePath,
+            status: ack.status,
+            reasonCode: ack.reasonCode ?? null,
+          });
+          const code = ack.reasonCode ?? ack.status;
+          // Web 独立宿主的工作区没有归属项目时给出可读指引，而不是裸错误码。
+          const message =
+            code === "project.remote-project-required"
+              ? "当前工作区未归属任何项目：Web 端新建会话必须归属项目（与新建任务同一规则）。请先把当前工作区目录创建为项目，再从该项目发起评审。"
+              : ack.message;
+          return {
+            ok: false,
+            code,
+            ...(message ? { message } : {}),
+          };
+        }
+        return { ok: true, sessionId: ack.result.sessionId };
+      } finally {
+        lease.release();
+      }
+    },
+    [
+      agentService,
+      resolveOwningProjectId,
+      reviewWorkspaceId,
+      stableWorkspaceIdentity,
+      workspacePath,
+    ],
+  );
+
+  /** 会话创建成功后登记评审记录；登记失败不回滚会话（评审本身有效，审查页可重试回填）。 */
+  const registerRecord = useCallback(
+    async (input: {
+      sessionId: string;
+      target: ReviewTarget;
+      repos: Array<{ repoRoot: string; workspacePath: string; workspaceInRepoPath: string }>;
+      reviewedCommitSha?: string;
+      title: string;
+      subtitle?: string;
+      handlingMode: "fix" | "pub";
+      publishMode?: "confirm" | "auto";
+      crConfig?: CrConfig;
+    }): Promise<void> => {
+      if (!reviewHistoryService) {
+        return;
+      }
+      try {
+        await reviewHistoryService.registerReview({
+          workspacePath,
+          ...(stableWorkspaceIdentity ? { workspaceIdentity: stableWorkspaceIdentity } : {}),
+          sessionId: input.sessionId,
+          target: input.target,
+          repos: input.repos,
+          ...(input.reviewedCommitSha ? { reviewedCommitSha: input.reviewedCommitSha } : {}),
+        });
+        await reviewHistoryService.updateReviewRecordMeta({
+          workspacePath,
+          ...(stableWorkspaceIdentity ? { workspaceIdentity: stableWorkspaceIdentity } : {}),
+          sessionId: input.sessionId,
+          title: input.title,
+          ...(input.subtitle !== undefined ? { subtitle: input.subtitle } : {}),
+          handlingMode: input.handlingMode,
+          ...(input.publishMode ? { publishMode: input.publishMode } : {}),
+          ...(input.crConfig ? { runConfig: input.crConfig } : {}),
+        });
+      } catch (thrown) {
+        logger.warn("[review-launch] 评审记录登记失败", {
+          workspacePath,
+          sessionId: input.sessionId,
+          error: String(thrown),
+        });
+      }
+    },
+    [reviewHistoryService, stableWorkspaceIdentity, workspacePath],
+  );
 
   const launch = useCallback(
     async (request: ReviewLaunchRequest): Promise<ReviewLaunchResult> => {
@@ -75,92 +343,117 @@ export function useReviewSessionLauncher(
       pendingRef.current = true;
       setPending(true);
       try {
-        // 1. 解析评审计划：单仓库 diff 失败只标 failed，不中断整批（SCOPE-10）。
-        const plan = await reviewScopeService.resolve({
-          scope: request.scope,
-          sourceId: request.sourceId,
-        });
-        // 零变更不空跑（SCOPE-08）：没有可评审的 diff 就不创建会话。
-        if (plan.repos.length === 0) {
-          return { ok: false, code: "review_no_changes" };
-        }
+        let plan: ReviewPlan;
+        let recordTitle: string;
+        let recordSubtitle: string | undefined;
+        let reviewedCommitSha: string | undefined;
 
-        // 2. 组装评审输入：system prompt 并入正文（v4 createSession 无独立 systemPrompt 字段）。
-        const inputText = [REVIEW_SYSTEM_PROMPT, buildReviewSessionInput(plan)].join("\n\n");
-
-        // 3. 复用当前 workspace 的会话连接创建后台评审会话（§8.1：不切前台）。
-        const lease = acquireWorkspaceConnection(
-          {
-            workspacePath,
-            ...(stableWorkspaceIdentity ? { workspaceIdentity: stableWorkspaceIdentity } : {}),
-          },
-          agentService,
-        );
-        try {
-          const ack = await lease.transport.sendCommand(
-            createCommandEnvelope({
-              type: "createSession",
-              payload: {
-                workspaceId: reviewWorkspaceId(workspacePath, stableWorkspaceIdentity),
-                firstInput: { text: inputText },
-              },
-              sessionId: null,
-            }),
-          );
-          if (ack.status !== "accepted" || ack.result?.type !== "createSession") {
-            logger.warn("[review-launch] createSession(firstInput) 被拒", {
-              workspacePath,
-              scope: request.scope.kind,
-              sourceId: request.sourceId,
-              status: ack.status,
-              reasonCode: ack.reasonCode ?? null,
-            });
+        // 远程仓库 MR 评审（S4 免 clone）：不走本地计划解析，diff 经 --repo 拉取。
+        if (request.scope.kind === "external-repo") {
+          if (!request.pullRequestRef || !pullRequestService) {
             return {
               ok: false,
-              code: ack.reasonCode ?? ack.status,
-              ...(ack.message ? { message: ack.message } : {}),
+              code: "review_invalid_request",
+              message: "远程仓库评审需要 MR ref 与 PR 服务",
             };
           }
-          logger.info("[review-launch] 评审会话已创建", {
-            workspacePath,
-            scope: request.scope.kind,
-            sourceId: request.sourceId,
-            repoCount: plan.repos.length,
-            sessionId: ack.result.sessionId,
+          const ref = request.pullRequestRef;
+          // 身份键解析回完整 identity（含自建 hostname），host env 才能指向正确实例。
+          const remoteIdentity = parseRemoteReviewRepoKey(request.scope.repoRoot) ?? {
+            host: ref.host,
+            owner: ref.owner,
+            repo: ref.repo,
+          };
+          const files = await pullRequestService.getPullRequestFiles({ ref, repo: remoteIdentity });
+          const additions = files.reduce(
+            (sum, file) =>
+              sum +
+              (file.patch
+                ?.split("\n")
+                .filter((line) => line.startsWith("+") && !line.startsWith("+++")).length ?? 0),
+            0,
+          );
+          const deletions = files.reduce(
+            (sum, file) =>
+              sum +
+              (file.patch
+                ?.split("\n")
+                .filter((line) => line.startsWith("-") && !line.startsWith("---")).length ?? 0),
+            0,
+          );
+          plan = buildRemoteMrPlan({
+            repoRoot: request.scope.repoRoot,
+            workspacePath: request.scope.workspacePath,
+            ref,
+            diffText: files
+              .map((file) => file.patch)
+              .filter((patch): patch is string => Boolean(patch))
+              .join("\n\n"),
+            files: files.map((file) => file.path),
+            additions,
+            deletions,
           });
-          // 登记评审记录：审查页（左上角「审查」）据此列出本次评审与发现项。
-          if (reviewHistoryService) {
-            const target: ReviewTarget = {
-              scope: request.scope,
-              source: { kind: "diff", sourceId: request.sourceId },
-            };
-            try {
-              await reviewHistoryService.registerReview({
-                workspacePath,
-                ...(stableWorkspaceIdentity
-                  ? { workspaceIdentity: stableWorkspaceIdentity }
-                  : {}),
-                sessionId: ack.result.sessionId,
-                target,
-                repos: plan.repos.map((repo) => ({
-                  repoRoot: repo.repoRoot,
-                  workspacePath: repo.workspacePath,
-                  workspaceInRepoPath: repo.workspaceInRepoPath,
-                })),
-              });
-            } catch (thrown) {
-              // 登记失败不回滚已创建的评审会话：评审本身有效，审查页可手动重试回填。
-              logger.warn("[review-launch] 评审记录登记失败", {
-                workspacePath,
-                sessionId: ack.result.sessionId,
-                error: String(thrown),
-              });
-            }
+          recordTitle = `${ref.owner}/${ref.repo} #${ref.number}`;
+          recordSubtitle = "远程仓库 MR 评审（免 clone）";
+          reviewedCommitSha = ref.headSha;
+        } else {
+          // 本地计划解析（S1/S2）：单项失败只标 failed，不中断整批（SCOPE-10）。
+          const localScope: ReviewScope = request.scope;
+          plan = await reviewScopeService.resolve({
+            scope: localScope,
+            ...(request.sourceId ? { sourceId: request.sourceId } : {}),
+            ...(request.pullRequestRef ? { pullRequestRef: request.pullRequestRef } : {}),
+          });
+          // 零变更不空跑（SCOPE-08）：没有可评审的 diff 就不创建会话。
+          if (plan.repos.length === 0) {
+            return { ok: false, code: "review_no_changes" };
           }
-          return { ok: true, sessionId: ack.result.sessionId };
-        } finally {
-          lease.release();
+          recordTitle = request.pullRequestRef
+            ? `${request.pullRequestRef.owner}/${request.pullRequestRef.repo} #${request.pullRequestRef.number}`
+            : localScope.kind === "project"
+              ? "项目联合评审"
+              : "本地变更评审";
+          recordSubtitle = request.pullRequestRef ? "MR 评审" : undefined;
+          // MR 来源的 commit 一致性校验锚点 = MR head（§9.3 校验一）。
+          reviewedCommitSha = request.pullRequestRef?.headSha;
         }
+
+        // 组装评审输入：system prompt 并入正文（v4 createSession 无独立 systemPrompt 字段），
+        // CrConfig 的技能 / 自定义提示词随后追加（§8.3）。
+        const inputText = appendCrConfigToInput(
+          [REVIEW_SYSTEM_PROMPT, buildReviewSessionInput(plan)].join("\n\n"),
+          request.crConfig,
+        );
+        const created = await createReviewSession(inputText, request.crConfig);
+        if (!created.ok) {
+          return created;
+        }
+        logger.info("[review-launch] 评审会话已创建", {
+          workspacePath,
+          scope: request.scope.kind,
+          sourceId: request.sourceId ?? null,
+          pullRequest: request.pullRequestRef
+            ? `${request.pullRequestRef.owner}/${request.pullRequestRef.repo}#${request.pullRequestRef.number}`
+            : null,
+          repoCount: plan.repos.length,
+          sessionId: created.sessionId,
+        });
+        await registerRecord({
+          sessionId: created.sessionId,
+          target: plan.target,
+          repos: plan.repos.map((repo) => ({
+            repoRoot: repo.repoRoot,
+            workspacePath: repo.workspacePath,
+            workspaceInRepoPath: repo.workspaceInRepoPath,
+          })),
+          ...(reviewedCommitSha ? { reviewedCommitSha } : {}),
+          title: recordTitle,
+          ...(recordSubtitle !== undefined ? { subtitle: recordSubtitle } : {}),
+          handlingMode: request.handlingMode,
+          ...(request.publishMode ? { publishMode: request.publishMode } : {}),
+          ...(request.crConfig ? { crConfig: request.crConfig } : {}),
+        });
+        return created;
       } catch (thrown) {
         return {
           ok: false,
@@ -172,8 +465,86 @@ export function useReviewSessionLauncher(
         setPending(false);
       }
     },
-    [agentService, reviewHistoryService, reviewScopeService, stableWorkspaceIdentity, workspacePath],
+    [createReviewSession, pullRequestService, registerRecord, reviewScopeService, workspacePath],
   );
 
-  return { launch, pending };
+  const launchExternal = useCallback(
+    async (request: ExternalReviewLaunchRequest): Promise<ReviewLaunchResult> => {
+      if (pendingRef.current) {
+        return { ok: false, code: "review_in_flight" };
+      }
+      if (!pullRequestService) {
+        return { ok: false, code: "review_unavailable" };
+      }
+      pendingRef.current = true;
+      setPending(true);
+      try {
+        // 免 clone 取 MR 元信息 + diff（--repo + host env，§6）；自建实例域名取自链接解析。
+        const resolved = await pullRequestService.resolvePullRequestUrl({ url: request.url });
+        const linkTarget = parseReviewUrl(request.url);
+        const hostname =
+          linkTarget.kind === "pull-request" &&
+          linkTarget.host !== "gitlab.com" &&
+          linkTarget.host !== "github.com"
+            ? linkTarget.host
+            : undefined;
+        const inputText = appendCrConfigToInput(
+          [
+            REVIEW_SYSTEM_PROMPT,
+            buildExternalReviewSessionInput({
+              ref: resolved.ref,
+              summary: resolved.summary,
+              diffText: resolved.diffText,
+              ...(hostname ? { hostname } : {}),
+            }),
+          ].join("\n\n"),
+          request.crConfig,
+        );
+        const created = await createReviewSession(inputText, request.crConfig);
+        if (!created.ok) {
+          return created;
+        }
+        // 外部评审会话仍建在当前 workspace 的连接上（会话原文可追溯）；记录 target 标 external-repo。
+        const externalRoot = pullRequestRepoKey({
+          host: resolved.ref.host,
+          ...(hostname ? { hostname } : {}),
+          owner: resolved.ref.owner,
+          repo: resolved.ref.repo,
+        });
+        await registerRecord({
+          sessionId: created.sessionId,
+          target: {
+            scope: { kind: "external-repo", repoRoot: externalRoot, workspacePath },
+            source: { kind: "pull-request", ref: resolved.ref },
+          },
+          repos: [
+            {
+              repoRoot: externalRoot,
+              workspacePath,
+              workspaceInRepoPath: "",
+            },
+          ],
+          reviewedCommitSha: resolved.ref.headSha,
+          title: `${resolved.ref.owner}/${resolved.ref.repo} #${resolved.ref.number}`,
+          subtitle: resolved.summary.title,
+          handlingMode: request.handlingMode,
+          ...(request.publishMode ? { publishMode: request.publishMode } : {}),
+          ...(request.crConfig ? { crConfig: request.crConfig } : {}),
+        });
+        return created;
+      } catch (thrown) {
+        return {
+          ok: false,
+          code: "exception",
+          message: thrown instanceof Error ? thrown.message : String(thrown),
+        };
+      } finally {
+        pendingRef.current = false;
+        setPending(false);
+      }
+    },
+    [createReviewSession, pullRequestService, registerRecord, workspacePath],
+  );
+
+  return { launch, launchExternal, pending };
 }

@@ -8,6 +8,7 @@ import { useZCodeStore } from "@/store/StoreProvider.js";
 import { getVisibleTaskMetas, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useTaskQueryCacheStore } from "@/store/taskQueryCacheStore.js";
 import { useAppPanels } from "@/hooks/useAppPanels.js";
+import { useCodeReviewPluginGate } from "@/code-review-gate/index.js";
 import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
 import { useGitRepository } from "@/hooks/useGitRepository.js";
 import { useAppKeyboard } from "@/hooks/useAppKeyboard.js";
@@ -943,6 +944,12 @@ export function App({
     preserveNextSettingsExit();
     setWorkspaceMainView("task-status");
   }, [preserveNextSettingsExit]);
+  // CR 插件门控（docs/plugins/code-review-plugin.md §2）：不传 handleOpenReview 时
+  // 侧栏「审查」按钮整块隐藏（ProjectSidebarNavigation 的可选 prop 语义），桌面与手机 home 同点生效。
+  const reviewPluginEnabled = useCodeReviewPluginGate({
+    workspacePath: workspaceAbsPath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
   // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，与任务列表同款退出语义。
   const handleNavigateToReviewMain = useCallback(() => {
     preserveNextSettingsExit();
@@ -1340,7 +1347,7 @@ export function App({
             handleOpenAutomations={handleOpenAutomations}
             handleOpenPluginStore={handleOpenPluginStoreForScope}
             handleOpenTaskStatus={handleOpenTaskStatus}
-            handleOpenReview={handleNavigateToReviewMain}
+            handleOpenReview={reviewPluginEnabled ? handleNavigateToReviewMain : undefined}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}

@@ -1,5 +1,7 @@
 import type { GitWorkspaceRepositoryKind } from "../git.js";
 
+export * from "./parseReviewUrl.js";
+
 /**
  * PR / MR 与代码评审的数据模型（docs/git/code-review-menu-design.md §5）。
  * 这里只放跨 RPC 传输的数据形状；服务契约见 packages/services/src/pull-request。
@@ -84,6 +86,21 @@ export interface ReviewFinding {
   detail: string;
   suggestion?: string;
   state: ReviewFindingState;
+  /** 处置意向：fix=本地修复 / pub=发布 MR 评论；与 state 正交（§8.3），继承发起时的 handlingMode。 */
+  disposition?: "fix" | "pub";
+  /** 落地的修复方案（§8.4）：改哪个文件、怎么改、为什么；进入修复会话并留痕。 */
+  fixPlan?: string;
+  /** 修复后的本地工作区改动摘要（只落本地，不 push，D6）。 */
+  fixDiff?: string;
+  /** 用户补充 / 修改要求；进入修复会话输入并留痕（PLAN-EDIT-01）。 */
+  userNote?: string;
+  /** disp=pub 时可编辑的 MR 评论内容；缺省由 title/detail 投影。 */
+  commentText?: string;
+  /** 发布到平台后的评论 id 与链接（审计 + 「已发布」展示）。 */
+  publishedCommentId?: string;
+  publishedCommentUrl?: string;
+  /** 修复会话 id：fixing 态懒推进 recheck 的依据（§8.4）。 */
+  fixSessionId?: string;
 }
 
 /** 仅展示用标签，与 priority 一一对应（D3），不进指令通道。 */
@@ -94,6 +111,7 @@ export type ReviewFindingState =
   | "fixing"
   | "recheck"
   | "fixed"
+  | "published"
   | "ignored"
   | "dismissed";
 
@@ -168,7 +186,7 @@ export interface PullRequestProviderStateRequest {
 }
 
 export interface PullRequestProviderState {
-  /** 由 origin 推断。 */
+  /** 由推送远程推断（分支上游 → remote.pushDefault → origin → 唯一远程，§7.2）。 */
   host: PullRequestHost | null;
   /** CLI（gh / glab）是否存在且已登录。 */
   available: boolean;
@@ -176,8 +194,10 @@ export interface PullRequestProviderState {
   reason?: string;
 }
 
+/** 请求带 repo 时走 `--repo` + host env，忽略 cwd 的 git 推断（§7.2）；此时 workspacePath 可省。 */
 export interface PullRequestListRequest {
-  workspacePath: string;
+  workspacePath?: string;
+  repo?: PullRequestRepoIdentity;
   state?: "open" | "closed" | "merged" | "all";
 }
 
@@ -186,12 +206,14 @@ export interface PullRequestCurrentRequest {
 }
 
 export interface PullRequestFilesRequest {
-  workspacePath: string;
+  workspacePath?: string;
+  repo?: PullRequestRepoIdentity;
   ref: PullRequestRef;
 }
 
 export interface PullRequestPublishCommentRequest {
-  workspacePath: string;
+  workspacePath?: string;
+  repo?: PullRequestRepoIdentity;
   ref: PullRequestRef;
   body: string;
   /** 缺省 = PR 级评论。 */
@@ -226,6 +248,16 @@ export interface ReviewRecord {
   /** 评审输入对应的本地 HEAD；行级发布的 commit 一致性校验依据（§6.6 校验一）。 */
   reviewedCommitSha?: string;
   findings: ReviewFinding[];
+  /** 对象标题（如 "hrod-ng MR!128" / "ZCode 本地未暂存"）；工作台列表展示用。 */
+  title?: string;
+  /** 副标题（MR 标题 / 变更来源描述）。 */
+  subtitle?: string;
+  /** 本次 CR 后的主路径（§8.3）：fix=本地修复 / pub=发布 MR 评论。 */
+  handlingMode?: "fix" | "pub";
+  /** 发布模式（§9.4）：confirm=确认后发表（默认）/ auto=自动发表（opt-in）。 */
+  publishMode?: "confirm" | "auto";
+  /** 本次评审实际使用的 CR 配置快照（§10.3）：含发起时的临时修改，仅展示与追溯。 */
+  runConfig?: CrConfig;
 }
 
 /** UI 上报的发现项输入；findingId 由 Host 登记时生成（§6.7）。 */
@@ -308,4 +340,221 @@ export interface ReviewDraftDeleteRequest {
   workspacePath: string;
   workspaceIdentity?: string;
   draftId: string;
+}
+
+// ── v6 增量（§7 远程链路、§8 S5 问题工作台、§10.3 CR 配置）──
+
+/** 远程仓库身份（S3 / S4）：免 clone 列 MR / 评审 / 发布的定位键（§10.1）。 */
+export interface PullRequestRepoIdentity {
+  host: PullRequestHost;
+  /** 托管域名（含端口）；github.com / gitlab.com 可省，自建实例必填。 */
+  hostname?: string;
+  /** GitLab 可能是 group/subgroup 拼接。 */
+  owner: string;
+  repo: string;
+}
+
+/** 由 identity 构造存储 / 传输用的稳定键（remote:<host>:<hostname>:<owner>/<repo>）。 */
+export function pullRequestRepoKey(identity: PullRequestRepoIdentity): string {
+  return `remote:${identity.host}:${identity.hostname ?? ""}:${identity.owner}/${identity.repo}`;
+}
+
+/**
+ * 解析 remote 评审键（external-repo 作用与仓库注册表共用的 repoRoot 形态）：
+ * `remote:<host>:<hostname>:<owner>/<repo>`；host 段必为 github|gitlab，
+ * hostname 段可空（默认托管实例）。不匹配返回 null，由调用方显式处理，不猜。
+ */
+export function parseRemoteReviewRepoKey(key: string): PullRequestRepoIdentity | null {
+  if (!key.startsWith("remote:")) {
+    return null;
+  }
+  const parts = key.slice("remote:".length).split(":");
+  if (parts.length < 3) {
+    return null;
+  }
+  const host = parts[0] === "github" ? "github" : parts[0] === "gitlab" ? "gitlab" : null;
+  if (!host) {
+    return null;
+  }
+  const hostname = parts[1]!;
+  const ownerRepo = parts.slice(2).join(":");
+  const slashIndex = ownerRepo.lastIndexOf("/");
+  if (slashIndex <= 0) {
+    return null;
+  }
+  return {
+    host,
+    ...(hostname ? { hostname } : {}),
+    owner: ownerRepo.slice(0, slashIndex),
+    repo: ownerRepo.slice(slashIndex + 1),
+  };
+}
+
+/** 扩展参数：请求带 repo 时走 `--repo` + host env，忽略 cwd 的 git 推断（§7.2）。 */
+export interface PullRequestRepoParam {
+  workspacePath?: string;
+  repo?: PullRequestRepoIdentity;
+}
+
+/** S5：Git 评论（仓库协作事实，§10.2）。ZCode 只读 + 回复 + resolve，不落库为发现项。 */
+export interface PullRequestComment {
+  commentId: string;
+  author: string;
+  body: string;
+  /** epoch ms。 */
+  createdAt: number;
+  /** 缺省 = PR 级；有锚点 = 文件 / 行级。 */
+  anchor?: CommentAnchor;
+  /** 回复的父评论 id（GitLab 为线程内首条 note id）。 */
+  inReplyTo?: string;
+  /** 所属线程 id；resolve 以线程为单位（GitLab discussion / GitHub review thread）。 */
+  discussionId?: string;
+  url: string;
+  /** force-push 后平台标记的行级失效评论。 */
+  outdated?: boolean;
+  /** 平台侧线程是否已 resolved（§8.2）。 */
+  resolved?: boolean;
+}
+
+export interface PullRequestCommentsRequest extends PullRequestRepoParam {
+  ref: PullRequestRef;
+}
+
+/** 解决 / 重开 Git 评论线程（§8.2；修复确认闸门联动平台 resolve）。 */
+export interface PullRequestResolveDiscussionRequest extends PullRequestRepoParam {
+  ref: PullRequestRef;
+  discussionId: string;
+  resolved: boolean;
+}
+
+export interface PullRequestResolveUrlRequest {
+  url: string;
+}
+
+export interface PullRequestResolveUrlResult {
+  ref: PullRequestRef;
+  summary: PullRequestSummary;
+  /** files patch 拼接的完整 diff 文本（免 clone 评审输入）。 */
+  diffText: string;
+}
+
+/** Git 评论的本地修复层（§10.5）：Host 持久化，按 discussionId 关联，不污染平台评论。 */
+export type GitCommentFixState = "open" | "fixing" | "recheck" | "fixed";
+
+export interface GitCommentFix {
+  discussionId: string;
+  fixState: GitCommentFixState;
+  /** 落地修复方案（§8.4）。 */
+  fixPlan?: string;
+  /** 本地改动摘要。 */
+  fixDiff?: string;
+  /** 用户补充 / 修改要求，进入修复会话并留痕。 */
+  userNote?: string;
+  /** 修复会话 id：fixing 态懒推进 recheck 的依据。 */
+  fixSessionId?: string;
+}
+
+/** Git 评论修复层按 MR 归属的键（host:hostname:owner/repo#number）。 */
+export function pullRequestRefKey(ref: PullRequestRef, hostname?: string): string {
+  return `${ref.host}:${hostname ?? ""}:${ref.owner}/${ref.repo}#${ref.number}`;
+}
+
+export interface CommentFixListRequest {
+  ref: PullRequestRef;
+  /** 自建实例域名；有则并入修复层归属键，避免同名仓库跨实例串状态。 */
+  hostname?: string;
+}
+
+export interface CommentFixUpsertRequest {
+  ref: PullRequestRef;
+  /** 自建实例域名；有则并入修复层归属键。 */
+  hostname?: string;
+  fix: GitCommentFix;
+}
+
+/**
+ * 仓库 / 项目级 CR 默认配置（§10.3）；发起时可临时覆盖，覆盖不回写。
+ * 继承顺序：MR/目录 → 所属仓库 → 所属项目 → 内置默认。
+ */
+export interface CrConfig {
+  /** 评审工作流：内置 review / 指定技能名。 */
+  workflow: string;
+  /** 并入首条输入的技能；缺省 = 不使用。 */
+  skill?: string;
+  /** 自定义提示词，并入评审首条输入；不削弱只读约束（§12）。 */
+  customPrompt?: string;
+  /** ACP 后端标识；缺省 = 内置 Agent。 */
+  acp?: string;
+  /** 会话主 agent 模型；缺省 = 所选执行端默认。 */
+  model?: string;
+  /** 思考程度；选项由所选模型的推理档位动态决定（THINK-01）。 */
+  thinking?: string;
+}
+
+/** CrConfig 归属键：仓库（本地 repoRoot）/ 项目 / 远程仓库 三类（§10.3）。 */
+export type CrConfigScope =
+  | { kind: "repo"; repoRoot: string }
+  | { kind: "project"; hostId: string; projectId: string }
+  | { kind: "remote-repo"; identity: PullRequestRepoIdentity };
+
+export interface CrConfigListRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+}
+
+export interface CrConfigEntry {
+  scope: CrConfigScope;
+  config: CrConfig;
+}
+
+export interface CrConfigSetRequest {
+  scope: CrConfigScope;
+  config: CrConfig | null;
+}
+
+// ── 仓库注册表（S4，§7.1）：本机 `<dataBaseDir>/reviews/repos.json` ──
+
+export interface RegisteredRepo {
+  identity: PullRequestRepoIdentity;
+  /** 展示名（缺省 repo 名）。 */
+  label?: string;
+  /** epoch ms。 */
+  addedAt: number;
+}
+
+export interface RepoRegistryAddRequest {
+  repo: PullRequestRepoIdentity;
+  label?: string;
+}
+
+export interface RepoRegistryRemoveRequest {
+  repo: PullRequestRepoIdentity;
+}
+
+// ── 评审记录 / 发现项增量更新（Host 本机状态机与留痕字段）──
+
+/** 发现项可编辑字段补丁（§8.4）：fixPlan / userNote / commentText / disposition，不改状态机。 */
+export interface ReviewFindingPatchRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  findingId: string;
+  fixPlan?: string;
+  userNote?: string;
+  commentText?: string;
+  disposition?: "fix" | "pub";
+  fixSessionId?: string;
+  publishedCommentId?: string;
+  publishedCommentUrl?: string;
+}
+
+/** 评审记录元信息更新：标题 / 处理方式 / 发布模式 / 本次配置快照。 */
+export interface ReviewRecordMetaUpdateRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string;
+  title?: string;
+  subtitle?: string;
+  handlingMode?: "fix" | "pub";
+  publishMode?: "confirm" | "auto";
+  runConfig?: CrConfig;
 }

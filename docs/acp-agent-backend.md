@@ -1056,6 +1056,7 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 - 预填前校验 acp 后端可用性：候选不存在（已删除）或处于停用名单（§21）时不预填，回落原生；停用期间默认配置保留，重新启用即恢复预填。
 - 删除默认条目时联动清除默认配置（仅 acp 分支命中 backendId）；保存其他条目、启停切换不影响已有默认。设置前 Host 校验 acp 后端候选存在，未知 id 可读拒绝（fail-fast）。
 - 默认配置栏的模型/思考候选：native 来自 workspace 路由的 ModelSelectionView（复用子智能体的 `ModelConfigSelect`/`SubagentReasoningField` 与目录状态口径），acp 来自模型探测（§15.2）；无 workspace 上下文时仅显示后端选择。旧 Host 缺 `getDefaultAcpAgent`/`setDefaultAcpAgent` 方法时按无默认处理：不渲染配置栏，新会话不预填。默认读取失败（离线）同样按无默认处理，不阻断草稿初始化。
+- native 分支已配置模型时，模型旁提供「测试可用性」：点击对当前 `modelSelection` 调用 Provider 正式连通性测试（与模型供应商设置同一条 `testModelConnectivity`），pending/成功/失败结果用 toast 呈现；测试走本机 Host，远程 workspace 改用 Host 解析的对话目录作为 cwd，不把远端路径交给本机；「跟随 Recent」或未配置模型时不可测试。候选下拉值的编码必须与候选构造一致（`encodeCustomModelValue`），否则会显示原始 provider/model 并误判模型不可用、隐藏思考程度。
 
 ### 24.2 验收
 
@@ -1063,3 +1064,5 @@ registry.json）：claude 适配器为 `@agentclientprotocol/claude-agent-acp`�
 2. 配置默认（原生或 ACP，含模型与思考程度）后新建会话，composer 按默认预填；手动改选只影响当前草稿，再新建仍按默认预填。
 3. native 选「跟随 Recent」或未配模型时，新会话模型保持既有 Recent/首可用行为。
 4. 默认 acp 后端停用后新建会话回落原生；重新启用后新草稿恢复预填；删除默认的自定义条目后默认配置清除；未知后端 id 设默认被可读拒绝。
+5. native 配置模型后触发器显示模型名而不是 providerId；模型支持思考档位时同栏出现思考程度控件且可保存。
+6. native 配置模型后点「测试可用性」：可用时提示成功，不可用时提示失败原因；未配置模型（跟随 Recent）时按钮不可用。

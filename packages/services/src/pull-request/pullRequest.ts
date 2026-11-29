@@ -1,5 +1,7 @@
 import type {
+  PullRequestComment,
   PullRequestCommentResult,
+  PullRequestCommentsRequest,
   PullRequestCurrentRequest,
   PullRequestFilesRequest,
   PullRequestFileSnapshot,
@@ -7,15 +9,19 @@ import type {
   PullRequestProviderState,
   PullRequestProviderStateRequest,
   PullRequestPublishCommentRequest,
+  PullRequestResolveDiscussionRequest,
+  PullRequestResolveUrlRequest,
+  PullRequestResolveUrlResult,
   PullRequestSummary,
 } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /**
- * PR / MR 远端协作服务（docs/git/code-review-menu-design.md §6.1）。
+ * PR / MR 远端协作服务（docs/git/code-review-menu-design.md §6.1、§11.2）。
  * 远端访问走 gh / glab CLI（D1），凭据由 CLI 自己管理，ZCode 不接触 Token。
  * 两个 CLI 的差异收敛在 provider 实现，本契约不感知平台差异。
+ * 请求带 repo（PullRequestRepoIdentity）时走 `--repo` + host env，免 clone（§7.2）。
  */
 export interface IPullRequestService {
   /** 探测当前仓库的 PR 平台与 CLI 可用性；菜单按它禁用/启用「评审 / 协作」组（D1）。 */
@@ -27,6 +33,12 @@ export interface IPullRequestService {
   getPullRequestFiles(params: PullRequestFilesRequest): Promise<PullRequestFileSnapshot[]>;
   /** 发布评论：缺省 anchor 为 PR 级；发布永远由人触发（PUB-01）。 */
   publishComment(params: PullRequestPublishCommentRequest): Promise<PullRequestCommentResult>;
+  /** S5：拉取 MR 的 Git 评论（行级 + PR 级 + 线程 resolve 态，§8.2）。 */
+  getPullRequestComments(params: PullRequestCommentsRequest): Promise<PullRequestComment[]>;
+  /** S5：解决 / 重开讨论线程（§8.2）；GitHub 用 GraphQL resolveReviewThread。 */
+  resolveDiscussion(params: PullRequestResolveDiscussionRequest): Promise<void>;
+  /** S3：按 URL 取 MR 元信息 + diff（免 clone，§6）；仓库链接不支持（走注册表）。 */
+  resolvePullRequestUrl(params: PullRequestResolveUrlRequest): Promise<PullRequestResolveUrlResult>;
 }
 
 export const IPullRequestService = createServiceDescriptor<IPullRequestService>(

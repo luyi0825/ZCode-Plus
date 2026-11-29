@@ -10,6 +10,7 @@ import {
   acpAgentsFileSchema,
   acpCustomAgentSchema,
   acpCustomAgentSaveInputSchema,
+  type AcpCommitMessageConfig,
   type AcpCustomAgent,
   type AcpCustomAgentSaveInput,
   type AcpDefaultAgentSelection,
@@ -71,6 +72,7 @@ async function readFileUnlocked(path: string): Promise<{
   agents: AcpCustomAgent[];
   disabledAgentIds: string[];
   defaultAgent?: AcpDefaultAgentSelection;
+  commitMessageConfig?: AcpCommitMessageConfig;
 }> {
   let raw: unknown;
   try {
@@ -92,20 +94,24 @@ async function readFileUnlocked(path: string): Promise<{
     agents: parsed.data.agents,
     disabledAgentIds: parsed.data.disabledAgentIds ?? [],
     defaultAgent: parsed.data.defaultAgent,
+    commitMessageConfig: parsed.data.commitMessageConfig,
   };
 }
 
-async function writeAgentsUnlocked(
-  path: string,
-  agents: AcpCustomAgent[],
-  disabledAgentIds: string[],
-  defaultAgent?: AcpDefaultAgentSelection,
-): Promise<void> {
+interface AgentsFilePatch {
+  agents: AcpCustomAgent[];
+  disabledAgentIds: string[];
+  defaultAgent?: AcpDefaultAgentSelection;
+  commitMessageConfig?: AcpCommitMessageConfig;
+}
+
+async function writeAgentsUnlocked(path: string, patch: AgentsFilePatch): Promise<void> {
   const file = acpAgentsFileSchema.parse({
     version: 1,
-    agents,
-    ...(disabledAgentIds.length > 0 ? { disabledAgentIds } : {}),
-    ...(defaultAgent ? { defaultAgent } : {}),
+    agents: patch.agents,
+    ...(patch.disabledAgentIds.length > 0 ? { disabledAgentIds: patch.disabledAgentIds } : {}),
+    ...(patch.defaultAgent ? { defaultAgent: patch.defaultAgent } : {}),
+    ...(patch.commitMessageConfig ? { commitMessageConfig: patch.commitMessageConfig } : {}),
   });
   await atomicWritePrivateTextFile(path, `${JSON.stringify(file, null, 2)}\n`);
 }
@@ -136,11 +142,17 @@ export async function hasEnabledAcpBackend(): Promise<boolean> {
 export async function setAcpAgentEnabled(id: string, enabled: boolean): Promise<void> {
   const path = agentsFilePath();
   await withFileLock(path, async () => {
-    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent, commitMessageConfig } =
+      await readFileUnlocked(path);
     const next = enabled
       ? disabledAgentIds.filter((candidate) => candidate !== id)
       : [...new Set([...disabledAgentIds, id])];
-    await writeAgentsUnlocked(path, agents, next, defaultAgent);
+    await writeAgentsUnlocked(path, {
+      agents,
+      disabledAgentIds: next,
+      defaultAgent,
+      commitMessageConfig,
+    });
   });
 }
 
@@ -153,7 +165,7 @@ export async function getDefaultAcpAgent(): Promise<AcpDefaultAgentSelection | n
 export async function setDefaultAcpAgent(agent: AcpDefaultAgentSelection | null): Promise<void> {
   const path = agentsFilePath();
   await withFileLock(path, async () => {
-    const { agents, disabledAgentIds } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, commitMessageConfig } = await readFileUnlocked(path);
     // ACP 分支设置前校验后端候选存在（fail-fast）：内置目录或已注册条目；停用项允许设置，
     // 预选时校验可用性回落原生，重新启用即恢复默认。modelId/thoughtLevel 由创建期校验；
     // native 分支的 modelSelection 可用性同样由创建期校验，读取端不设词表。
@@ -164,7 +176,41 @@ export async function setDefaultAcpAgent(agent: AcpDefaultAgentSelection | null)
     ) {
       throw new Error(`未知的 ACP agent「${agent.agentBackendId}」，无法设为默认。`);
     }
-    await writeAgentsUnlocked(path, agents, disabledAgentIds, agent ?? undefined);
+    await writeAgentsUnlocked(path, {
+      agents,
+      disabledAgentIds,
+      defaultAgent: agent ?? undefined,
+      commitMessageConfig,
+    });
+  });
+}
+
+/** 提交消息生成配置（docs/git/commit-message-generation-config.md）：null = 清除，回到现状行为。 */
+export async function getCommitMessageConfig(): Promise<AcpCommitMessageConfig | null> {
+  const path = agentsFilePath();
+  return withFileLock(path, async () => (await readFileUnlocked(path)).commitMessageConfig ?? null);
+}
+
+export async function setCommitMessageConfig(config: AcpCommitMessageConfig | null): Promise<void> {
+  const path = agentsFilePath();
+  await withFileLock(path, async () => {
+    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
+    // ACP 分支设置前校验后端候选存在（与 §24 同一 fail-fast 口径）；停用项允许设置，
+    // 生成时报可读错误。modelId/thoughtLevel 由生成期校验，读取端不设词表。
+    const acpSelection = config?.selection?.kind === "acp" ? config.selection : null;
+    if (
+      acpSelection &&
+      !isBuiltinAcpAgentId(acpSelection.agentBackendId) &&
+      !agents.some((entry) => entry.id === acpSelection.agentBackendId)
+    ) {
+      throw new Error(`未知的 ACP agent「${acpSelection.agentBackendId}」。`);
+    }
+    await writeAgentsUnlocked(path, {
+      agents,
+      disabledAgentIds,
+      defaultAgent,
+      commitMessageConfig: config ?? undefined,
+    });
   });
 }
 
@@ -173,7 +219,8 @@ export async function saveCustomAcpAgent(input: AcpCustomAgentSaveInput): Promis
   const path = agentsFilePath();
   // 锁覆盖完整读改写，避免并发保存互相覆盖条目。
   return withFileLock(path, async () => {
-    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent, commitMessageConfig } =
+      await readFileUnlocked(path);
     const id = parsedInput.id ?? `custom:${randomUUID()}`;
     if (isBuiltinAcpAgentId(id)) {
       throw new Error(`「${id}」是内置 ACP agent id，不可占用。`);
@@ -185,7 +232,12 @@ export async function saveCustomAcpAgent(input: AcpCustomAgentSaveInput): Promis
     }
     if (index === -1) agents.push(entry);
     else agents[index] = entry;
-    await writeAgentsUnlocked(path, agents, disabledAgentIds, defaultAgent);
+    await writeAgentsUnlocked(path, {
+      agents,
+      disabledAgentIds,
+      defaultAgent,
+      commitMessageConfig,
+    });
     return entry;
   });
 }
@@ -196,19 +248,32 @@ export async function deleteCustomAcpAgent(id: string): Promise<void> {
   }
   const path = agentsFilePath();
   await withFileLock(path, async () => {
-    const { agents, disabledAgentIds, defaultAgent } = await readFileUnlocked(path);
+    const { agents, disabledAgentIds, defaultAgent, commitMessageConfig } =
+      await readFileUnlocked(path);
     const next = agents.filter((agent) => agent.id !== id);
     const nextDisabled = disabledAgentIds.filter((candidate) => candidate !== id);
     // 删除默认智能体时联动清除，避免悬挂引用。
     const nextDefault =
       defaultAgent?.kind === "acp" && defaultAgent.agentBackendId === id ? undefined : defaultAgent;
+    // 删除的 agent 被提交消息生成配置引用时同样联动清除，避免悬挂引用。
+    const nextCommitConfig =
+      commitMessageConfig?.selection?.kind === "acp" &&
+      commitMessageConfig.selection.agentBackendId === id
+        ? undefined
+        : commitMessageConfig;
     // 未知 id 幂等成功，不产生写盘。
     if (
       next.length !== agents.length ||
       nextDisabled.length !== disabledAgentIds.length ||
-      nextDefault !== defaultAgent
+      nextDefault !== defaultAgent ||
+      nextCommitConfig !== commitMessageConfig
     ) {
-      await writeAgentsUnlocked(path, next, nextDisabled, nextDefault);
+      await writeAgentsUnlocked(path, {
+        agents: next,
+        disabledAgentIds: nextDisabled,
+        defaultAgent: nextDefault,
+        commitMessageConfig: nextCommitConfig,
+      });
     }
   });
 }

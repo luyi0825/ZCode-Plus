@@ -15,5 +15,10 @@ export {
   getCurrentSessionFilePaths,
 } from "./currentSessionFileScope.js";
 export { ReviewTargetDialog } from "./ReviewTargetDialog.js";
-export { useReviewSessionLauncher, type ReviewLaunchResult } from "./useReviewSessionLauncher.js";
-export type { ReviewLaunchRequest, ReviewTargetScopeKind } from "./contract.js";
+export {
+  useReviewSessionLauncher,
+  type ReviewLaunchRequest,
+  type ReviewLaunchResult,
+  type ExternalReviewLaunchRequest,
+} from "./useReviewSessionLauncher.js";
+export type { ReviewTargetSelection, ReviewTargetScopeKind } from "./contract.js";
