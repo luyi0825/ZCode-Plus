@@ -3104,8 +3104,10 @@ function ConversationComposerImpl({
             onSelectAgentBackend={onSelectAgentBackend}
           />
         ) : null}
-        {sessionAgentBackend ? (
-          // 会话态后端只读标识（§16）：后端是创建期事实，不可切换；名称来自投影种子。
+        {!draftMode ? (
+          // 会话态后端只读标识（§16.1，2026-11-30 起 ACP / 原生统一常显）：后端是创建期
+          // 事实，不可切换。ACP 显示所选后端名（投影种子）；原生显示「ZCode 原生」，
+          // 投影缺身份时同样回退原生文案（不渲染空壳）。
           <ControlHintTooltip
             title={intl.formatMessage({ id: "chat.toolbar.agentBackend.sessionTooltip" })}
           >
@@ -3115,7 +3117,9 @@ function ConversationComposerImpl({
             >
               <BotIcon className="size-4 shrink-0" />
               <span className="inline max-w-40 truncate">
-                {sessionAgentBackend.name ?? sessionAgentBackend.id ?? ""}
+                {sessionAgentBackend?.name ??
+                  sessionAgentBackend?.id ??
+                  intl.formatMessage({ id: "chat.toolbar.agentBackend.native" })}
               </span>
             </span>
           </ControlHintTooltip>

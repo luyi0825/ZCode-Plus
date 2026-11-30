@@ -85,7 +85,7 @@ import {
   type ZCodePromptAttachment,
 } from "@zcode/shared";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { Emitter } from "@zcode/rpc";
 import type { IDisposable } from "@zcode/rpc";
 import type {
@@ -1435,13 +1435,31 @@ function isHostWorktreeCommand(params: ZCodeAgentConversationCommandParams): boo
   return (params as { [HOST_WORKTREE_COMMAND]?: unknown })[HOST_WORKTREE_COMMAND] === true;
 }
 
+/**
+ * 评审克隆目录的 cwd 受控放行（docs/git/code-review-menu-design.md §7.4，2026-11-30）：
+ * createSession.cwd 仍是 Host-only 字段（防 renderer 伪造任意工作目录），唯一例外是落在
+ * Host 管理的 `<dataBaseDir>/reviews` 下——那是 clonePullRequestWorkspace 的落点，评审 /
+ * 修复会话以此目录为执行 cwd；renderer 只能引用这个受管目录，伪造不了其他路径。
+ * 导出仅为工程测试（放行边界是安全逻辑，前缀伪造 / 越界路径必须钉死）。
+ */
+export function isManagedReviewCwd(cwd: string): boolean {
+  const reviewRoot = resolve(getDataBaseDir(), "reviews");
+  const resolvedCwd = resolve(cwd);
+  return resolvedCwd.startsWith(reviewRoot + sep);
+}
+
 function assertNoHostOnlyWorktreeFields(envelope: CommandEnvelope): void {
   const payload = (envelope.payload ?? {}) as Record<string, unknown>;
-  const forbidden =
-    envelope.type === "createSession"
-      ? payload.cwd !== undefined || payload.worktreeCreation !== undefined
-      : envelope.type === "forkAssistant" && payload.targetCwd !== undefined;
-  if (forbidden) throw new Error("worktree.host-only-field");
+  if (envelope.type === "createSession") {
+    // 评审克隆目录（reviews/ 受管落点）放行，其余 cwd 与 worktreeCreation 照旧拒绝。
+    const cwd = payload.cwd;
+    const cwdForbidden = cwd !== undefined && (typeof cwd !== "string" || !isManagedReviewCwd(cwd));
+    if (cwdForbidden || payload.worktreeCreation !== undefined) {
+      throw new Error("worktree.host-only-field");
+    }
+  } else if (envelope.type === "forkAssistant" && payload.targetCwd !== undefined) {
+    throw new Error("worktree.host-only-field");
+  }
 }
 
 export function createZCodeAgentService(
@@ -7285,6 +7303,17 @@ export function createZCodeAgentService(
         planPayload.firstInput?.planEnabled
       ) {
         await measure("host.plan_support", () => ensureIndependentPlanSupport(client));
+      }
+      // 评审克隆目录 cwd（reviews/ 受管落点）：旧 CLI 的 z.object 会静默丢弃 cwd，会话
+      // 落在发起工作区而事实块声称检出目录——静默回落等于事实块撒谎，必须在发送前确认
+      // 执行端声明了 worktreeCwd 能力（同 plan/genUi 检查族，可读拒绝）。
+      const reviewCwdPayload = params.envelope.payload as { cwd?: unknown } | null;
+      if (
+        params.envelope.type === "createSession" &&
+        typeof reviewCwdPayload?.cwd === "string" &&
+        !worktreeCwdClients.has(client)
+      ) {
+        throw new Error("当前 Agent 版本不支持评审目录会话，请升级 Agent 后重试。");
       }
       // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
       // 真值；host 内部 adapter 直调仍兼容显式 clientMode。

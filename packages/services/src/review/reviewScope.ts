@@ -16,11 +16,11 @@ import { createServiceDescriptor } from "../descriptors.js";
 /**
  * 评审作用域解析（docs/git/code-review-menu-design.md §6.3）。
  * 纯编排：仓库归属与种类探测复用既有 IGitService 方法，diff 复用 getDiffText；
- * MR 来源（S2）diff 经窄端口 getPullRequestFiles 取平台侧 patch 拼接；
+ * MR 来源（S2）经窄端口 getPullRequestFiles 取变更事实（文件清单 + 统计，不内联 patch）；
  * 项目 roots 经窄端口注入，不直接依赖 project-storage 实现。
  */
 export interface IReviewScopeService {
-  /** 解析出本次评审覆盖的仓库集合与各自的 diff（§5.2 ReviewPlan）。 */
+  /** 解析出本次评审覆盖的仓库集合与各自的变更事实（不含 diff 文本，§5.2 / §12）。 */
   resolve(params: ReviewScopeResolveParams): Promise<ReviewPlan>;
   /**
    * 范围计数预览（§4.1：范围计数必须在确认前可见）。
@@ -187,10 +187,11 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
             workspaceInRepoPath: probe.workspaceInRepoPath,
             repoKind: probe.repoKind,
             source,
-            diffText: "",
             files: [],
             additions: 0,
             deletions: 0,
+            ...(params.baseRef !== undefined ? { baseRef: params.baseRef } : {}),
+            ...(params.headRef !== undefined ? { headRef: params.headRef } : {}),
             status: "pending",
           };
           const request: GitDiffTextRequest = {
@@ -201,7 +202,8 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
           };
           try {
             if (params.pullRequestRef) {
-              // S2：MR 来源的 diff 来自平台侧 patch（§8.1），本地 cwd 只提供仓库定位。
+              // S2：MR 来源经平台侧端口取变更事实（§8.1）；patch 只用于统计，
+              // 不进评审输入——diff 由 agent 按 SKILL.md 自取（§12）。
               if (!deps.getPullRequestFiles) {
                 throw new Error("Pull-request diff port is not available on this host.");
               }
@@ -212,19 +214,16 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
               const counts = countPatchLines(files);
               return {
                 ...base,
-                diffText: files
-                  .map((file) => file.patch)
-                  .filter((patch): patch is string => Boolean(patch))
-                  .join("\n\n"),
                 files: files.map((file) => file.path),
                 additions: counts.additions,
                 deletions: counts.deletions,
               };
             }
             const diff = await deps.gitService.getDiffText(request);
+            // getDiffText 也会返回全文；这里只消费事实（清单 / 统计），
+            // 全文不进评审输入（§12：输入不内联 diff）。
             return {
               ...base,
-              diffText: diff.text,
               files: diff.files,
               additions: diff.additions,
               deletions: diff.deletions,

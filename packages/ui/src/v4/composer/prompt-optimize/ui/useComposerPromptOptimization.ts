@@ -121,6 +121,14 @@ export function useComposerPromptOptimization(
   const run = useCallback(() => {
     const current = optionsRef.current;
     if (requestRef.current) return;
+    // 空正文点击只提示、不发起请求：按钮对 empty 不使用原生 disabled，
+    // 否则浏览器会吞掉点击，用户看不到「请先输入提示词」的反馈。
+    if (unavailableReason === "empty") {
+      showToast(intl.formatMessage({ id: "chat.composer.promptOptimize.unavailable.empty" }), {
+        dedupeKey: "composer.promptOptimize.empty",
+      });
+      return;
+    }
     if (unavailableReason !== null) return;
     if (!current.agentService || !selection) {
       showToast(intl.formatMessage({ id: "chat.composer.promptOptimize.modelUnavailable" }));

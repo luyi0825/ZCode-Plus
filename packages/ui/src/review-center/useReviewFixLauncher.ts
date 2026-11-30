@@ -97,6 +97,9 @@ export function useReviewFixLauncher(params: {
               payload: {
                 // workspaceId 与 conversation 连接口径一致：identity 优先（§13 隔离键）。
                 workspaceId: stableIdentity ?? workspacePath,
+                // 修复 cwd 不在此下发：createSession.cwd 是 Host-only 字段，仓库工作区（用户
+                // 目录）无 Host 受控放行通道（§7.4 2026-11-30 修订，仅 reviews/ 落点放行）；
+                // 会话 cwd 保持发起工作区，修复输入给出目标仓库绝对路径，agent 跨目录写。
                 firstInput: { text: buildFixSessionInput(request) },
               },
               sessionId: null,

@@ -7178,7 +7178,7 @@ Candidate: `conversation-session/manual-review/pending/conversation-session-prei
 
 ### 远控侧栏主导航边界（2026-10-29）
 
-RSNAV01 / SNAV01：accepted；SNAV01 桌面文件已转正，RSNAV01 仍为候选，定向回归已通过。远控初次连接、切换设备和刷新后隐藏自动化及插件市场入口，保留设备切换和新建任务；桌面保留两入口及其导航。远控覆盖 390/1024px、深浅主题、中英文和 home-only / bridge，候选 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`；桌面正式用例 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。规格见 `docs/web-remote-control/mobile-task-home-design.md`，远控候选未计入 formal / Docker 或真机覆盖。
+RSNAV01 / SNAV01：accepted；SNAV01 桌面文件已转正，RSNAV01 仍为候选，定向回归已通过。远控初次连接、切换设备和刷新后隐藏自动化及插件市场入口，保留设备切换和新建任务；桌面保留两入口及其导航。2026-11-30 起新建任务入口收敛为顶部浮层右侧图标（侧栏导航区整行按钮移除），新建任务断言改为页面级定位。远控覆盖 390/1024px、深浅主题、中英文和 home-only / bridge，候选 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`；桌面正式用例 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。规格见 `docs/web-remote-control/mobile-task-home-design.md`，远控候选未计入 formal / Docker 或真机覆盖。
 
 验证（2026-10-29）：远控按宽度分批运行，390px 和 1024px 各 8/8 通过，共 16 组；结果为 `.tmp/remote-nav-diagnosis/remote-results.json`，截图位于 `.tmp/remote-device-switch-e2e/`。桌面真实 Electron 的 SNAV01 为 1/1，通过深浅主题 × 中英文 4 组导航断言及截图，运行目录为 `packages/desktop/.e2e-artifacts/desktop-e2e-20261029034448386-p48593-3ea4298d1380d83c/`。单次完整远控串跑曾在刷新后的开发页启动阶段超时，同一场景单独重放及上述分批回放均通过；不扩大为真机、Windows/Linux 或 formal/Docker 覆盖。
 

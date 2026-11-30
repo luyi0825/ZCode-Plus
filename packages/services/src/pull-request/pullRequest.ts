@@ -1,4 +1,6 @@
 import type {
+  PullRequestCloneWorkspaceRequest,
+  PullRequestCloneWorkspaceResult,
   PullRequestComment,
   PullRequestCommentResult,
   PullRequestCommentsRequest,
@@ -9,6 +11,8 @@ import type {
   PullRequestProviderState,
   PullRequestProviderStateRequest,
   PullRequestPublishCommentRequest,
+  PullRequestRepoIdentity,
+  PullRequestRepoIdentityResolveRequest,
   PullRequestResolveDiscussionRequest,
   PullRequestResolveUrlRequest,
   PullRequestResolveUrlResult,
@@ -39,6 +43,22 @@ export interface IPullRequestService {
   resolveDiscussion(params: PullRequestResolveDiscussionRequest): Promise<void>;
   /** S3：按 URL 取 MR 元信息 + diff（免 clone，§6）；仓库链接不支持（走注册表）。 */
   resolvePullRequestUrl(params: PullRequestResolveUrlRequest): Promise<PullRequestResolveUrlResult>;
+  /**
+   * §7.4 可修复工作区解析：解析本地检出的推送远程身份（host/hostname/owner/repo），
+   * 与远程仓库注册表按身份键匹配「同一仓库的本地克隆」。纯文本解析 remote URL，
+   * 不依赖 gh/glab 登录态；无托管平台远程时返回 null（无法判断时不猜）。
+   */
+  resolveRepoIdentity(
+    params: PullRequestRepoIdentityResolveRequest,
+  ): Promise<PullRequestRepoIdentity | null>;
+  /**
+   * §7.4 克隆编排（§6 隔离约束）：按 仓库+MR 隔离克隆检出 MR head（blob:none），
+   * 目录已存在则复用（fetch + 重检出）。依赖本机 git 凭据，失败如实报错不静默。
+   * 长耗时操作：clone/fetch 显式放宽命令超时，不受 15s 默认约束。
+   */
+  clonePullRequestWorkspace(
+    params: PullRequestCloneWorkspaceRequest,
+  ): Promise<PullRequestCloneWorkspaceResult>;
 }
 
 export const IPullRequestService = createServiceDescriptor<IPullRequestService>(

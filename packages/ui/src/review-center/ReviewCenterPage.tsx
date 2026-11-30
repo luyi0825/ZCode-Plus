@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pullRequestRepoKey } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
@@ -6,6 +7,7 @@ import { toast } from "@/components/ui/toast.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useReviewCenter } from "./useReviewCenter.js";
+import { useRunningReviewSessionIds } from "./useRunningReviews.js";
 import { useProjectRepoGroups } from "./useProjectRepoGroups.js";
 import {
   countFindings,
@@ -51,9 +53,12 @@ import type { ReviewProjectGroup } from "./useProjectRepoGroups.js";
 export function ReviewCenterPage({
   workspacePath,
   workspaceIdentity,
+  isDesktop,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
+  /** §7.4 克隆入口宿主门禁：克隆目录暂无项目归属方案，仅 Desktop 开放「自己处理」自动克隆。 */
+  isDesktop?: boolean;
 }) {
   const { intl } = useZCodeIntl();
   const services = useServices();
@@ -106,6 +111,28 @@ export function ReviewCenterPage({
     () => (detailObj ? recordsForObject(center.records, detailObj) : []),
     [center.records, detailObj],
   );
+  // §7.4 进度可见：运行中的评审会话 id 集合（事件驱动零轮询，与任务列表同一事实源）。
+  const runningSessionIds = useRunningReviewSessionIds({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    records: center.records,
+  });
+  /** 归属某张仓库卡的运行中评审数（本地按 repoRoot，远程/外部按身份键）。 */
+  const runningCountForGroup = useCallback(
+    (group: (typeof center.repoGroups)[number]): number =>
+      center.records.filter((record) => {
+        if (!runningSessionIds.has(record.sessionId)) return false;
+        const firstRepoRoot = record.repos[0]?.repoRoot;
+        if (group.kind === "local" && group.repoRoot) {
+          return firstRepoRoot === group.repoRoot;
+        }
+        return Boolean(
+          group.identity &&
+            firstRepoRoot === pullRequestRepoKey(group.identity),
+        );
+      }).length,
+    [center.records, runningSessionIds],
+  );
   const detailFindings = useMemo(
     () => (detailObj ? findingsForObject(center.records, detailObj) : []),
     [center.records, detailObj],
@@ -146,6 +173,8 @@ export function ReviewCenterPage({
     toastFixLaunched: intl.formatMessage({ id: "reviewCenter.toastFixLaunched" }),
     commentDrafts,
     setCommentDrafts,
+    // §7.4 守卫：命中克隆的远程 MR 修复前查实时工作区状态；旧 Host 无此服务时跳过。
+    ...(services.gitService ? { gitService: services.gitService } : {}),
   });
 
   /** 进入对象详情：重置选择，拉取 Git 评论 / diff / 修复层，做修复懒推进与记录懒回填。 */
@@ -195,6 +224,12 @@ export function ReviewCenterPage({
   const startFlow = useReviewStartFlow({
     center,
     reviewLauncher,
+    // §7.4 克隆编排端口：无本地克隆的远程 MR 选「自己处理」时先克隆再走本地路径；
+    // 仅 Desktop 本地宿主开放（克隆目录暂无项目归属方案，Web 端保持禁用 + 指引）。
+    ...(services.pullRequestService
+      ? { pullRequestService: services.pullRequestService }
+      : {}),
+    ...(isDesktop ? { canCloneMr: true } : {}),
     workspacePath,
     openObject,
     setNotice,
@@ -327,20 +362,23 @@ export function ReviewCenterPage({
                     group={group}
                     selected={group.key === selectedRepoKey}
                     starred={Boolean(center.starredRepos[group.key])}
+                    runningCount={runningCountForGroup(group)}
                     onStar={() => center.toggleStarRepo(group.key)}
                     onSelect={() => {
                       setSelectedRepoKey(group.key);
                       setDetailObj(null);
                       setMrQuery("");
+                      // LAZY-01：点谁加载谁——选中才查该仓库的 MR 列表（gh/glab 秒级网络调用
+                      // 不进打开页面的路径）；重复选中 = 手动刷新。
+                      void center.ensureRepoData(group.key);
                     }}
                     onEditConfig={() =>
+                      // §7.4：合并卡（本地卡带 identity）配置作用域优先仓库身份 remote-repo，
+                      // 与发起弹窗同一继承键；纯本地仓库仍落路径作用域。
                       startFlow.openConfigDialog(
-                        group.kind === "local"
-                          ? { kind: "repo", repoRoot: group.repoRoot ?? group.path }
-                          : {
-                              kind: "remote-repo",
-                              identity: group.identity ?? { host: "gitlab", owner: "", repo: "" },
-                            },
+                        group.identity
+                          ? { kind: "remote-repo", identity: group.identity }
+                          : { kind: "repo", repoRoot: group.repoRoot ?? group.path },
                         group.name,
                       )
                     }
@@ -554,6 +592,7 @@ export function ReviewCenterPage({
               mrStarOnly={mrStarOnly}
               starredMrs={center.starredMrs}
               records={center.records}
+              runningSessionIds={runningSessionIds}
               onMrQuery={setMrQuery}
               onMrStarOnly={setMrStarOnly}
               onStarMr={(key) => center.toggleStarMr(key)}
@@ -642,6 +681,7 @@ export function ReviewCenterPage({
             : {})}
           hasMr={startFlow.startDialog.hasMr}
           canFix={startFlow.startDialog.canFix}
+          {...(startFlow.startDialog.canClone ? { canClone: true } : {})}
           workspacePath={workspacePath}
           joint={Boolean(startFlow.startDialog.joint)}
           sessionHint={startFlow.sessionHintRef.current}
@@ -649,7 +689,8 @@ export function ReviewCenterPage({
           {...(startFlow.startDialog.defaultHandling
             ? { initialHandlingMode: startFlow.startDialog.defaultHandling }
             : {})}
-          pending={reviewLauncher.pending || fixLauncher.pending}
+          // §7.4：克隆编排进行中弹窗保持 pending（禁确认按钮，防重复发起）。
+          pending={reviewLauncher.pending || fixLauncher.pending || startFlow.clonePending}
           onConfirm={(result) => void startFlow.handleStartConfirm(result)}
           onOpenChange={(open) => (!open ? startFlow.setStartDialog(null) : undefined)}
         />

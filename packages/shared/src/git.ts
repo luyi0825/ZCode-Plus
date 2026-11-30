@@ -193,7 +193,22 @@ export interface ManagedWorktreeInfo {
 export interface ManagedWorktreeEntry extends ManagedWorktreeInfo {
   /** 正在被一条创建记录占用；此时不显示删除按钮。 */
   creating: boolean;
+  /** 相对主 checkout 当前分支的合并状态（§3.13）；null = 目录缺失。 */
+  merge: ManagedWorktreeMergeStatus | null;
   tasks: ManagedWorktreeTaskRef[];
+}
+
+/**
+ * worktree 相对源仓库主 checkout 当前检出分支的合并状态（docs/git/worktree.md §3.13）。
+ * 实时从 git 读取，不落盘；ahead = 0 即已合入（无未提交的领先提交）。
+ */
+export interface ManagedWorktreeMergeStatus {
+  /** 主 checkout 当前检出的分支名；detached 时为 null（合并按钮禁用）。 */
+  targetBranch: string | null;
+  /** 主 checkout 当前 HEAD SHA；读取失败时为 null。 */
+  targetHead: string | null;
+  /** worktree HEAD 相对目标分支领先的提交数。 */
+  ahead: number;
 }
 
 export interface ManagedWorktreeTaskRef {
@@ -219,7 +234,12 @@ export type ManagedWorktreeErrorCode =
   | "unsupported-agent"
   | "session-failed"
   | "carry-failed"
-  | "session-close-failed";
+  | "session-close-failed"
+  | "merge-dirty"
+  | "merge-target-dirty"
+  | "merge-target-detached"
+  | "merge-nothing"
+  | "merge-conflict";
 
 export interface ManagedWorktreeError {
   code: ManagedWorktreeErrorCode;
@@ -265,6 +285,14 @@ export interface RemoveManagedWorktreeRequest {
 }
 
 export type RemoveManagedWorktreeResult = { ok: true } | { ok: false; error: ManagedWorktreeError };
+
+/** 合并执行方式：fast-forward 直接推进目标分支；merge 生成合并提交。两者都算成功。 */
+export type ManagedWorktreeMergeMode = "fast-forward" | "merge";
+
+/** 把 worktree 的提交合并回主 checkout 当前分支的结果（docs/git/worktree.md §3.13）。 */
+export type MergeManagedWorktreeResult =
+  | { ok: true; mode: ManagedWorktreeMergeMode; mergedCount: number }
+  | { ok: false; error: ManagedWorktreeError };
 
 export interface PruneWorktreesRequest {
   sourcePath: string;

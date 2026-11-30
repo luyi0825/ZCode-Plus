@@ -1,7 +1,7 @@
 # Git Worktree 任务（第一版）
 
-更新日期：2026-11-04
-状态：已按"worktree 只是会话 cwd"在 `feat/managed-worktree` 实现；旧模型（每个 worktree 一个 workspace）的实现已按 §14 推翻。2026-11-04 评审后补充：目录概念与命名（§2.1）、fork 带入未提交改动（§3.6）、删除租约（§8.3）。桌面 E2E 处于 manual-review 待评审（§12）。
+更新日期：2026-11-30
+状态：已按"worktree 只是会话 cwd"在 `feat/managed-worktree` 实现；旧模型（每个 worktree 一个 workspace）的实现已按 §14 推翻。2026-11-04 评审后补充：目录概念与命名（§2.1）、fork 带入未提交改动（§3.6）、删除租约（§8.3）。2026-11-30 补充：合并回当前分支（§3.13）。桌面 E2E 处于 manual-review 待评审（§12）。
 
 ## 1. 文档定位
 
@@ -38,6 +38,9 @@
 | worktree 设置页、自定义根目录                                 | 根目录固定，见 §6.3                                                     |
 | 创建中的记录写盘、重启后恢复                                  | 创建中的记录只在 Host 内存中，见 §3.9                                   |
 | 模型可调用的 worktree 工具、workflow 隔离                     | 职责已按 §5 预留端口；workflow 的 `isolation: "worktree"` 继续报未实现  |
+| 合并冲突的图形化解决                                          | 冲突时返回 `merge-conflict` 与文件清单，用户在主 checkout 手动解决（§3.13） |
+| 合并后自动删除 worktree、推送到远端                           | 合并只推进主 checkout 分支；删除仍按 §3.11 独立执行，推送由用户自行操作 |
+| 任务行与悬浮卡显示合并状态                                    | 合并状态只在管理弹窗展示，避免任务行逐行实时 git 查询（§3.13）         |
 | 远程项目（SSH / WSL / Docker）中创建                          | 远程和手机隐藏创建入口；已有的 worktree 任务照常查看和使用              |
 
 ## 2. 术语
@@ -273,6 +276,47 @@ worktree 删除后，使用它的任务保留在侧栏和原项目下，按现�
 
 移除项目、彻底删除项目数据时，不连带删除 worktree。彻底删除项目数据时，worktree 任务的会话按归属 workspace 交给项目 CLI 进程删除（§2.1），由它判断会话是否在运行；它的记忆与项目共用，随项目 root 一起删除。
 
+### 3.13 合并回当前分支
+
+worktree 的提交发生在 detached HEAD 上（§3.8），用户既难引用这些提交，也无从知道它们是否已进入主目录分支。管理弹窗为每个 worktree 行显示它相对源仓库主 checkout **当前检出的分支**的合并状态，并提供一键合并：
+
+| 徽标                     | 判定                                                              |
+| ------------------------ | ----------------------------------------------------------------- |
+| `N 个提交未合入`（警示） | `git rev-list --count <目标分支>..<worktree HEAD>` 大于 0         |
+| `已合入`（中性）         | 计数为 0：没有未合入的提交（含从未提交，见下）                    |
+| 不显示                   | 目录缺失（missing）时 `merge` 为 null                              |
+
+`已合入`不区分「合并过」与「从未提交」：两种情况都没有未合入的提交，语义一致。
+
+合并目标固定为主 checkout 当前检出的分支，不是创建时所选分支：
+
+- 默认（ref = null）创建的 worktree 本来就从主 checkout HEAD 检出，合并回当前分支即"带回我现在的分支"。
+- 创建时选择了其他分支的 worktree，合并语义同样是带回主 checkout 当前分支；要合回创建时所选分支时用户自行操作（该分支可能没有被任何 checkout 检出，git 无法在无检出下做非 fast-forward 合并）。
+
+行内「合并回 <分支>」按钮只在 ahead > 0 且目标分支存在时可用。点击后按顺序检查，任一不满足即返回结构化错误并显示在该行：
+
+| 顺序 | 前置检查                                        | 不满足时                                                                  |
+| ---- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| 1    | 受管判定 + 源仓库属于本项目 root                | `not-managed`                                                             |
+| 2    | 主 checkout 检出的是分支（非 detached）        | `merge-target-detached`，按钮禁用并提示                                   |
+| 3    | worktree 无未提交改动                           | `merge-dirty`，提示先在 worktree 中提交或收口                             |
+| 4    | 主 checkout 无未提交改动                        | `merge-target-dirty`，提示先收口主目录                                    |
+| 5    | worktree HEAD 相对目标分支领先（ahead > 0）    | `merge-nothing`（幂等：重复点击、从未提交、完全相同）                     |
+| 6    | 试合并（`git merge-tree`）无冲突                | `merge-conflict`，detail 列出冲突文件与建议的手动合并命令                 |
+
+全部通过后：
+
+1. worktree 处于 detached HEAD 时，先为其 HEAD 建分支引用 `zcode/wt-<bucket>`（已存在时强制指向当前 HEAD）。该引用使提交在 worktree 被删除后仍可寻回、不会被 GC 丢弃；用户已自建分支（§3.8）的 worktree 直接使用该分支，不另打引用。
+2. 在主 checkout 执行 `git merge --no-edit <ref>`。fast-forward 或生成 merge commit 由 git 决定，两者都算成功；结果返回合并方式与提交数。
+3. 成功后弹窗刷新列表（ahead 归零、徽标变`已合入`），Host 发布项目变更，git 面板同步。
+
+规则：
+
+- 合并不删除 worktree、不卸载其中运行的任务：合并只推进主 checkout 分支，worktree 目录与 HEAD 不变（打分支引用除外）。删除仍按 §3.11 独立执行；合并成功的行不自动删除，用户自行决定。
+- 无租约：合并不与 worktree 内的会话竞争资源；重入由 ahead 判定幂等，并发合并由 git 的 index.lock 串行化，冲突方返回 `git-failed` 可重试。
+- 冲突不在产品内解决（第一版）：`merge-conflict` 的 detail 附冲突文件清单与手动命令，用户在主 checkout 自行完成。
+- 目标分支、ahead 与 dirty 全部实时读取 git，不落盘、不缓存；`merge` 只是 `ManagedWorktreeEntry` 上的投影字段。
+
 ## 4. 已知限制
 
 | 限制                                                                                                                                                        | 原因                                                                          |
@@ -377,6 +421,7 @@ workflow isolation（后续版本）  ─┴─▶ CLI 端口 ─▶ 反向请�
 | 草稿的 worktree 开关与所选分支       | session store 草稿状态 `draftWorktree`                         |
 | 主区展示哪条创建记录                 | session store `draftWorktreeCreationId`（只是视图指针）        |
 | "已创建 worktree"的记录              | CLI 会话历史中的 timeline part（§6.6）                         |
+| worktree 相对主 checkout 当前分支的合并状态（目标分支、ahead） | 实时 git（`symbolic-ref` / `rev-list`），不落盘；`ManagedWorktreeEntry.merge` 是投影 |
 
 创建记录的结构：
 
@@ -432,6 +477,7 @@ interface HostQuitBlocker {
 - fork 带入改动（§3.6），在父任务 cwd 执行，均为只读命令：`git rev-parse HEAD`、`git diff --cached --binary <sha>`、`git diff --binary`、`git ls-files --others --exclude-standard -z`；`diff` 的 external diff 与 textconv 禁用由 `GitCommandProvider` 统一追加，规则见 [Git 子进程安全调用约定](architecture.md#git-子进程安全调用约定)。在新 worktree 中执行 `git apply --index`（已暂存）、`git apply`（未暂存），未跟踪文件按 §3.4 的拷贝规则复制。基于同一个 SHA，补丁不会冲突。
 - 拷贝清单：`git ls-files --others --ignored --exclude-standard -z` 与 `git ls-files --others --ignored --exclude-from=.worktreeinclude -z` 取交集，在源仓库根目录执行（§3.4）。
 - `git worktree add` 使用 10 分钟超时，`remove` 使用 5 分钟超时。
+- 合并状态与合并（§3.13）：`git symbolic-ref --quiet --short HEAD`（主 checkout 当前分支）、`git rev-list --count <target>..<head>`（ahead）、`git status --porcelain -z --untracked-files=normal`（两处 dirty 判定，与删除同一口径）、`git branch [-f] zcode/wt-<bucket> <sha>`（detached 提交的防丢引用）、`git merge-tree --write-tree --name-only <target> <ref>`（冲突预检，只读）、`git merge --no-edit <ref>`（在主 checkout 执行）。`branch` 与 `merge` 使用 5 分钟超时；`merge` 只接受解析后的 SHA 或 `zcode/wt-*` 引用，不接受用户输入。
 - 仓库自带的 hooks（例如 `post-checkout`）按 git 默认行为执行。
 
 ### 6.6 数据设计
@@ -650,18 +696,40 @@ renderer 管理弹窗 → managedWorktreeService.removeWorktree({ projectId, pat
 - 项目 CLI 中的其他会话不受影响。
 - 租约与闸门只在本 Host 内生效。这依赖"一台机器只有一个本地 Host"：应用持有单实例锁（`requestSingleInstanceLock`），主窗口只经 `primaryWindowCoordinator` 创建并复用已有窗口；renderer 刷新复用原 Host，退回重建时先结束旧 Host；手机远控挂在同一个 Host 上。以后如果支持多个主窗口，删除需要由 main 跨 Host 协调。用户在 ZCode 之外运行的进程（独立 CLI、编辑器、shell）不在检查范围内。
 
+### 8.4 合并回当前分支
+
+合并没有租约：它不改 worktree、不删目录，与其中运行的会话没有资源竞争；幂等与并发保护见 §3.13。
+
+```text
+renderer 弹窗 → managedWorktreeService.mergeWorktree({ projectId, path }) → Host
+ 1 requireProject；受管判定 + 源仓库属于项目 root（与删除第 1 步相同，防跨项目操作）
+ 2 git 端口 mergeIntoCurrentBranch（在源仓库主 checkout 执行，前置检查按 §3.13 表格顺序）：
+   a 主 checkout 当前分支（symbolic-ref）；detached → merge-target-detached
+   b worktree dirty → merge-dirty；主 checkout dirty → merge-target-dirty
+   c ahead = rev-list --count <目标>..<worktree HEAD>；0 → merge-nothing
+   d detached 的 worktree：git branch [-f] zcode/wt-<bucket> <HEAD>（防丢引用）
+   e merge-tree --write-tree --name-only 预检；冲突 → merge-conflict（detail 附文件清单）
+   f git merge --no-edit <ref>；成功返回 { mode, mergedCount }
+ 3 Host：afterChange（发布项目变更，git 面板刷新）
+ 4 renderer：成功提示 + reload（listWorktrees 重读，徽标更新）
+```
+
+listWorktrees 读取时，同一 git 端口为每个 worktree 计算 `merge` 状态（目标分支 + ahead，rev-list 并行执行），随 `ManagedWorktreeEntry` 一并返回；弹窗每次打开与每次操作后重新读取，不在 UI 侧缓存。
+
 ## 9. 契约变更
 
 ### 9.1 共享类型
 
 `ManagedWorktreeInfo { path, bucket, sourceRoot, head, branchName, state: "ok" | "missing", dirty, creating: boolean }`；`ManagedWorktreeErrorCode`：`not-repository`、`invalid-start-ref`、`start-ref-missing-subdir`、`bucket-exhausted`、`worktree-dirty`、`worktree-in-use`、`not-managed`、`local-only`、`git-failed`、`copy-failed`、`unsupported-agent`、`session-failed`，新增 `carry-failed`（fork 带入改动失败）与 `session-close-failed`（删除时卸载会话失败）；新增 `ManagedWorktreeCreation`（§6.2）。错误只按结构化 code 判断。
 
+合并回当前分支（§3.13）新增：`ManagedWorktreeEntry.merge: { targetBranch: string | null; targetHead: string | null; ahead: number } | null`（null = 目录缺失；ahead = 0 即已合入）；`MergeManagedWorktreeResult = { ok: true; mode: "fast-forward" | "merge"; mergedCount: number } | { ok: false; error: ManagedWorktreeError }`；`ManagedWorktreeErrorCode` 追加 `merge-dirty`、`merge-target-dirty`、`merge-target-detached`、`merge-nothing`、`merge-conflict`。
+
 ### 9.2 服务接口
 
 | 接口                                         | 内容                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `IManagedWorktreeService`                    | `startNewTask`、`forkToWorktree`、`retryCreation`、`continueWithoutWorktree`、`dismissCreation`、`listCreations`、`onDidChangeCreations`、`onDidSettleCreation`、`listWorktrees`、`removeWorktree`、`pruneWorktrees`、`listStartRefs`、`isWorktreeAvailable`、`supportsWorktreeCwd`。Git 操作不再经 `IGitService` 暴露给 renderer，服务直接使用 `managed-worktree-repo` adapter |
-| `GitWorktreeRepo`（`managed-worktree-repo`） | `list`、`create`（`onOutput` / `onPathAllocated` 回调，检出后按 `.worktreeinclude` 拷贝）、`remove`（`force`）、`prune`、`listStartRefs`、`resolveManagedWorktree`；只由 Host 的 worktree 服务调用                                                                                                                                                                              |
+| `IManagedWorktreeService`                    | `startNewTask`、`forkToWorktree`、`retryCreation`、`continueWithoutWorktree`、`dismissCreation`、`listCreations`、`onDidChangeCreations`、`onDidSettleCreation`、`listWorktrees`、`removeWorktree`、`pruneWorktrees`、`listStartRefs`、`isWorktreeAvailable`、`supportsWorktreeCwd`，新增 `mergeWorktree({ projectId, path })`（§3.13）。Git 操作不再经 `IGitService` 暴露给 renderer，服务直接使用 `managed-worktree-repo` adapter |
+| `GitWorktreeRepo`（`managed-worktree-repo`） | `list`、`create`（`onOutput` / `onPathAllocated` 回调，检出后按 `.worktreeinclude` 拷贝）、`remove`（`force`）、`prune`、`listStartRefs`、`resolveManagedWorktree`，新增 `listMergeStatuses`（供 `listWorktrees` 组装 `merge` 投影）与 `mergeIntoCurrentBranch`（§8.4）；只由 Host 的 worktree 服务调用                                                                                                                                                                              |
 | `ProjectRepositoryContract`                  | `listTasksByWorktree({ worktreeRoot })`；`reserveCreatedTask` 支持 `workspace_key` 与 `root_path` 不同，并写入 `worktree_root`                                                                                                                                                                                                                                                  |
 | Host → main                                  | 阻止退出事项（§6.4）                                                                                                                                                                                                                                                                                                                                                            |
 | `ITerminalService`                           | `listTerminalIdsUnderPath({ path })`（已有）                                                                                                                                                                                                                                                                                                                                    |
@@ -705,6 +773,9 @@ forkAssistant: {
 | 创建中关闭窗口                             | 见 §3.9                                                                                                                                     |
 | Windows 上文件被占用，导致删除失败         | 返回 git 的结构化原因；worktree 保留，可以重试                                                                                              |
 | 用户在 ZCode 之外手动删除了目录            | 列表显示 `missing`，可以"移除记录"；使用它的任务按 §3.12 变为只读                                                                           |
+| 重复点击合并 / 合并进行中再点              | 第二次调用时 ahead 已为 0，返回 `merge-nothing`；git index.lock 串行化并发合并，冲突方返回 `git-failed` 可重试（§3.13）                     |
+| 合并进行中 worktree 或主 checkout 又有新提交 | 合并作用于调用时刻的 HEAD 快照（与 fork 快照语义一致）；新提交留给下次合并                                                                |
+| 合并后删除 worktree                        | detached 提交已由 `zcode/wt-<bucket>` 引用，不会被 GC 丢弃（§3.13 第 1 步）                                                                |
 
 日志：创建、删除、回滚等生命周期事件用 `info`；git 输出逐行用 `debug`。
 
@@ -761,6 +832,12 @@ forkAssistant: {
 | WT-39 | worktree 任务中使用官方 MCP                                         | 授权头请求通过 Host 路由，工具可用                                                                                |
 | WT-40 | 桌面连接远程项目并在两个目录的任务间切换                             | 本地 worktree 能力保留；创建记录与结束事件仍读取 base Host，远端不收到 `managed-worktrees` 请求；手机/Web 不暴露创建能力 |
 | WT-41 | worktree 中待审核的 Hook（WT-18），在任务中点「去审核」并信任        | 设置页按 worktree 列出该条并说明「及其 worktree」；信任后任务的待审核提示消失（§7.3）                                    |
+| WT-42 | 管理弹窗查看合并状态                                                 | 每个 worktree 行显示「N 个提交未合入」或「已合入」；主目录 detached 时按钮禁用并提示（§3.13）                            |
+| WT-43 | 点「合并回 <分支>」（两侧干净，可 fast-forward）                      | 主 checkout 分支前进到 worktree 提交；徽标变「已合入」；worktree 目录、HEAD 与其中的任务不受影响                        |
+| WT-44 | 合并存在冲突                                                         | 返回 `merge-conflict` 并列出冲突文件与建议命令；主 checkout 分支不动                                                     |
+| WT-45 | worktree 或主 checkout 有未提交改动时合并                             | 拒绝（`merge-dirty` / `merge-target-dirty`）并提示先收口；两侧分支都不动                                                |
+| WT-46 | 合并后删除该 worktree                                                | 提交仍由 `zcode/wt-<bucket>` 分支引用，`git log` 可寻回，不丢失                                                          |
+| WT-47 | 从非当前分支（创建时另选）检出的 worktree 合并                        | 合并目标是主 checkout 当前分支（§3.13），不是创建时所选分支                                                             |
 
 视觉验证：深色和浅色主题、中文和英文、桌面宽屏和窄屏。
 

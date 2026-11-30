@@ -33,6 +33,12 @@ interface DetailActionsDeps {
   /** MR 评论草稿状态由页面持有（详情打开时重置）。 */
   commentDrafts: Record<string, string>;
   setCommentDrafts: Dispatch<SetStateAction<Record<string, string>>>;
+  /** §7.4 守卫用：命中克隆的远程 MR 修复发起前取实时 git 状态；缺失时跳过守卫（旧 Host）。 */
+  gitService?: {
+    getRepositorySummary(params: {
+      workspacePath: string;
+    }): Promise<import("@zcode/shared").GitRepositorySummary>;
+  };
 }
 
 /** 修复 / 方案闸门 / 发布 / 回复 / resolve 的编排；弹层状态也在此持有。 */
@@ -49,6 +55,7 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
     toastFixLaunched,
     commentDrafts,
     setCommentDrafts,
+    gitService,
   } = deps;
   // 服务面按成员解构（hooks 依赖数组使用稳定成员引用，不依赖整包 center 对象）。
   const {
@@ -66,8 +73,39 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
   const [planTarget, setPlanTarget] = useState<ReviewPlanTarget | null>(null);
   const [publishConfirmIds, setPublishConfirmIds] = useState<string[] | null>(null);
 
+  /**
+   * §7.4 守卫（仅命中克隆的远程 MR 修复）：workspacePath 与 repoIdentity 并存 = 本地命中。
+   * 修复是对该检出本地的写动作，发起前取实时 git 状态（列表时的快照会过期）：
+   * 脏检出拒绝（避免用户未提交改动混进修复 diff）；分支 ≠ MR 源分支提示先手动切换——
+   * P0 不代切分支（切分支是侵入动作，等克隆编排落地后由显式确认编排执行）。
+   * 返回拦截文案（null = 放行）。
+   */
+  const guardMatchedClone = useCallback(
+    async (workspacePath: string, headBranch: string): Promise<string | null> => {
+      if (!gitService) {
+        return null;
+      }
+      const summary = await gitService.getRepositorySummary({ workspacePath }).catch(() => null);
+      if (!summary) {
+        return null;
+      }
+      if (!summary.isGitAvailable || !summary.isRepository) {
+        return "本地克隆目录已不可用（不是有效的 git 仓库），请检查目录或重新克隆后再修复";
+      }
+      if (summary.isDirty) {
+        return "本地检出有未提交改动：为避免混入修复 diff，请先提交或暂存本地改动后再修复";
+      }
+      const currentBranch = summary.headRefType === "branch" ? (summary.branchName ?? null) : null;
+      if (currentBranch && currentBranch !== headBranch) {
+        return `当前检出分支 ${currentBranch} ≠ MR 源分支 ${headBranch}，请先切换到 ${headBranch} 再修复`;
+      }
+      return null;
+    },
+    [gitService],
+  );
+
   const openFixFindings = useCallback(
-    (findingIds: string[]) => {
+    async (findingIds: string[]) => {
       const targets: FixDraftItem[] = [];
       for (const id of findingIds) {
         const finding = detailFindings.find((candidate) => candidate.findingId === id);
@@ -79,13 +117,26 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
           note: finding.userNote ?? "",
         });
       }
-      if (targets.length > 0) setFixDialog({ source: "finding", targets });
+      if (targets.length === 0) return;
+      // §7.4：命中克隆的远程 MR，修复弹层打开前先守卫（不开了弹窗才告诉用户不能修）。
+      if (
+        detailObj?.kind === "pull-request" &&
+        detailObj.workspacePath &&
+        detailObj.repoIdentity
+      ) {
+        const block = await guardMatchedClone(detailObj.workspacePath, detailObj.ref.headBranch);
+        if (block) {
+          setNotice(block);
+          return;
+        }
+      }
+      setFixDialog({ source: "finding", targets });
     },
-    [detailFindings],
+    [detailFindings, detailObj, guardMatchedClone, setNotice],
   );
 
   const openFixComments = useCallback(
-    (threadComments: PullRequestComment[]) => {
+    async (threadComments: PullRequestComment[]) => {
       const targets: FixDraftItem[] = threadComments.map((comment) => ({
         id: comment.discussionId ?? comment.commentId,
         label: `${comment.author} · ${
@@ -98,9 +149,22 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
         }：${comment.body}`,
         note: commentFixes[comment.discussionId ?? comment.commentId]?.userNote ?? "",
       }));
-      if (targets.length > 0) setFixDialog({ source: "comment", targets });
+      if (targets.length === 0) return;
+      // §7.4：同 openFixFindings，命中克隆的远程 MR 修复前守卫。
+      if (
+        detailObj?.kind === "pull-request" &&
+        detailObj.workspacePath &&
+        detailObj.repoIdentity
+      ) {
+        const block = await guardMatchedClone(detailObj.workspacePath, detailObj.ref.headBranch);
+        if (block) {
+          setNotice(block);
+          return;
+        }
+      }
+      setFixDialog({ source: "comment", targets });
     },
-    [commentFixes],
+    [commentFixes, detailObj, guardMatchedClone, setNotice],
   );
 
   const handleFixConfirm = useCallback(
@@ -116,7 +180,10 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
             ? detailObj.workspacePath
             : null;
       if (!fixWorkspace) {
-        setNotice("免 clone 外部对象没有可写工作区，请先克隆再修复");
+        // 克隆并评审入口（切片 7）未落地：如实指向手动克隆路径，不引导用户找不存在的克隆按钮。
+        setNotice(
+          "免 clone 外部对象暂不支持本地修复：克隆入口开发中，可自行克隆仓库并添加为本地工作区后发起 CR",
+        );
         return;
       }
       const tasks: FixTaskInput[] = drafts.map((draft) => {

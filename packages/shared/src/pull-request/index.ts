@@ -156,10 +156,16 @@ export interface ReviewRepoPlan {
   /** linked-worktree 不与 main-tree 的同名仓库合并（§5.1 规则 3）。 */
   repoKind: GitWorkspaceRepositoryKind;
   source: ReviewSource;
-  diffText: string;
+  /**
+   * 变更事实：文件清单与统计。**不含 diff 文本**（§12：输入不内联 diff，
+   * agent 按来源自行 `git diff` / `gh pr diff` / 克隆后 diff）。
+   */
   files: string[];
   additions: number;
   deletions: number;
+  /** 分支差异来源的比对端（缺省 base 跟当前分支 upstream，head 缺省 HEAD）。 */
+  baseRef?: string;
+  headRef?: string;
   status: "pending" | "reviewed" | "failed";
   error?: string;
 }
@@ -203,6 +209,29 @@ export interface PullRequestListRequest {
 
 export interface PullRequestCurrentRequest {
   workspacePath: string;
+}
+
+/** 解析本地检出的推送远程身份（§7.4 本地克隆匹配）；无托管平台远程时返回 null，不猜。 */
+export interface PullRequestRepoIdentityResolveRequest {
+  workspacePath: string;
+}
+
+/**
+ * §7.4 按 MR 克隆修复：落点 `reviews/<host>[-<hostname>]-<owner>-<repo>-<n>`，
+ * 仓库+MR 隔离（多 MR 并行互不影响）；blob:none + 检出 MR head。
+ */
+export interface PullRequestCloneWorkspaceRequest {
+  identity: PullRequestRepoIdentity;
+  ref: PullRequestRef;
+}
+
+export interface PullRequestCloneWorkspaceResult {
+  /** 检出根目录（修复会话 cwd / 评审记录 repo.workspacePath）。 */
+  workspacePath: string;
+  /** 检出后的 head commit；远端已推进时可能新于请求的 ref.headSha，调用方以它为准。 */
+  headSha: string;
+  /** true = 本次新克隆；false = 复用已有目录（fetch + 重检出）。 */
+  cloned: boolean;
 }
 
 export interface PullRequestFilesRequest {
@@ -434,8 +463,8 @@ export interface PullRequestResolveUrlRequest {
 export interface PullRequestResolveUrlResult {
   ref: PullRequestRef;
   summary: PullRequestSummary;
-  /** files patch 拼接的完整 diff 文本（免 clone 评审输入）。 */
-  diffText: string;
+  /** 变更文件清单（免 clone 评审事实）；不取 patch 全文，agent 自克隆后取 diff（§6）。 */
+  files: string[];
 }
 
 /** Git 评论的本地修复层（§10.5）：Host 持久化，按 discussionId 关联，不污染平台评论。 */

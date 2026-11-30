@@ -67,7 +67,6 @@ export const ProjectTaskRow = memo(function Row({
             ? openFiles
             : undefined
         }
-        showCreateButton={false}
         showFooter={false}
         showEmptyState={false}
         // 原因：旧接线只传排序，遗漏 timeline 样式，导致目录信息和空闲灰点消失。

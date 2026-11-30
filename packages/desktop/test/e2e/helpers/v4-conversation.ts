@@ -324,11 +324,11 @@ export async function loginWithApiKey() {
   });
 }
 
-/** 新建草稿：点侧栏新任务按钮，等 v4 pane 回到 draft 态。 */
+/** 新建草稿：点顶部浮层新建任务按钮，等 v4 pane 回到 draft 态。 */
 export async function startNewV4Draft() {
   await clickTestIdByDom(TID_TASK_NEW_BUTTON, {
     timeout: 15000,
-    timeoutMsg: "侧栏新任务按钮没有出现或不可点击",
+    timeoutMsg: "顶部浮层新建任务按钮没有出现或不可点击",
   });
   await waitForV4Pane(
     (snapshot) => snapshot.sessionId === "draft",

@@ -882,7 +882,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const workspaceSessionActionDisabled =
     Boolean(workspaceReadOnlyReason) || reloadSessionDisabled || reloadSessionPending;
   const simplifyHeaderForNarrowRemote = isWebRemoteControlShell && isWebRemoteControlMobileViewport;
-  const showTopOverlayNewTaskButton = !isSidebarVisible;
   const workspaceSidebarResizeLabel = intl.formatMessage({
     id: "workspaceSidebar.resizeSidebar",
   });
@@ -2653,6 +2652,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
               <ReviewCenterPage
                 workspacePath={workspaceAbsPath}
                 {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                isDesktop={isDesktop}
               />
             </main>
           ) : (
@@ -3136,6 +3136,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                             <ReviewCenterPage
                               workspacePath={workspaceAbsPath}
                               {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                              isDesktop={isDesktop}
                             />
                           </main>
                         ) : (
@@ -3294,7 +3295,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             canTaskNavForward={canTaskNavForward}
             canGoBack={canGoBack}
             canGoForward={canGoForward}
-            showNewTaskButton={showTopOverlayNewTaskButton}
             appLogoUrl={appLogoUrl}
             platform={platform}
             onToggleSidebar={handleToggleSidebar}

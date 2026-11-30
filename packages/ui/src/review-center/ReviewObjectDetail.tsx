@@ -431,7 +431,7 @@ export function ReviewObjectDetail({
                         disabled={!canFix}
                         onClick={() => onFixComment(comment)}
                       >
-                        {canFix ? "让 AI 修复" : "克隆后修复"}
+                        {canFix ? "让 AI 修复" : "需可写工作区"}
                       </Button>
                     )}
                     <Button
@@ -610,7 +610,7 @@ export function ReviewObjectDetail({
                             disabled={!canFix}
                             onClick={() => onFixFindings([finding.findingId])}
                           >
-                            {canFix ? "让 AI 修复" : "克隆后修复"}
+                            {canFix ? "让 AI 修复" : "需可写工作区"}
                           </Button>
                         ) : (
                           <Button

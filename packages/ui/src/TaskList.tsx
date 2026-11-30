@@ -7,8 +7,6 @@ import { Button } from "@/components/ui/button.js";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu.js";
 import { toast } from "@/components/ui/toast.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
-import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { MemoTaskItem, TaskListItemContextMenuContent } from "@/TaskListItem.js";
 import { TaskListLoadingHint } from "@/TaskListLoadingHint.js";
@@ -16,7 +14,6 @@ import { TaskRenameDialog } from "@/TaskRenameDialog.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { compareZCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { logger } from "@/logger.js";
-import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 
 export { deriveTaskLeadingIndicator } from "@/lib/taskListItemPresentation.js";
 
@@ -36,7 +33,6 @@ export const TaskList = memo(function TaskList({
   sortBy = "manual",
   isWorkspaceActive = true,
   onSelectTask,
-  showCreateButton = true,
   showFooter = true,
   showEmptyState = true,
   taskRowVariant = "default",
@@ -65,7 +61,6 @@ export const TaskList = memo(function TaskList({
   sortBy?: "manual" | "created" | "updated";
   isWorkspaceActive?: boolean;
   onSelectTask: (taskId: string) => void;
-  showCreateButton?: boolean;
   showFooter?: boolean;
   showEmptyState?: boolean;
   taskRowVariant?: "default" | "timeline";
@@ -89,7 +84,6 @@ export const TaskList = memo(function TaskList({
     [pinnedTasks],
   );
   const taskLookup = useMemo(() => [...tasks, ...pinnedTasks], [pinnedTasks, tasks]);
-  const startDraft = useZCodeSessionStore((state) => state.startDraft);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const [pendingArchiveTaskId, setPendingArchiveTaskId] = useState<string | null>(null);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
@@ -128,16 +122,6 @@ export const TaskList = memo(function TaskList({
     }
     setContextMenuTaskId(taskId);
   }, []);
-
-  const handleCreateTask = useCallback(() => {
-    if (readOnlyReason) {
-      return;
-    }
-    // 新建会话如果在按钮点击时就立即 createTask，会把"空任务"也持久化到列表里，
-    // 用户只是想先打开输入框，侧边栏却会平白多出一条没有任何消息的记录。
-    // 这里改成进入 workspace 级草稿态，等用户真正发送首条消息时再自动创建 task。
-    startDraft(workspacePath, undefined, workspaceIdentity, { createSource: "project" });
-  }, [readOnlyReason, startDraft, workspaceIdentity, workspacePath]);
 
   const handleArchiveTaskFromInline = useCallback(
     async (e: React.MouseEvent, taskId: string) => {
@@ -429,21 +413,6 @@ export const TaskList = memo(function TaskList({
             void handleSubmitRenameTask(renamingTaskId);
           }}
         />
-      ) : null}
-
-      {showCreateButton ? (
-        <div className="border-b p-3">
-          <ControlHintTooltip
-            title={readOnlyReason ?? intl.formatMessage({ id: "taskList.newThread" })}
-          >
-            <div>
-              <NewTaskButtonGroup
-                onCreateTask={handleCreateTask}
-                disabled={Boolean(readOnlyReason)}
-              />
-            </div>
-          </ControlHintTooltip>
-        </div>
       ) : null}
 
       {/* 任务列表 */}

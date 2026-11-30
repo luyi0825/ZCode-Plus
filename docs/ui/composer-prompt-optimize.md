@@ -9,11 +9,11 @@
 # 产品语义
 
 - 入口位于输入框底部工具栏、发送按钮左侧的 Sparkles 图标按钮（`TID_PROMPT_OPTIMIZE`）。桌面、Web、手机和远程 workspace 共用同一组件；按钮只在 true composer 内渲染，只读/分享等无提交能力的展示位不提供入口。
-- 可用条件必须同时满足，否则按钮禁用并通过 tooltip 说明原因：
-  - 草稿正文 `trim()` 后非空；
-  - 当前不是运行中/停止态（走现有 `disabled` / `runtimeBlocked` 门禁）；
-  - 草稿不含结构化上下文：无附件、无 @mention 节点、无代码评论、无网页元素引用、无 PPTX/元素引用、无会话选择引用、无插件 UI 上下文。
-- 点击后按钮进入 loading；期间再次点击取消本次请求（AbortSignal），正文保持原文，toast 提示已取消。
+- 可用条件：
+  - 草稿正文 `trim()` 后为空：按钮保持可点击，点击不进入 loading、不发起优化请求，只 toast 提示「请先输入提示词」；tooltip 同样说明该原因。
+  - 当前不是运行中/停止态（走现有 `disabled` / `runtimeBlocked` 门禁）；不满足时按钮禁用。
+  - 草稿不含结构化上下文：无附件、无 @mention 节点、无代码评论、无网页元素引用、无 PPTX/元素引用、无会话选择引用、无插件 UI 上下文；不满足时按钮禁用并通过 tooltip 说明原因。
+- 正文非空且其余条件满足时，点击后按钮进入 loading；期间再次点击取消本次请求（AbortSignal），正文保持原文，toast 提示已取消。
 - 成功：优化结果直接替换正文（`inputApiRef.setText` + `updateText` + 走同一草稿持久化路径），编辑器保持可编辑、光标留在正文末尾；不自动发送、不写 prompt history、不产生会话消息或模型轨迹的对话轮次。
 - 撤销：成功后记录本次 `{ before, after }`。仅在当前正文仍等于 `after` 时允许撤销，撤销把正文恢复为 `before`；用户已编辑过正文则不再提供撤销，避免覆盖用户输入。撤销入口为结果 toast 的撤销动作，并保持一次优化只对应一次撤销。
 - 失败（模型不可用、请求失败、超时、空输出）：toast 展示错误，正文保持原文，按钮恢复可用。
@@ -43,7 +43,8 @@
 
 ```text
 点击优化
-  UI: 校验 非空 + 纯文本（无附件/@mention/代码评论/元素引用/会话选择/插件上下文）+ 非运行中
+  UI: 校验正文是否非空；空正文 -> toast「请先输入提示词」，结束（不进入 loading、不发请求）
+  -> 校验纯文本（无附件/@mention/代码评论/元素引用/会话选择/插件上下文）+ 非运行中
   -> 解析 selection：AppSettings.promptOptimizationModelSelection（有效） ?? 输入框当前模型
   -> 无可用 selection：toast 错误，结束
   -> 记录 before=正文、revision=r0，进入 loading
@@ -82,7 +83,7 @@
 1. 纯文本非空草稿 → 点击优化 → loading → 成功替换正文；toast 提供撤销；撤销后恢复原文。
 2. 优化成功前用户继续输入（revision 变化）→ 结果不回写，正文保持用户新输入，toast 提示已放弃。
 3. 请求中再次点击按钮 → 请求取消，正文不变，toast 提示已取消。
-4. 空草稿或仅空白 → 按钮禁用，tooltip 说明需先输入。
+4. 空草稿或仅空白 → 点击优化按钮 → 不进入 loading、不发起请求，toast 提示「请先输入提示词」，正文保持为空；按钮 tooltip 同样说明需先输入。
 5. 草稿含附件、@mention、代码评论、网页元素、PPTX 引用或会话选择引用 → 按钮禁用，tooltip 说明原因。
 6. 运行中/停止态 → 按钮不可用，不发起请求。
 7. 设置 → 智能体配置固定模型 → 请求使用该模型；清除配置 → 回退输入框当前模型。
@@ -100,5 +101,6 @@
 # 验证记录
 
 - 2026-11-30 静态验证：`pnpm typecheck` 通过；`pnpm lint` 通过（无 error，既有 warnings 未新增）；`pnpm architecture:check --changed` 剩余 17 条均为改动前基线（无 `prompt-optimize` 相关新增违规）。
+- 2026-11-30 空正文点击行为：spec、模块 CONTRACT 与实现同步改为「空正文按钮保持可点击，点击只 toast『请先输入提示词』，不进入 loading、不发请求」；`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`（7 条均为改动前基线）通过。新增 E2E 候选 `conversation-session/composer/manual-review/pending/conversation-session-prompt-optimize-empty-input.test.ts`（PO-EMPTY01），`e2e:fixture:check` 通过；本机 Windows 实际运行 5 次，1 次因缺 fixture 走 capture 被 before-session 拦下，补 fixture 后 4 次均停在 WebDriver `POST /session` 超时，未执行到断言。同机既有正式 spec `conversation-session-v4-input-control` 对照运行也停在 `POST /session`，判定为本机 E2E 基础设施问题。运行时证据待补，未标注为已覆盖。
 - CLI 回归：`apps/zcode-cli/packages/core/tests/workspace-generate-text-streaming.test.ts` 20 项通过，含新增 `prompt_optimization` 辅助档位断言。
 - 未执行：Electron E2E 与浏览器运行时验收（需要人工启动桌面 app 并配置真实模型）。验收场景 1–10 待人工按本文执行；未宣称已进入 Docker/CI suite。

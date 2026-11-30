@@ -1,12 +1,15 @@
 // ACP agent 受控注册表（docs/acp-agent-backend.md §13.1/§14）：id → 启动命令的唯一 Host 侧映射。
 // command 只存在于 Host；renderer 只选 id（shared ACP_AGENT_CATALOG + 用户注册条目），防命令注入。
 // 未命中 id 一律拒绝，不接受任意可执行路径。用户注册条目持久化在 ~/.zcode/v2/acp-agents.json，
-// 读写归本模块（BotsRepo 同模式：原子写 + 文件锁）；CLI 与 renderer 不直接读写该文件。
+// 写与删除归本模块（BotsRepo 同模式：原子写 + 文件锁）；读面经 shared 单源 schema 与
+// 启动表（acpAgentLaunchFor）对齐——CLI v4 直连路径的只读解析见
+// shared/node acpAgentRegistryReader（§13.2 v4 直连路径门禁补口，2026-11-30）。
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ACP_AGENT_CATALOG,
+  acpAgentLaunchFor,
   acpAgentsFileSchema,
   acpCustomAgentSchema,
   acpCustomAgentSaveInputSchema,
@@ -37,22 +40,6 @@ export interface AcpAgentBackendConfig {
   id?: string;
 }
 
-const ACP_AGENT_LAUNCH: Record<
-  string,
-  { command: string; args?: string[]; requiredCommands?: readonly string[] }
-> = {
-  "claude-code": { command: "claude-code-acp" },
-  gemini: { command: "gemini", args: ["--experimental-acp"] },
-  opencode: { command: "opencode", args: ["acp"] },
-  // Windows npm 全局 shim 为 .cmd，adapter 对其经 shell 启动；其余平台裸命令。
-  kimi: { command: process.platform === "win32" ? "kimi.cmd" : "kimi", args: ["acp"] },
-  codex: { command: process.platform === "win32" ? "codex-acp.cmd" : "codex-acp" },
-  pi: {
-    command: process.platform === "win32" ? "pi-acp.cmd" : "pi-acp",
-    requiredCommands: [process.platform === "win32" ? "pi.cmd" : "pi"],
-  },
-};
-
 const ACP_AGENTS_FILE = "acp-agents.json";
 
 function agentsFilePath(): string {
@@ -60,7 +47,10 @@ function agentsFilePath(): string {
 }
 
 function isBuiltinAcpAgentId(id: string): boolean {
-  return id in ACP_AGENT_LAUNCH || ACP_AGENT_CATALOG.some((entry) => entry.id === id);
+  return (
+    id in acpAgentLaunchFor(process.platform) ||
+    ACP_AGENT_CATALOG.some((entry) => entry.id === id)
+  );
 }
 
 async function readAgentsUnlocked(path: string): Promise<AcpCustomAgent[]> {
@@ -281,7 +271,7 @@ export async function deleteCustomAcpAgent(id: string): Promise<void> {
 export async function resolveAcpAgentBackend(
   id: string,
 ): Promise<AcpAgentBackendConfig | undefined> {
-  const launch = ACP_AGENT_LAUNCH[id];
+  const launch = acpAgentLaunchFor(process.platform)[id];
   if (launch) {
     const entry = ACP_AGENT_CATALOG.find((candidate) => candidate.id === id);
     if (!entry) return undefined;
@@ -319,7 +309,8 @@ export async function resolveAcpAgentBackend(
     return {
       kind: "acp",
       command: launch.command,
-      ...(launch.args ? { args: launch.args } : {}),
+      // shared 启动表为只读数组（跨包单源）；下发配置保留可变形状，spawn 边界自行拷贝。
+      ...(launch.args ? { args: [...launch.args] } : {}),
       displayName: entry.displayName,
       // 注册表 id 随配置下发（docs/acp-agent-backend.md §16.2）：CLI 持久化并投影，
       // 会话态模型探测据此定位后端。

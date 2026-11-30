@@ -6,6 +6,8 @@ import type {
   CommandPayloadMap,
   CommandResult,
 } from "@zcode/shared/zcode-protocol-v4";
+import type { AcpResolvedBackend } from "@zcode/shared";
+import { listDisabledAcpAgentIdsLocal, resolveAcpAgentBackendLocal } from "@zcode/shared/node";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { commandAdmissionOf } from "../executor.js";
@@ -18,6 +20,55 @@ import {
   resolveSubmittedExecutionState,
   V4InputAdmissionRejectedError,
 } from "../input-admission.js";
+
+/**
+ * v4 createSession 的 ACP 后端解析（docs/acp-agent-backend.md §13.2 补口，2026-11-30）。
+ *
+ * `agentBackendId` 的解析原点在 Desktop Host 门禁（zcodeAgentService，仅覆盖经 Host RPC
+ * 的调用方）。v4 `createSession` 命令存在直连 CLI 的调用方（web / 独立 Server、评审会话
+ * 直发），此前 `agentBackendId` 在 CLI 侧被静默丢弃，会话落成原生——违反 §13.2
+ * 「不静默回落原生」。此处在 CLI 侧补同语义解析：未知 / 停用 id 可读拒绝，不回落原生。
+ *
+ * Desktop 门禁已解析的调用方到达这里时携带完整 `agentBackend` 对象（renderer 直传的
+ * agentBackend* 字段已被门禁剥掉），直接透传；无 agentBackend 的原生会话不改动。
+ * 信任边界：v4 直连调用方与本 CLI 同机同信任级，注册表读面经 shared 只读解析器
+ * （写仍归 Host services acpAgentRegistry）。
+ */
+async function resolveCreateSessionAgentBackend(
+  config: NonNullable<CommandPayloadMap["createSession"]["config"]>,
+): Promise<AcpResolvedBackend | undefined> {
+  const alreadyResolved = config.agentBackend;
+  if (alreadyResolved) {
+    // Desktop 门禁产出的对象 displayName 恒在场；防御 v4 schema 的可选性，缺省回退 id。
+    return { ...alreadyResolved, displayName: alreadyResolved.displayName ?? alreadyResolved.id ?? "ACP" };
+  }
+  const backendId = config.agentBackendId;
+  if (backendId === undefined) {
+    // 原生会话：renderer 附加的 agentBackend* 字段无消费方，剥掉保持 config 干净。
+    return undefined;
+  }
+  const resolved = await resolveAcpAgentBackendLocal(backendId);
+  if (!resolved) {
+    throw new V4InputAdmissionRejectedError(
+      "proto.invalidPayload",
+      `未知的 ACP 会话后端「${backendId}」。`,
+    );
+  }
+  // 启停门禁（§21）：停用智能体不可新建会话；已创建会话不经此路径。
+  const disabledIds = await listDisabledAcpAgentIdsLocal();
+  if (disabledIds.includes(backendId)) {
+    throw new V4InputAdmissionRejectedError(
+      "proto.invalidPayload",
+      `智能体「${resolved.displayName}」已停用，请在设置 → 智能体中启用后重试。`,
+    );
+  }
+  return {
+    ...resolved,
+    ...(config.agentBackendModelId ? { modelId: config.agentBackendModelId } : {}),
+    ...(config.agentBackendThoughtLevel ? { thoughtLevel: config.agentBackendThoughtLevel } : {}),
+    ...(config.agentBackendMode ? { mode: config.agentBackendMode } : {}),
+  };
+}
 
 /**
  * createSession：回落面最后一项的原生化。
@@ -51,6 +102,9 @@ async function createSession(
   ) {
     throw new V4InputAdmissionRejectedError("proto.invalidPayload", "input must not be empty");
   }
+  // ACP 会话后端解析（§12.1/§13.2）：Desktop 门禁已解析的携带完整对象直通；
+  // 直连路径的 agentBackendId 在此补解析（未知/停用可读拒绝，不静默回落原生）。
+  const agentBackend = await resolveCreateSessionAgentBackend(payload.config ?? {});
   const { sessionId } = await host.createSessionRecord({
     ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
     ...(payload.additionalDirectories
@@ -65,7 +119,7 @@ async function createSession(
     dynamicWorkflowMode: payload.dynamicWorkflowMode,
     // ACP 会话后端（docs/acp-agent-backend.md §12.1）：随 record 创建穿透到 CLI facade；
     // 模型/模式等草稿配置对 ACP 会话不适用，applyRequestedSessionConfig 自然跳过。
-    ...(payload.config?.agentBackend ? { agentBackend: payload.config.agentBackend } : {}),
+    ...(agentBackend ? { agentBackend } : {}),
   });
   if (payload.worktreeCreation) {
     // 首轮持久化会话后、TurnStarted 之前落盘并投影（docs/git/worktree.md §6.6.4）。

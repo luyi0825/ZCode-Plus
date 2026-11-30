@@ -883,7 +883,7 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
       true,
     );
     assert.equal(
-      codeReviewSeaPlugin.files.some((file) => file.path === "skills/code-review/SKILL.md"),
+      codeReviewSeaPlugin.files.some((file) => file.path === "skills/zcode-code-review/SKILL.md"),
       true,
     );
     assert.equal(

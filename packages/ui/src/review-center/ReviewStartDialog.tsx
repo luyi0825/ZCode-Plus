@@ -139,6 +139,11 @@ export interface ReviewStartDialogProps {
   hasMr: boolean;
   /** 免 clone 外部对象没有可写工作区，不能直接本地修复（§8.3）。 */
   canFix: boolean;
+  /**
+   * §7.4 第 2 步：无本地克隆时可克隆编排（Desktop + PR 服务在场）——「自己处理」可点，
+   * 确认后先克隆（仓库+MR 隔离落点）再走本地路径；false 时维持禁用 + 过渡指引。
+   */
+  canClone?: boolean;
   /** 技能 / 工作流扫描目录：评审中心所在工作区（候选是 ZCode 侧资产，与目标仓库无关）。 */
   workspacePath: string;
   /** 项目联合 CR：多一项变更范围（§3.1）。 */
@@ -224,6 +229,7 @@ export function ReviewStartDialog({
   targetSubtitle,
   hasMr,
   canFix,
+  canClone = false,
   workspacePath,
   joint = false,
   sessionHint,
@@ -300,10 +306,12 @@ export function ReviewStartDialog({
     setAutoPublish(false);
     setSourceId("unstaged");
     // 默认处理路径（§8.3）：MR 默认发评论，本地 / 联合默认本地修复；不可用选项回退。
-    const preferred = initialHandlingMode ?? (hasMr && !canFix ? "pub" : "fix");
-    const allowed: ReviewHandlingMode = !canFix ? "pub" : hasMr ? preferred : "fix";
+    // §7.4：canClone 时「自己处理」可点（先克隆再修），默认路径与可修对象同一规则。
+    const fixable = canFix || canClone;
+    const preferred = initialHandlingMode ?? (hasMr && !fixable ? "pub" : "fix");
+    const allowed: ReviewHandlingMode = !fixable ? "pub" : hasMr ? preferred : "fix";
     setHandlingMode(allowed);
-  }, [canFix, hasMr, initialConfig, initialHandlingMode, open]);
+  }, [canClone, canFix, hasMr, initialConfig, initialHandlingMode, open]);
 
   const isConfig = mode === "config";
 
@@ -336,10 +344,26 @@ export function ReviewStartDialog({
               <div className="text-ui-xs text-foreground-subtle">处理方式</div>
               <RadioRow
                 checked={handlingMode === "fix"}
-                disabled={!canFix}
-                label={canFix ? "自己处理（CR 后本地修复）" : "自己处理（需先克隆出可写工作区）"}
+                disabled={!canFix && !canClone}
+                label={
+                  canFix
+                    ? "自己处理（CR 后本地修复）"
+                    : canClone
+                      ? "自己处理（克隆仓库后修复）"
+                      : "自己处理（需本地可写工作区）"
+                }
                 onSelect={() => setHandlingMode("fix")}
               />
+              {canFix ? null : canClone ? (
+                <div className="pl-6 text-ui-xs text-foreground-subtlest">
+                  将在评审目录按仓库+MR 隔离克隆并检出该 MR（依赖本机 git 凭据，失败会如实提示）。
+                </div>
+              ) : (
+                // 克隆编排不可用（Web 端 / 无 PR 服务）：如实指向手动克隆路径，不引导用户找不存在的按钮。
+                <div className="pl-6 text-ui-xs text-foreground-subtlest">
+                  当前环境不支持自动克隆：可自行克隆该仓库并添加为本地工作区，再从该仓库发起。
+                </div>
+              )}
               <RadioRow
                 checked={handlingMode === "pub"}
                 disabled={!hasMr}

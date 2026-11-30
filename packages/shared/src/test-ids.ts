@@ -384,7 +384,7 @@ export const TID_PROMPT_SUGGESTION_STATUS = "prompt-suggestion-status";
 // TaskList
 /** 任务列表容器 */
 export const TID_TASK_LIST = "task-list";
-/** 新建任务按钮 */
+/** 新建任务按钮（顶部浮层右侧图标，docs/ui/workspace-sidebar-navigation.md） */
 export const TID_TASK_NEW_BUTTON = "task-new-button";
 /** 任务列表条目（动态后缀为 taskId） */
 export const TID_TASK_ITEM = "task-item";

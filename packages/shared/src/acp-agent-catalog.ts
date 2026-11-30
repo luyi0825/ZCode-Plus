@@ -141,3 +141,25 @@ export const acpResolvedBackendSchema = z
   })
   .strict();
 export type AcpResolvedBackend = z.infer<typeof acpResolvedBackendSchema>;
+
+/**
+ * 内置预置的受控启动映射（docs/acp-agent-backend.md §13.1）：唯一数据源，
+ * Host 注册表（services/acpAgentRegistry）与 CLI 侧只读解析器（shared/node）共用。
+ * Windows npm 全局 shim 为 .cmd（adapter 对其经 shell 启动）；platform 显式入参保持纯函数。
+ */
+export function acpAgentLaunchFor(platform: string): Readonly<
+  Record<string, { command: string; args?: readonly string[]; requiredCommands?: readonly string[] }>
+> {
+  const win32 = platform === "win32";
+  return {
+    "claude-code": { command: "claude-code-acp" },
+    gemini: { command: "gemini", args: ["--experimental-acp"] },
+    opencode: { command: "opencode", args: ["acp"] },
+    kimi: { command: win32 ? "kimi.cmd" : "kimi", args: ["acp"] },
+    codex: { command: win32 ? "codex-acp.cmd" : "codex-acp" },
+    pi: {
+      command: win32 ? "pi-acp.cmd" : "pi-acp",
+      requiredCommands: [win32 ? "pi.cmd" : "pi"],
+    },
+  };
+}

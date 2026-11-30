@@ -150,14 +150,16 @@ try {
             // RSNAV01：远控不承载这两个主视图；初次连接、切换设备和刷新都不能露出无效入口。
             assert.equal(await navigation.getByTestId(TID_AUTOMATIONS_OPEN).count(), 0);
             assert.equal(await navigation.getByTestId("plugin-store-sidebar-open").count(), 0);
-            assert.equal(await navigation.getByTestId(TID_TASK_NEW_BUTTON).isVisible(), true);
+            // 2026-11-30：侧栏导航区不再有整行「新建任务」，入口收敛为顶部浮层右侧图标。
+            assert.equal(await navigation.getByTestId(TID_TASK_NEW_BUTTON).count(), 0);
+            assert.equal(await page.getByTestId(TID_TASK_NEW_BUTTON).isVisible(), true);
             assert.equal(
               await navigation.evaluate(
                 (node, label) => node.firstElementChild?.ariaLabel === label,
                 buttonName(),
               ),
               true,
-              "设备行必须是导航首行，位于“新建任务”之上",
+              "设备行必须是导航首行",
             );
             // 长电脑名单行截断，不再撑高设备行。
             const [rowHeight, nameClipped] = await button.evaluate((node) => {

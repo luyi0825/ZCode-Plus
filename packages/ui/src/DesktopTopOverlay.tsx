@@ -1,4 +1,5 @@
 import { SidebarTooltipProvider } from "@/ControlHintTooltip.js";
+import { TID_TASK_NEW_BUTTON } from "@zcode/shared/test-ids";
 import type { IPlatformService, UpdateStatePayload } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import {
@@ -11,6 +12,7 @@ import {
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { UpdateStatusButton } from "@/UpdateStatusButton.js";
 import { DesktopTopOverlayActionButton } from "@/DesktopTopOverlayActionButton.js";
+import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { ZCodeStartupLogoBadge } from "@/root/RootStartupLoading.js";
 import {
   createWindowsCaptionControlsStyle,
@@ -36,7 +38,6 @@ interface DesktopTopOverlayProps {
   canTaskNavForward: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
-  showNewTaskButton?: boolean;
   appLogoUrl: string;
   platform: IPlatformService;
   onToggleSidebar: () => void;
@@ -66,7 +67,6 @@ export function DesktopTopOverlay({
   canTaskNavForward,
   canGoBack: _canGoBack,
   canGoForward: _canGoForward,
-  showNewTaskButton,
   appLogoUrl: _appLogoUrl,
   platform,
   onToggleSidebar,
@@ -86,7 +86,27 @@ export function DesktopTopOverlay({
   const newTaskTitle = intl.formatMessage({ id: "sidebar.newTask" });
   const taskBackTitle = intl.formatMessage({ id: "taskNav.back" });
   const taskForwardTitle = intl.formatMessage({ id: "taskNav.forward" });
-  const isNewTaskButtonVisible = showNewTaskButton ?? !isSidebarVisible;
+  // 2026-11-30：侧栏整行「新建任务」入口移除（docs/ui/workspace-sidebar-navigation.md），
+  // 顶部浮层图标成为唯一常驻入口；原 NewTaskButtonGroup 的 task.lifecycle 埋点随入口一并迁入。
+  const newTaskButton = (
+    <DesktopTopOverlayActionButton
+      title={newTaskDisabledReason ?? newTaskTitle}
+      shortcut={newTaskShortcutLabel}
+      ariaLabel={newTaskTitle}
+      testId={TID_TASK_NEW_BUTTON}
+      disabled={Boolean(newTaskDisabledReason)}
+      onClick={() =>
+        runUserAction({
+          input: { featureId: "task.lifecycle", action: "create", trigger: "button" },
+          operation: () => onCreateTask(),
+          completed: { resultSource: "optimistic_projection" },
+          failureStage: "task_create",
+        })
+      }
+    >
+      <MessageCirclePlus className="size-4" />
+    </DesktopTopOverlayActionButton>
+  );
   const macTopOverlayPaddingStyle =
     isMacDesktop && !isMacFullscreen && Number.isFinite(macWindowControlsLeftPaddingPx)
       ? { paddingLeft: `${Math.round(macWindowControlsLeftPaddingPx ?? 96)}px` }
@@ -192,24 +212,8 @@ export function DesktopTopOverlay({
               </>
             )}
 
-            <div
-              aria-hidden={!isNewTaskButtonVisible}
-              className={cn(
-                // 宽度动画会在侧栏已收敛后继续触发布局，完整视图也受影响；这里只淡入淡出。
-                "inline-flex overflow-hidden transition-opacity duration-300 ease-out",
-                isNewTaskButtonVisible ? "w-7 opacity-100" : "pointer-events-none w-0 opacity-0",
-              )}
-            >
-              <DesktopTopOverlayActionButton
-                title={newTaskDisabledReason ?? newTaskTitle}
-                shortcut={newTaskShortcutLabel}
-                ariaLabel={newTaskTitle}
-                disabled={Boolean(newTaskDisabledReason)}
-                onClick={onCreateTask}
-              >
-                <MessageCirclePlus className="size-4" />
-              </DesktopTopOverlayActionButton>
-            </div>
+            {/* 侧栏收起时浮层收缩为内容宽度，新建任务保持内联；展开时入口固定在浮层右缘（左栏右上角）。 */}
+            {isSidebarVisible ? null : newTaskButton}
 
             {/* <div className="flex items-center [app-region:no-drag]"> */}
             {/* 侧栏收起后，更新按钮之前会跟着“展开态的容器宽度阈值”一起被隐藏。
@@ -225,6 +229,21 @@ export function DesktopTopOverlay({
             />
             {/* </div> */}
           </div>
+
+          {isSidebarVisible ? (
+            // 绝对定位贴浮层右缘（= 侧栏右缘的最右边）：Windows 路径的容器带 136px 标题栏
+            // 安全区 paddingRight（给全窗宽标题栏用），ml-auto 会被它顶住；浮层只占侧栏宽度、
+            // 窗控按钮远在窗口右缘，这里直接 right-0 绕开。高度与左侧工具组一致，保证同一中心线；
+            // pr-3 让图标距侧栏右缘内缩 12px，与左侧 pl-3 对称。
+            <div
+              className={cn(
+                "pointer-events-auto absolute right-0 flex items-center pr-3 [app-region:no-drag]",
+                usesCustomCaptionArea ? "h-12" : "h-14",
+              )}
+            >
+              {newTaskButton}
+            </div>
+          ) : null}
         </div>
       </div>
     </SidebarTooltipProvider>

@@ -36,7 +36,9 @@ export function PromptOptimizeButton({
     ? intl.formatMessage({ id: REASON_MESSAGE_ID[reason] })
     : actionLabel;
   const label = busy ? cancelLabel : disabledLabel;
-  const disabled = !busy && reason !== null;
+  // 空正文仍可点击：点击由状态机 toast 提示「请先输入提示词」。
+  // 其余不可用原因保留原生 disabled，避免误发起请求。
+  const disabled = !busy && reason !== null && reason !== "empty";
 
   return (
     <Button

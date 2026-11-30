@@ -3,7 +3,6 @@ import { memo } from "react";
 import { TID_AUTOMATIONS_OPEN } from "@zcode/shared/test-ids";
 import type { ProjectSidebarProps } from "@/project-sidebar/contract.js";
 import { Button } from "@/components/ui/button.js";
-import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { WebRemoteControlDeviceHeader } from "@/web-remote-control/WebRemoteControlDeviceHeader.js";
 import { NavPrimarySlot } from "@/extension-slots/index.js";
@@ -12,7 +11,6 @@ import { NavPrimarySlot } from "@/extension-slots/index.js";
 // 展开偏好会更新侧栏父组件；导航按原 props 和稳定命令隔离，避免无关菜单跟随渲染。
 export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
   props,
-  onCreate,
 }: {
   props: Pick<
     ProjectSidebarProps,
@@ -29,7 +27,6 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     | "workspaceIdentity"
     | "workspaceRemoteSessionId"
   >;
-  onCreate(): void;
 }) {
   const { intl } = useZCodeIntl();
   const deviceNavigation = props.webRemoteControlWorkspaceSwitcher?.deviceNavigation;
@@ -40,7 +37,8 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     >
       {/* Relay V2 远控：当前电脑是项目与任务的上一级，放在导航首行；手机端占用原顶部留白。 */}
       {deviceNavigation ? <WebRemoteControlDeviceHeader navigation={deviceNavigation} /> : null}
-      <NewTaskButtonGroup onCreateTask={onCreate} />
+      {/* 2026-11-30：整行「新建任务」入口移除，收敛为顶部浮层右侧图标
+          （docs/ui/workspace-sidebar-navigation.md）。 */}
       {/* 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，不藏进 Git 胶囊菜单。 */}
       {!props.isWebRemoteControl && props.onOpenReview ? (
         <Button

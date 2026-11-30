@@ -3,11 +3,19 @@ import type {
   CreateManagedWorktreeResult,
   ListManagedWorktreesRequest,
   ListManagedWorktreesResult,
+  ManagedWorktreeMergeStatus,
   ManagedWorktreeStartRefs,
+  MergeManagedWorktreeResult,
   PruneWorktreesRequest,
   RemoveManagedWorktreeRequest,
   RemoveManagedWorktreeResult,
 } from "@zcode/shared";
+
+/** 一个 worktree 的合并状态投影；null = head 未知（目录缺失等，§3.13）。 */
+export interface ManagedWorktreeMergeStatusItem {
+  path: string;
+  status: ManagedWorktreeMergeStatus | null;
+}
 
 export interface GitWorktreeCreateOptions {
   /** git 输出与进度行，按到达顺序回调（写入创建记录，§6.2）。 */
@@ -39,4 +47,21 @@ export interface GitWorktreeRepo {
   resolveManagedWorktree(
     path: string,
   ): Promise<{ worktreeRoot: string; sourceRoot: string } | null>;
+  /**
+   * 计算一组 worktree 相对主 checkout 当前分支的合并状态（docs/git/worktree.md §3.13）。
+   * 只读；head 为 null 的条目返回 null 状态。读取失败的目标字段为 null，不整体报错。
+   */
+  listMergeStatuses(request: {
+    sourcePath: string;
+    worktrees: ReadonlyArray<{ path: string; head: string | null }>;
+  }): Promise<ManagedWorktreeMergeStatusItem[]>;
+  /**
+   * 把 worktree 的提交合并回主 checkout 当前检出的分支（docs/git/worktree.md §8.4）。
+   * 前置检查按 §3.13 表格顺序返回结构化错误；detached 的 worktree 先建 `zcode/wt-<bucket>`
+   * 分支引用防止提交被 GC 丢弃。merge 在主 checkout 上执行。
+   */
+  mergeIntoCurrentBranch(request: {
+    sourcePath: string;
+    worktreePath: string;
+  }): Promise<MergeManagedWorktreeResult>;
 }

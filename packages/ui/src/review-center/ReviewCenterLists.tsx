@@ -30,6 +30,7 @@ export function RepoCard({
   group,
   selected,
   starred,
+  runningCount,
   onStar,
   onSelect,
   onEditConfig,
@@ -38,6 +39,8 @@ export function RepoCard({
   group: ReviewRepoGroup;
   selected: boolean;
   starred: boolean;
+  /** §7.4 进度可见：归属该仓库卡的运行中评审数（useRunningReviewSessionIds，事件驱动）。 */
+  runningCount?: number;
   onStar: () => void;
   onSelect: () => void;
   onEditConfig: () => void;
@@ -77,6 +80,13 @@ export function RepoCard({
         <span className="flex-none rounded bg-background-secondary px-1.5 text-[10px] text-foreground-subtle">
           {group.kind === "local" ? "本地" : "远程"}
         </span>
+        {runningCount ? (
+          // §7.4 运行徽章：活动态用蓝色（同选中卡 border-blue-500 的活动色先例），
+          // 数字为归属本卡的运行中评审会话数。
+          <span className="flex-none rounded bg-background-secondary px-1.5 text-[10px] text-blue-500">
+            评审中 {runningCount}
+          </span>
+        ) : null}
         <button
           type="button"
           className="flex-none rounded border border-border px-1 text-[10px] text-foreground-subtle hover:text-foreground"
@@ -101,10 +111,21 @@ export function RepoCard({
           </button>
         ) : null}
       </div>
-      <div className="truncate font-mono text-[10px] text-foreground-subtlest">{group.path}</div>
+      <div className="truncate font-mono text-[10px] text-foreground-subtlest">
+        {/* §7.4 合并卡：身份路径在前（hostname/owner/repo），本地磁盘路径保留在后。 */}
+        {group.remotePath ? `${group.remotePath} · ` : ""}
+        {group.path}
+      </div>
       <div className="text-[10px] text-foreground-subtle">
+        {group.kind === "local" && group.remotePath ? "已克隆 · " : ""}
         {group.isDirty ? "有本地变更 · " : ""}
-        {group.prError ? `MR 列表失败：${group.prError}` : `开放 MR ${group.prs.length}`}
+        {group.prsLoading
+          ? "MR 列表加载中…"
+          : group.prError
+            ? `MR 列表失败：${group.prError}`
+            : group.prsLoaded
+              ? `开放 MR ${group.prs.length}`
+              : "MR 列表未加载 · 选中加载"}
       </div>
     </div>
   );
@@ -117,6 +138,7 @@ export function RepoDetail({
   mrStarOnly,
   starredMrs,
   records,
+  runningSessionIds,
   onMrQuery,
   onMrStarOnly,
   onStarMr,
@@ -130,6 +152,8 @@ export function RepoDetail({
   mrStarOnly: boolean;
   starredMrs: Record<string, boolean>;
   records: ReviewRecord[];
+  /** §7.4 进度可见：运行中的评审会话 id（MR 行据此显示「评审中」徽章）。 */
+  runningSessionIds?: ReadonlySet<string>;
   onMrQuery: (value: string) => void;
   onMrStarOnly: (value: boolean) => void;
   onStarMr: (key: string) => void;
@@ -153,7 +177,8 @@ export function RepoDetail({
         Number(Boolean(starredMrs[`${a.ref.owner}/${a.ref.repo}#${a.ref.number}`])),
     );
 
-  /** MR 行徽章：已有评审记录时显示未解决问题数（平台侧 Git 评论计数 v1 未缓存，缺省 0）。 */
+  /** MR 行徽章：已有评审记录时显示未解决问题数（平台侧 Git 评论计数 v1 未缓存，缺省 0）；
+   *  运行中 = 该 MR 的任一评审记录会话仍在运行（§7.4 进度可见，事件驱动零轮询）。 */
   const mrCountBadges = (summary: PullRequestSummary) => {
     const related = records.filter(
       (record) =>
@@ -165,6 +190,7 @@ export function RepoDetail({
     return {
       cr: related.flatMap((record) => record.findings).filter(isFindingOpen).length,
       reviewed: related.length > 0,
+      running: related.some((record) => runningSessionIds?.has(record.sessionId)),
     };
   };
 
@@ -227,6 +253,11 @@ export function RepoDetail({
         </label>
       </div>
 
+      {group.prsLoading ? (
+        <div className="mb-2 rounded-lg border border-border bg-background-secondary px-3 py-2 text-ui-xs text-foreground-subtle">
+          MR 列表加载中（gh / glab 查询中，稍候自动刷新）…
+        </div>
+      ) : null}
       {group.prError ? (
         <div className="mb-2 rounded-lg border border-border bg-background-secondary px-3 py-2 text-ui-xs text-destructive">
           MR 列表获取失败：{group.prError}
@@ -236,7 +267,9 @@ export function RepoDetail({
         </div>
       ) : null}
       {mrs.length === 0 ? (
-        <p className="px-2 py-6 text-center text-ui-xs text-foreground-subtle">无匹配 MR</p>
+        <p className="px-2 py-6 text-center text-ui-xs text-foreground-subtle">
+          {group.prsLoaded || group.prError ? "无匹配 MR" : "MR 列表未加载，选中仓库即自动加载"}
+        </p>
       ) : (
         mrs.map((mr) => {
           const key = `${mr.ref.owner}/${mr.ref.repo}#${mr.ref.number}`;
@@ -274,6 +307,11 @@ export function RepoDetail({
                 <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
                   {mr.title}
                 </span>
+                {badges.running ? (
+                  <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-blue-500">
+                    评审中
+                  </span>
+                ) : null}
                 {badges.reviewed ? (
                   <>
                     <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">

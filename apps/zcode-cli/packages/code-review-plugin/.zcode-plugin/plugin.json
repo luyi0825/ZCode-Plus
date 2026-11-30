@@ -1,7 +1,7 @@
 {
   "name": "code-review",
   "version": "0.1.0",
-  "description": "In-place code review: the /cr command and code-review skill run a read-only review of workspace changes and emit structured ::code-comment findings. Pairs with the Review Center.",
+  "description": "In-place code review: the /cr command and zcode-code-review skill run a read-only review of workspace changes and emit structured ::code-comment findings. Pairs with the Review Center.",
   "author": { "name": "Z.ai" },
   "license": "MIT",
   "skills": "skills",

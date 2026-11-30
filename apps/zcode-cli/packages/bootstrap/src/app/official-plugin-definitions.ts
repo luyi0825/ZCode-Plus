@@ -405,7 +405,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       examplePrompts_i18n: { "zh-CN": ["/cr", "帮我评审当前工作区的未提交变更"] },
     },
     name: "code-review",
-    requiredSeedPaths: ["commands/cr.md", "skills/code-review/SKILL.md"],
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
     rootCandidates: [
       "packages/code-review-plugin",
       "../code-review-plugin",

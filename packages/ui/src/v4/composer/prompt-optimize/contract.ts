@@ -17,7 +17,10 @@ export interface PromptOptimizationServices {
   settingService: PromptOptimizationSettingsReader;
 }
 
-/** 按钮禁用的唯一原因；null 表示可用。文案由组件按原因本地化。 */
+/**
+ * 不可用原因；null 表示可发起请求。空正文时按钮仍可点击，
+ * 点击由状态机 toast 提示且不发起请求。文案由组件按原因本地化。
+ */
 export type PromptOptimizationUnavailableReason =
   | "empty"
   | "structured-context"

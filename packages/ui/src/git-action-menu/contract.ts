@@ -28,12 +28,13 @@ export interface ReviewTargetSelection {
 export type { ProjectRoot, VirtualProject } from "@zcode/services";
 
 // 评审服务面：类型与纯函数经 contract 层从 @zcode/services 转出。
+// 提示词文案单源在插件 SKILL.md；这里只转出事实块组装器，无提示词常量。
 export {
   IReviewScopeService,
   IReviewHistoryService,
   IPullRequestService,
   IProjectService,
-  REVIEW_SYSTEM_PROMPT,
+  REVIEW_SKILL_NAME,
   REVIEW_TOOL_DENYLIST,
   buildReviewSessionInput,
   buildExternalReviewSessionInput,

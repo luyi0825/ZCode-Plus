@@ -64,3 +64,8 @@ export {
   type NodeSelfResourceSampler,
   type NodeSelfResourceSamplerOptions,
 } from "./node/nodeSelfResourceTelemetry.js";
+export {
+  listDisabledAcpAgentIdsLocal,
+  resolveAcpAgentBackendLocal,
+  type AcpAgentRegistryReaderOptions,
+} from "./node/acpAgentRegistryReader.js";

@@ -10,7 +10,7 @@ import {
   resolveCrConfig,
   type ReviewObject,
 } from "./reviewCenterModel.js";
-import type { CrConfig, CrConfigScope, ReviewRecord } from "./contract.js";
+import type { CrConfig, CrConfigScope, IPullRequestService, ReviewRecord } from "./contract.js";
 import type { ReviewStartDialogResult } from "./ReviewStartDialog.js";
 
 /** 评审发起 hook 的最小形状（类型源在 git-action-menu 公共入口，此处收口供 deps 声明）。 */
@@ -31,6 +31,8 @@ export interface ReviewStartDialogState {
   targetSubtitle?: string;
   hasMr: boolean;
   canFix: boolean;
+  /** §7.4 第 2 步：无本地克隆但可克隆编排（Desktop + PR 服务在场）——「自己处理」可点，先克隆再修。 */
+  canClone?: boolean;
   joint?: boolean;
   jointProject?: { hostId: string; projectId: string };
   obj: ReviewObject | null;
@@ -52,6 +54,10 @@ interface UseReviewStartFlowDeps {
     loadRepoGroups: () => Promise<void>;
   };
   reviewLauncher: UseReviewSessionLauncherShape;
+  /** §7.4 克隆编排端口：无本地克隆的远程 MR 选「自己处理」时先克隆再走本地路径。 */
+  pullRequestService?: Pick<IPullRequestService, "clonePullRequestWorkspace">;
+  /** 克隆入口宿主门禁：克隆目录暂无项目归属方案，仅 Desktop 本地宿主开放（§7.4 第 3 步）。 */
+  canCloneMr?: boolean;
   workspacePath: string;
   openObject: (obj: ReviewObject) => Promise<void>;
   setNotice: (message: string) => void;
@@ -61,10 +67,21 @@ interface UseReviewStartFlowDeps {
 
 /** 发起 / 配置 / 链接三条编排；弹窗初始配置按继承链解析，临时修改不落盘（CFG-02）。 */
 export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
-  const { reviewLauncher, workspacePath, openObject, setNotice, toastLaunched, showToast } = deps;
+  const {
+    reviewLauncher,
+    pullRequestService,
+    canCloneMr,
+    workspacePath,
+    openObject,
+    setNotice,
+    toastLaunched,
+    showToast,
+  } = deps;
   // 服务面按成员解构（hooks 依赖数组使用稳定成员引用，不依赖整包对象）。
   const { refresh, saveCrConfig, addRepoByUrl, loadRepoGroups, records, crConfigs } = deps.center;
   const [startDialog, setStartDialog] = useState<ReviewStartDialogState | null>(null);
+  // §7.4 克隆编排进行中：弹窗保持打开 + pending（防重复确认），失败保留弹窗可改选 MR评论。
+  const [clonePending, setClonePending] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
   const sessionHintRef = useRef<string>("");
@@ -97,8 +114,19 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         hasMr = true;
         canFix = Boolean(obj.workspacePath);
         targetLabel = `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`;
-        if (obj.repoRoot) {
-          // 本地 MR：配置链落所属仓库（§8.3 继承顺序 MR → 仓库 → 项目 → 默认）。
+        // §7.4：仓库身份（repoIdentity）在场时配置继承键优先 remote-repo——合并卡
+        // （本地命中克隆）换检出目录配置不丢；本地路径级配置作继承链后备。
+        if (obj.repoIdentity) {
+          configScope = { kind: "remote-repo", identity: obj.repoIdentity };
+          chain.push({
+            key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
+            scope: configScope,
+          });
+          if (obj.repoRoot) {
+            chain.push({ key: `repo:${obj.repoRoot}`, scope: { kind: "repo", repoRoot: obj.repoRoot } });
+          }
+        } else if (obj.repoRoot) {
+          // 纯本地 MR：配置链落所属仓库（§8.3 继承顺序 MR → 仓库 → 项目 → 默认）。
           configScope = { kind: "repo", repoRoot: obj.repoRoot };
           chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
         } else {
@@ -137,6 +165,10 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         ...(obj.kind === "pull-request" ? { targetSubtitle: obj.summary.title } : {}),
         hasMr,
         canFix,
+        // §7.4：无本地克隆的远程 MR，Desktop + PR 服务在场时开放克隆编排（第 2 步）。
+        ...(obj.kind === "pull-request" && !canFix && pullRequestService && canCloneMr
+          ? { canClone: true }
+          : {}),
         ...(options?.joint ? { joint: true } : {}),
         ...(options?.jointProject ? { jointProject: options.jointProject } : {}),
         obj,
@@ -146,7 +178,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
       });
       initialConfigRef.current = crConfigChainFor(chain);
     },
-    [records, crConfigChainFor],
+    [records, crConfigChainFor, pullRequestService, canCloneMr],
   );
 
   const openConfigDialog = useCallback(
@@ -170,7 +202,6 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
   const handleStartConfirm = useCallback(
     async (result: ReviewStartDialogResult) => {
       const dialog = startDialog;
-      setStartDialog(null);
       if (!dialog) return;
       if (dialog.mode === "config") {
         if (dialog.configScope) {
@@ -179,6 +210,61 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         }
         return;
       }
+      // §7.4 第 2 步：无本地克隆的远程 MR 选「自己处理」→ 弹窗内克隆编排。
+      // 克隆期间弹窗保持 pending（防重复确认）；失败保留弹窗可改选 MR评论；
+      // 成功后关闭弹窗，以克隆目录为仓库工作区走既有本地发起路径（S2 语义）。
+      if (
+        dialog.obj?.kind === "pull-request" &&
+        !dialog.obj.workspacePath &&
+        result.handlingMode === "fix" &&
+        dialog.canClone &&
+        pullRequestService
+      ) {
+        const obj = dialog.obj;
+        setClonePending(true);
+        try {
+          const cloned = await pullRequestService.clonePullRequestWorkspace({
+            identity:
+              obj.repoIdentity ?? {
+                host: obj.ref.host,
+                owner: obj.ref.owner,
+                repo: obj.ref.repo,
+              },
+            ref: obj.ref,
+          });
+          setStartDialog(null);
+          setNotice(cloned.cloned ? "克隆完成，开始评审" : "复用已有克隆，开始评审");
+          const launched = await reviewLauncher.launch({
+            scope: {
+              kind: "repo",
+              repoRoot: cloned.workspacePath,
+              workspacePath: cloned.workspacePath,
+            },
+            pullRequestRef: obj.ref,
+            handlingMode: result.handlingMode,
+            // 克隆产物是 reviews/ 受管落点：显式下发为会话 cwd（§7.4 Host 白名单），
+            // 事实块「工作区（你的 cwd）」与真实执行目录一致。
+            sessionCwd: cloned.workspacePath,
+            ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+            ...(result.config ? { crConfig: result.config } : {}),
+          });
+          if (launched.ok) {
+            showToast(toastLaunched);
+            await refresh();
+          } else {
+            setNotice(`发起评审失败：${launched.message ?? launched.code}`);
+          }
+          return;
+        } catch (thrown) {
+          setNotice(
+            `克隆失败：${thrown instanceof Error ? thrown.message : String(thrown)}；可改选「MR评论」，或自行克隆仓库并添加为本地工作区后重试`,
+          );
+          return;
+        } finally {
+          setClonePending(false);
+        }
+      }
+      setStartDialog(null);
       let request: ReviewLaunchRequest | null = null;
       if (dialog.joint && dialog.jointProject) {
         // 联合 CR：项目作用域 + 变更范围，问题按 repoRoot 分散回各目录详情（PROJ-03）。
@@ -257,6 +343,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
       showToast,
       openObject,
       reviewLauncher,
+      pullRequestService,
       setNotice,
       startDialog,
       workspacePath,
@@ -279,8 +366,10 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         return;
       }
       if (action === "clone") {
-        // 克隆并评审依赖批量 clone 编排（§6 流程后半），本轮未开放。
-        setNotice("「克隆并评审」即将开放；当前可先只读评审，或把仓库加入列表后选 MR 评审");
+        // 克隆并评审依赖批量 clone 编排（§6 流程后半），本轮未开放；提示同时给出可本地修复的真实路径。
+        setNotice(
+          "「克隆并评审」即将开放；当前可先只读评审（MR评论），要本地修复可自行克隆仓库并添加为本地工作区后发起",
+        );
         return;
       }
       const launched = await reviewLauncher.launchExternal({
@@ -315,6 +404,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     openStartDialogFor,
     openConfigDialog,
     handleStartConfirm,
+    /** §7.4 克隆编排进行中（弹窗 pending 用）。 */
+    clonePending,
     linkOpen,
     setLinkOpen,
     linkValue,

@@ -692,11 +692,25 @@ export function createManagedWorktreeService(
       for (const root of project.roots) {
         const listed = await ports.git.list({ sourcePath: root.rootPath }).catch(() => null);
         if (!listed?.sourceRoot || groups.has(listed.sourceRoot)) continue;
+        // 合并状态与列表同读（§8.4）：只读命令失败降级为 null，不让整个列表失败。
+        const mergeStatuses = await ports.git
+          .listMergeStatuses({
+            sourcePath: root.rootPath,
+            worktrees: listed.worktrees.map((worktree) => ({
+              path: worktree.path,
+              head: worktree.head,
+            })),
+          })
+          .catch(() => null);
+        const mergeByPath = new Map(
+          (mergeStatuses ?? []).map((item) => [item.path, item.status]),
+        );
         groups.set(listed.sourceRoot, {
           sourceRoot: listed.sourceRoot,
           worktrees: listed.worktrees.map((worktree) => ({
             ...worktree,
             creating: owned.some((path) => isSamePath(path, worktree.path)),
+            merge: mergeByPath.get(worktree.path) ?? null,
             tasks: repository
               .listTasksByWorktree({ worktreeRoot: worktree.path })
               .map(({ taskId, workspacePath, workspaceIdentity, title, archived }) => ({
@@ -710,6 +724,24 @@ export function createManagedWorktreeService(
         });
       }
       return { groups: [...groups.values()] };
+    },
+
+    async mergeWorktree(params) {
+      const project = await requireProject(params.projectId);
+      const managed = await ports.git.resolveManagedWorktree(params.path);
+      // 与删除同一归属检查（§8.4 第 1 步）：不能借本项目入口合并其他仓库的目录。
+      if (!managed || !project.roots.some((root) => isPathInside(managed.sourceRoot, root.rootPath)))
+        return { ok: false, error: errorOf("not-managed") };
+      // sourcePath 必须是主 checkout 侧的目录：从 worktree 解析会得到 worktree 自己的
+      // checkoutRoot，「当前分支」会错读成 worktree 的分支；mergeIntoCurrentBranch 在
+      // resolveSourceRepository 的 checkoutRoot（= sourceRoot 主 checkout）上执行。
+      const result = await ports.git.mergeIntoCurrentBranch({
+        sourcePath: managed.sourceRoot,
+        worktreePath: managed.worktreeRoot,
+      });
+      // 合并推进了主 checkout 分支：发布项目变更，git 面板与列表一起刷新。
+      if (result.ok) await ports.afterChange?.();
+      return result;
     },
 
     removeWorktree: (params) => removal.removeWorktree(params),

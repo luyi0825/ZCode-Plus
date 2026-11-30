@@ -7,10 +7,12 @@
 // 生命周期记录只经 useTaskLifecycle 读写扩展 store；关注标记只经 useTaskWatch。
 import { useMemo, useState } from "react";
 import { MoreHorizontal, Star } from "lucide-react";
+import type { ZCodeTaskMeta } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useProjectDirectory } from "@/project-sidebar/index.js";
 import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
+import { isTaskListRowActive } from "@/v4/taskListRowActivity.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -46,7 +48,11 @@ import {
   type TaskLifecycleStatus,
   type TaskStatusPageProps,
 } from "../contract.js";
-import { getAllowedActions, resolveLifecycleStatus } from "../domain/lifecycleStateMachine.js";
+import {
+  getAllowedActions,
+  resolveLifecycleStatus,
+  type TaskRuntimeHint,
+} from "../domain/lifecycleStateMachine.js";
 import { matchesCurrentWorkspaceScope } from "../domain/workspaceScope.js";
 import { TaskLifecycleBadge } from "./TaskLifecycleBadge.js";
 
@@ -85,6 +91,17 @@ function compareTaskRows(
 // 项目复合 key：id 仅在所属 Host 内唯一，跨 Host 展示必须带 hostId。
 function projectKeyOf(projectId: string | null, hostId: string): string {
   return `${hostId}:${projectId ?? "none"}`;
+}
+
+/**
+ * 运行时证据：实时活动优先（phase prewarming/running 或后台工作），无活动回退
+ * `meta.status` 终态镜像。修复原因：`meta.status` 只在终态收敛写入（task-facts 仅按
+ * lastOutcome 落 completed/error），运行相位按设计不写 tasks-index（防残留 running
+ * 置顶历史任务）；仅按 `meta.status` 派生会让运行中任务恒显示待确认（首轮）或
+ * 待审核（非首轮）。口径与侧栏运行层一致（isTaskListRowActive）。spec §1.6 2026-11-30 修订。
+ */
+function resolveRuntimeHint(item: ZCodeTaskMeta): TaskRuntimeHint {
+  return isTaskListRowActive(item) ? "running" : item.status;
 }
 
 export function TaskStatusPage({
@@ -151,13 +168,15 @@ export function TaskStatusPage({
         .map((item) => {
           const itemKey = buildTaskWorkspaceKey(item.workspacePath, item.workspaceIdentity);
           const record = recordsByWorkspaceKey[itemKey]?.[item.taskId];
-          // 人工记录优先；无记录按运行时证据派生（AI 完成=待审核）。
-          const status = resolveLifecycleStatus(record, item.status);
+          // 人工记录优先；无记录按运行时证据派生（实时活动=处理中，AI 完成=待审核）。
+          const runtimeHint = resolveRuntimeHint(item);
+          const status = resolveLifecycleStatus(record, runtimeHint);
           return {
             item,
             itemKey,
             record,
             status,
+            runtimeHint,
             blockReason:
               record?.blockReason ??
               (status === "blocked" && !record ? ("execution_error" as const) : undefined),
@@ -336,7 +355,7 @@ export function TaskStatusPage({
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          {pagedRows.map(({ item, itemKey, status, record, blockReason: rowBlockReason }) => {
+          {pagedRows.map(({ item, itemKey, status, runtimeHint, record, blockReason: rowBlockReason }) => {
             const allowed = getAllowedActions(status);
             const projectName =
               projects.find(
@@ -387,9 +406,9 @@ export function TaskStatusPage({
                     <span className="tabular-nums">
                       {new Date(item.updatedAt).toLocaleString(locale)}
                     </span>
-                    {item.status ? (
-                      <span>
-                        {intl.formatMessage({ id: `taskLifecycle.runtime.${item.status}` })}
+                    {runtimeHint ? (
+                      <span data-testid="task-status-row-runtime">
+                        {intl.formatMessage({ id: `taskLifecycle.runtime.${runtimeHint}` })}
                       </span>
                     ) : null}
                     {usage && usage.totalTokens > 0 ? (
@@ -530,7 +549,7 @@ export function TaskStatusPage({
                       recordsByWorkspaceKey[
                         buildTaskWorkspaceKey(fresh.workspacePath, fresh.workspaceIdentity)
                       ]?.[fresh.taskId],
-                      fresh.status,
+                      resolveRuntimeHint(fresh),
                     )
                   : dialog.seed;
                 runTransition(dialog.workspaceKey, dialog.taskId, dialog.action, true, seed);

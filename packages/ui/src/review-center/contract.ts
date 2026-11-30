@@ -55,7 +55,7 @@ export {
 export type { ReviewLinkTarget, ReviewPlatform } from "@zcode/shared";
 export { IPullRequestService, IReviewHistoryService, IReviewScopeService } from "@zcode/services";
 export {
-  REVIEW_SYSTEM_PROMPT,
+  REVIEW_SKILL_NAME,
   buildExternalReviewSessionInput,
   buildReviewSessionInput,
   externalReviewRepoKey,

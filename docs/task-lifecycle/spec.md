@@ -68,9 +68,16 @@
    （2026-11-20 用户反馈"新增任务搜不到"的根因）。`useProjectTree` 在 Web 无 Controller
    时回退 `zcodeTaskService.onDynamicWorkspaceEvent` + `state:projects` 广播刷新，
    桌面有 Controller 时走 delta 失效，两端新增任务都能即时出现。
-6. **初始态派生（2026-11-20 增补，回应用户"AI 做完应为待审核"）**：无人工记录时，
-   按 `meta.status` 派生初始生命周期：`completed→in_review`、`running→in_progress`、
+6. **初始态派生（2026-11-20 增补，回应用户"AI 做完应为待审核"；2026-11-30 修订运行时证据来源）**：
+   无人工记录时，按运行时证据派生初始生命周期：`running→in_progress`、`completed→in_review`、
    `error→blocked`（原因视为 `execution_error`）、无结果→`pending_confirm`。
+   **运行时证据 = 实时活动优先**：sessions-index 行活动 phase ∈ {prewarming, running} 或
+   hasBackgroundWork（复用侧栏运行层同口径 `isTaskListRowActive`）视为 `running`；
+   无实时活动时回退 `meta.status` 终态镜像。
+   根因（2026-11-30 用户反馈"任务在跑但状态不是处理中"）：`meta.status` 只在终态收敛写入
+   （task-facts 仅按 `lastOutcome` 落 completed/error），运行相位按设计不写 tasks-index
+   （防残留 running 置顶历史任务）；仅按 `meta.status` 派生会让运行中任务恒显示
+   待确认（首轮）或待审核（非首轮），与页面说明"执行中=处理中"矛盾。
    派生只影响展示与**首次人工迁移的 from/审计起点**（store 以 seed 记录承接），
    **不自动写存储**；人工记录一旦存在始终优先，运行时变化不再覆盖人工意图。
    行内仍保留运行时提示文案。该规则避免事件订阅自动写记录带来的第二写入路径与

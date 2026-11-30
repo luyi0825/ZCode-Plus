@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-prompt-optimize-empty-input",
+  "spec": "./test/e2e/conversation-session/composer/conversation-session-prompt-optimize-empty-input.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-prompt-optimize-empty-input.json"
+  ],
+  "fileFixtures": [],
+  "providerRequestPolicy": "none",
+  "noProviderRequests": true,
+  "providerRequestReason": "空正文点击优化按钮只做本地校验并 toast，不发送 prompt；模型选择仅为满足 composer 可用条件。",
+  "requests": []
+}

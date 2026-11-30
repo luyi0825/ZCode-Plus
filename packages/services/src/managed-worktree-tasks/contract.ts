@@ -5,6 +5,7 @@ import type {
   ManagedWorktreeEntry,
   ManagedWorktreeError,
   ManagedWorktreeStartRefs,
+  MergeManagedWorktreeResult,
   RemoveManagedWorktreeResult,
 } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
@@ -61,6 +62,11 @@ export interface IManagedWorktreeService {
   onDidSettleCreation: Event<ManagedWorktreeCreationSettlement>;
 
   listWorktrees(params: { projectId: string }): Promise<{ groups: ManagedWorktreeGroup[] }>;
+  /**
+   * 把 worktree 的提交合并回主 checkout 当前检出的分支（docs/git/worktree.md §3.13）。
+   * 不删除 worktree、不影响其中运行的任务；冲突与未收口改动返回结构化错误。
+   */
+  mergeWorktree(params: { projectId: string; path: string }): Promise<MergeManagedWorktreeResult>;
   /** 占用检查通过后删除；force 只允许用于没有任务使用的残留 worktree（§3.11）。 */
   removeWorktree(params: {
     projectId: string;

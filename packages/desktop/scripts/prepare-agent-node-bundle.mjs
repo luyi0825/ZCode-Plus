@@ -265,7 +265,7 @@ const officialPluginPackages = [
     packageName: "@zcode/code-review-plugin",
     relativePath: "apps/zcode-cli/packages/code-review-plugin",
     requiresRuntime: false,
-    requiredSeedPaths: ["commands/cr.md", "skills/code-review/SKILL.md"],
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
     stagedPath: "packages/code-review-plugin",
   },
   {

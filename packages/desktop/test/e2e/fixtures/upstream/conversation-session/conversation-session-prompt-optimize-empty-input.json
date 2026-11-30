@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-prompt-optimize-empty-input",
+  "spec": "./test/e2e/conversation-session/composer/conversation-session-prompt-optimize-empty-input.test.ts",
+  "fixtures": []
+}

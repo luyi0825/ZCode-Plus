@@ -41,11 +41,17 @@ export interface ReviewRepoGroup {
   /** 本地仓库身份键。 */
   repoRoot?: string;
   workspacePath?: string;
-  /** 远程仓库身份（免 clone 链路）。 */
+  /** 仓库身份：远程卡来自注册表；本地卡来自推送远程解析（§7.4 匹配）。 */
   identity?: PullRequestRepoIdentity;
+  /** 本地命中克隆时补充的身份展示路径（hostname/owner/repo），渲染用；path 仍是本地磁盘路径。 */
+  remotePath?: string;
   isDirty?: boolean;
   starred?: boolean;
   prs: PullRequestSummary[];
+  /** MR 列表已加载过（本会话内存续用；刷新/重新打开不闪空）。 */
+  prsLoaded?: boolean;
+  /** MR 列表加载中（点谁加载谁，LAZY-01）；与 prsLoaded 互斥使用。 */
+  prsLoading?: boolean;
   prError?: string;
 }
 
@@ -72,6 +78,8 @@ export interface UseReviewCenterResult {
   starredMrs: Record<string, boolean>;
   refresh: () => Promise<void>;
   loadRepoGroups: () => Promise<void>;
+  /** LAZY-01：选中仓库卡时按需加载该仓库的 git/MR 数据（点谁加载谁）。 */
+  ensureRepoData: (key: string) => Promise<void>;
   loadRegisteredRepos: () => Promise<void>;
   addRepoByUrl: (input: {
     url: string;
@@ -236,89 +244,195 @@ export function useReviewCenter(params: {
           for (const root of project.roots) candidates.add(root.rootPath);
         }
       }
-      // 仓库 ≠ 项目目录：逐个探测 .git，按 repoRoot 去重；非仓库 root 直接跳过，
+      // 仓库 ≠ 项目目录：并行探测 .git，按 repoRoot 去重；非仓库 root 直接跳过，
       // 同一仓库被多个项目/root 引用时只展示一条（仓库是独立实体，项目只是组织容器）。
-      const groups: ReviewRepoGroup[] = [];
+      // LAZY-01：左侧只读落库来源（本地 = 项目 roots、远程 = 注册表）秒出；git 探测
+      // 是纯本地子进程并行一轮（亚秒）；**MR 列表一律不在此加载**——gh/glab 是秒级网络
+      // 调用，逐仓库串行曾让整页等所有仓库跑完才渲染，现改为选中仓库卡时按需加载。
+      const probed = await Promise.all(
+        [...candidates].map(async (path) => {
+          try {
+            const summary = await gitService.getRepositorySummary({ workspacePath: path });
+            if (!summary.isRepository) {
+              return null;
+            }
+            // §7.4 本地克隆匹配：解析推送远程身份（纯文本 remote URL，不依赖 CLI 登录态），
+            // 供注册表按身份键对账；解析失败按纯本地仓库处理，不影响既有展示。
+            const identity = await pullRequestService
+              .resolveRepoIdentity({ workspacePath: summary.repoRoot })
+              .catch(() => null);
+            return { summary, identity };
+          } catch {
+            // 探测失败（目录不可读、非 git）不作为仓库展示。
+            return null;
+          }
+        }),
+      );
+      // 已加载的 MR 列表跨刷新续用（同 key 内存续用，刷新/发起评审后的 refresh 不闪空）。
+      const previousByKey = new Map(repoGroups.map((group) => [group.key, group]));
+      const localGroups: ReviewRepoGroup[] = [];
       const seenRepoRoots = new Set<string>();
-      for (const path of candidates) {
-        try {
-          const summary = await gitService.getRepositorySummary({ workspacePath: path });
-          if (!summary.isRepository || seenRepoRoots.has(summary.repoRoot)) continue;
-          seenRepoRoots.add(summary.repoRoot);
-          const key = `local:${summary.repoRoot}`;
+      for (const probe of probed) {
+        if (!probe || seenRepoRoots.has(probe.summary.repoRoot)) continue;
+        seenRepoRoots.add(probe.summary.repoRoot);
+        const key = `local:${probe.summary.repoRoot}`;
+        const previous = previousByKey.get(key);
+        localGroups.push({
+          key,
+          kind: "local",
+          name: repoName(probe.summary.repoRoot),
           // 修复：仓库卡代表整个仓库，工作区取 repoRoot。探测入口可能是项目子目录（如 packages/server），
           // Git 面板会按 workspaceInRepoPath 过滤，导致仓库根目录的改动在「代码变更」里看不到。
-          const repoWorkspacePath = summary.repoRoot;
+          path: probe.summary.repoRoot,
+          repoRoot: probe.summary.repoRoot,
+          workspacePath: probe.summary.repoRoot,
+          ...(probe.identity ? { identity: probe.identity } : {}),
+          isDirty: probe.summary.isDirty,
+          // MR 列表懒加载：沿用上一轮已加载数据（如有），否则等选中时加载（prsLoaded=false）。
+          ...(previous?.prsLoaded
+            ? {
+                prs: previous.prs,
+                prsLoaded: true,
+                ...(previous.prError ? { prError: previous.prError } : {}),
+              }
+            : { prs: [] }),
+        });
+      }
+      setRepoGroups(localGroups);
+      setLoading(false);
+
+      const registered = historyService ? await historyService.listRegisteredRepos() : [];
+      setRegisteredRepos(registered);
+      // 远程注册表（S4）：免 clone 卡秒出；MR 列表同样按需加载（选中时走 --repo API）。
+      // §7.4 合并只看身份（含 hostname）：按需加载模型下两份 MR 列表不再同时在场，
+      // 不做健康对账；本地卡在场的同身份仓库一律并入本地卡（修复能力随本地检出点亮）。
+      for (const entry of registered) {
+        const key = `remote:${pullRequestRepoKey(entry.identity)}`;
+        const previous = previousByKey.get(key);
+        setRepoGroups((prev) => {
+          const matchedLocal = prev.find(
+            (group) =>
+              group.kind === "local" &&
+              group.identity !== undefined &&
+              pullRequestRepoKey(group.identity) === pullRequestRepoKey(entry.identity),
+          );
+          if (matchedLocal) {
+            return prev.map((group) =>
+              group.key === matchedLocal.key
+                ? {
+                    ...group,
+                    remotePath: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
+                  }
+                : group,
+            );
+          }
+          const remoteGroup: ReviewRepoGroup = {
+            key,
+            kind: "remote",
+            name: entry.label ?? entry.identity.repo,
+            path: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
+            identity: entry.identity,
+            ...(previous?.prsLoaded
+              ? {
+                  prs: previous.prs,
+                  prsLoaded: true,
+                  ...(previous.prError ? { prError: previous.prError } : {}),
+                }
+              : { prs: [] }),
+          };
+          return prev.some((group) => group.key === key)
+            ? prev.map((group) => (group.key === key ? remoteGroup : group))
+            : [...prev, remoteGroup];
+        });
+      }
+    } catch (thrown) {
+      setError(thrown instanceof Error ? thrown.message : String(thrown));
+      setLoading(false);
+    }
+  }, [gitService, historyService, projectService, pullRequestService, workspacePath, repoGroups]);
+
+  /**
+   * LAZY-01：选中仓库卡时按需加载该仓库的 MR 列表（点谁加载谁）。
+   * 本地卡 / 合并卡走本地 gh（cwd = 仓库根），纯远程卡走 --repo API；顺带刷新脏标记。
+   * 已在加载中（prsLoading）时幂等返回；已加载过的再点一次 = 手动刷新。
+   */
+  const ensureRepoData = useCallback(
+    async (key: string): Promise<void> => {
+      // 旧 Host 未提供 PR 服务时无可加载数据：保持「未加载」态，不报错（与列表加载同口径）。
+      if (!pullRequestService) {
+        return;
+      }
+      const group = repoGroups.find((candidate) => candidate.key === key);
+      if (!group || group.prsLoading) {
+        return;
+      }
+      setRepoGroups((prev) =>
+        prev.map((candidate) =>
+          candidate.key === key ? { ...candidate, prsLoading: true, prError: undefined } : candidate,
+        ),
+      );
+      const previous = group;
+      const finish = (patch: Partial<ReviewRepoGroup>): void => {
+        setRepoGroups((prevGroups) =>
+          prevGroups.map((candidate) =>
+            candidate.key === key
+              ? { ...candidate, ...patch, prsLoading: false, prsLoaded: true }
+              : candidate,
+          ),
+        );
+      };
+      try {
+        if (group.kind === "local" && group.workspacePath) {
+          // 顺带刷新脏标记/分支（探测是本地子进程，快）。
+          const summary = await gitService
+            ?.getRepositorySummary({ workspacePath: group.workspacePath })
+            .catch(() => null);
           let prs: PullRequestSummary[] = [];
           let prError: string | undefined;
           try {
             prs = await pullRequestService.listPullRequests({
-              workspacePath: repoWorkspacePath,
+              workspacePath: group.workspacePath,
               state: "open",
             });
           } catch (thrown) {
             prError = thrown instanceof Error ? thrown.message : String(thrown);
           }
-          // 空列表可能是纯本地仓库（无远程，正常）或已识别平台但 CLI 不可用；
-          // 后者必须给出原因，否则「开放 MR 0」与识别失败无法区分（§8.1）。
           if (prs.length === 0 && !prError) {
             const providerState = await pullRequestService
-              .getProviderState({ workspacePath: repoWorkspacePath })
+              .getProviderState({ workspacePath: group.workspacePath })
               .catch(() => null);
             if (providerState?.host && !providerState.available) {
               prError = providerState.reason ?? "PR CLI is not available.";
             }
           }
-          groups.push({
-            key,
-            kind: "local",
-            name: repoName(summary.repoRoot),
-            path: summary.repoRoot,
-            repoRoot: summary.repoRoot,
-            workspacePath: repoWorkspacePath,
-            isDirty: summary.isDirty,
+          finish({
             prs,
+            ...(summary ? { isDirty: summary.isDirty } : {}),
             ...(prError ? { prError } : {}),
           });
-        } catch {
-          // 探测失败（目录不可读、非 git）不作为仓库展示。
-        }
-      }
-      // 远程注册表（S4）：免 clone 列 MR，未登录等错误明确展示（S3-03）。
-      if (historyService) {
-        const registered = await historyService.listRegisteredRepos();
-        setRegisteredRepos(registered);
-        for (const entry of registered) {
-          const key = `remote:${pullRequestRepoKey(entry.identity)}`;
-          const label = entry.label ?? entry.identity.repo;
+        } else if (group.identity) {
           let prs: PullRequestSummary[] = [];
           let prError: string | undefined;
           try {
             prs = await pullRequestService.listPullRequests({
-              repo: entry.identity,
+              repo: previous.identity,
               state: "open",
             });
           } catch (thrown) {
             prError = thrown instanceof Error ? thrown.message : String(thrown);
           }
-          groups.push({
-            key,
-            kind: "remote",
-            name: label,
-            path: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
-            identity: entry.identity,
-            prs,
-            ...(prError ? { prError } : {}),
-          });
+          finish({ prs, ...(prError ? { prError } : {}) });
+        } else {
+          finish({ prs: [] });
         }
+      } catch (thrown) {
+        finish({
+          prError: thrown instanceof Error ? thrown.message : String(thrown),
+        });
       }
-      setRepoGroups(groups);
-    } catch (thrown) {
-      setError(thrown instanceof Error ? thrown.message : String(thrown));
-    } finally {
-      setLoading(false);
-    }
-  }, [gitService, historyService, projectService, pullRequestService, workspacePath]);
+    },
+    [gitService, pullRequestService, repoGroups],
+  );
 
   const loadRegisteredRepos = useCallback(async () => {
     if (!historyService) return;
@@ -754,6 +868,7 @@ export function useReviewCenter(params: {
     starredMrs,
     refresh,
     loadRepoGroups,
+    ensureRepoData,
     loadRegisteredRepos,
     addRepoByUrl,
     removeRepo,

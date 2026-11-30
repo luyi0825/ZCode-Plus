@@ -421,6 +421,12 @@ turn 状态、messageId 锚点与持久化副作用。每个 turn：
   `agentBackendAcpClients` WeakSet + `directorySourceReady` 内收集 +
   `supportsAgentBackendAcp(target)` 暴露于 `IZCodeAgentService`。
 - resume 不重发 agentBackend：CLI 自读 `SESSION_ENTRY_ACP_SESSION`（§12.5），Host 无额外接线。
+- **v4 直连路径补口（2026-11-30）**：v4 `createSession` 命令存在不经 Host RPC 的调用方
+  （web / 独立 Server 直连 CLI、评审会话直发），此前 `agentBackendId` 在 CLI v4 层被静默
+  丢弃、会话落成原生（违反本节「不静默回落原生」）。修复：CLI `session-mgmt.ts` handler
+  补同语义解析——未知 / 停用 id 可读拒绝（不回落），`agentBackendModelId/ThoughtLevel/Mode`
+  折叠进 `agentBackend`；解析读面用 shared 只读解析器（见 §14.2 CLI 只读例外），
+  Desktop 门禁已解析的调用方携带完整对象直通，行为不变。
 
 ### 13.3 UI（新任务草稿选择器）
 
@@ -478,7 +484,12 @@ desktop dev 环境验收，未在本轮执行。
   - `acpAgentsFileSchema`：`{version: 1, agents: acpCustomAgentSchema[]}`。
 - 持久化文件 `~/.zcode/v2/acp-agents.json`（`getAppConfigDir()`），读写归
   `acpAgentRegistry.ts`（Host/services），`atomicWritePrivateTextFile` + `withFileLock`
-  （BotsRepo 同模式）。CLI 与 renderer 不直接读写该文件。
+  （BotsRepo 同模式）。CLI 与 renderer 不直接**写**该文件；CLI 侧**只读**例外（2026-11-30）：
+  v4 `createSession` 直连路径的后端解析（§13.2 补口）经 shared 只读解析器
+  `shared/node acpAgentRegistryReader` 读取同一文件，schema 与启动表
+  （`acpAgentLaunchFor`）单源在 shared，Host 与 CLI 解析口径一致；
+  已知边界：CLI 读面不做 registry npx 回退（§20），仅本机直启 + 自定义条目，
+  npx-only 预置在直连路径以可读拒绝呈现。
 - id 约定：内置 id（claude-code/gemini/opencode/kimi/codex/pi）保留，用户条目不得占用；
   用户条目 id = `custom:` + randomUUID，由 Host 生成；保存时重复 id（非自身更新）拒绝。
 - `resolveAcpAgentBackend(id)` 变为 **async**：先查内置表，未命中再读注册文件；
@@ -639,6 +650,10 @@ Bug 背景：#6b 的后端选择器与 ACP 模型选择器都只在草稿态渲�
 
 - ACP 会话发送后，composer 必须持续显示所选 ACP 后端名称。**后端是创建期事实，
   会话中途不可切换**，会话态只读展示（不是可点下拉）。
+- **原生会话同样显示后端只读标识「ZCode 原生」**（2026-11-30 扩展）：后端标识对
+  ACP / 原生统一常显——原生后端同为创建期事实（不可切到 ACP），且用户可借此
+  分辨会话落在哪个后端。标识文本唯一来源是投影（ACP 为 `config.agentBackend`，
+  原生为常量文案）；投影缺身份时回退原生文案（不渲染空壳）。
 - ACP 会话内可切换 ACP 模型：选项 = 该后端探测到的模型清单（§15.2 同一探测操作），
   切换经 ACP `session/set_model` 生效于后续轮次，不改运行轮已冻结的执行模型
   （与原生 switchModelConfig 语义一致）。会话态不提供「Agent 默认模型」回退项

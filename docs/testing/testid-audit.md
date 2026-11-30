@@ -29,7 +29,6 @@
 | `ChatErrorBanner.tsx` | 容器 testid | 错误提示条没有 testid |
 | `ChatInputToolbar.tsx` | 容器 testid | 底部配置工具栏（model/mode/thought 选择器）没有 testid |
 | `DebugInfoBar.tsx` | 容器 testid | 调试信息栏没有 testid |
-| `NewTaskButtonGroup.tsx` | dropdown trigger 按钮 testid | 切换 provider 的下拉箭头按钮没有 testid，仅主按钮有 `TID_TASK_NEW_BUTTON` |
 | `WorkspaceSidebar.tsx` | 空状态 testid | 空状态提示 div 没有 testid |
 
 ### 已定义但实际未使用的 testid
@@ -54,7 +53,7 @@
 | `EmbeddedBrowserPane.tsx` | 完整：容器、地址栏、前进/后退/刷新/调试、webview |
 | `PreviewPane.tsx` | 部分：有容器和关闭按钮，但定义了 PREV/NEXT 却未实现 |
 | `TaskList.tsx` | 完整：容器、每个 item、删除按钮、空状态、设置按钮 |
-| `NewTaskButtonGroup.tsx` | 部分：主按钮有 testid，下拉 trigger 没有 |
+| `DesktopTopOverlay.tsx` | 完整：侧栏开合、前进/后退、新建任务（`TID_TASK_NEW_BUTTON`）、更新按钮 |
 | `ChatView.tsx` | 完整：容器、消息列表、空状态、输入框、附件按钮、发送/停止、loading |
 | `ChatMessage.tsx` | 部分：仅工具调用里的"查看代码"按钮，消息气泡本身没有 testid |
 | `App.tsx` | 完整：header、sidebar、tabs、workspace header、ZCode 状态徽章 |
@@ -73,7 +72,6 @@
 - `ChatInputToolbar` —— 覆盖模型/模式选择器
 - `ChatPlan` —— 计划步骤面板
 - `DebugInfoBar` —— 调试信息栏
-- `NewTaskButtonGroup` dropdown trigger
 
 **P2（清理冗余）**
 - 删除 `TID_PREVIEW_PREV_BUTTON`、`TID_PREVIEW_NEXT_BUTTON`（或真正实现翻页按钮）

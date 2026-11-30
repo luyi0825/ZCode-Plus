@@ -12,7 +12,9 @@ import type {
   ListManagedWorktreesResult,
   ManagedWorktreeErrorCode,
   ManagedWorktreeInfo,
+  ManagedWorktreeMergeStatus,
   ManagedWorktreeStartRefs,
+  MergeManagedWorktreeResult,
   PruneWorktreesRequest,
   RemoveManagedWorktreeRequest,
   RemoveManagedWorktreeResult,
@@ -34,7 +36,11 @@ import type {
   GitCommandExecutionResult,
   GitCommandProvider,
 } from "../providers/gitCommandProvider.js";
-import type { GitWorktreeCreateOptions, GitWorktreeRepo } from "./contract.js";
+import type {
+  GitWorktreeCreateOptions,
+  GitWorktreeRepo,
+  ManagedWorktreeMergeStatusItem,
+} from "./contract.js";
 
 const log = createServiceLogger("git-worktree");
 
@@ -42,6 +48,12 @@ const log = createServiceLogger("git-worktree");
 const WORKTREE_ADD_TIMEOUT_MS = 10 * 60_000;
 /** `git worktree remove` 需要删除整棵目录树（含被忽略的依赖目录）。 */
 const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
+/** 合并会更新主 checkout 工作区，与 remove 同档（docs/git/worktree.md §6.5）。 */
+const WORKTREE_MERGE_TIMEOUT_MS = 5 * 60_000;
+/** detached worktree 提交的防丢分支引用前缀；bucket 唯一保证引用名不冲突（§3.13）。 */
+const MERGE_REF_PREFIX = "zcode/wt-";
+/** merge-conflict 详情中列出的冲突文件上限，避免 detail 过长。 */
+const MERGE_CONFLICT_FILES_LIMIT = 10;
 /** bucket 冲突时的最大重试次数；4 位 hex 共 65536 个，正常远小于这个次数就能命中空位。 */
 const MAX_BUCKET_ATTEMPTS = 64;
 const BUCKET_BYTES = 2;
@@ -579,6 +591,156 @@ export function createGitWorktreeRepo(options: {
     await run(source.sourceRoot, ["worktree", "prune"]);
   }
 
+  /** 主 checkout 当前检出的分支与 HEAD；detached 时 branch 为 null（§3.13）。 */
+  async function currentBranchAndHead(
+    checkoutRoot: string,
+  ): Promise<{ branch: string | null; head: string | null }> {
+    const [branchResult, headResult] = await Promise.all([
+      run(checkoutRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+      run(checkoutRoot, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    ]);
+    return {
+      branch: branchResult.exitCode === 0 ? branchResult.stdout.trim() || null : null,
+      head: headResult.exitCode === 0 ? headResult.stdout.trim() || null : null,
+    };
+  }
+
+  /** 相对主 checkout 当前分支的合并状态（§3.13）：ahead 用两边 SHA 计算，目标分支只作展示与入口判定。 */
+  async function listMergeStatuses(request: {
+    sourcePath: string;
+    worktrees: ReadonlyArray<{ path: string; head: string | null }>;
+  }): Promise<ManagedWorktreeMergeStatusItem[]> {
+    const source = await resolveSourceRepository(request.sourcePath);
+    if (!source) return request.worktrees.map((worktree) => ({ path: worktree.path, status: null }));
+    const target = await currentBranchAndHead(source.checkoutRoot);
+    return await Promise.all(
+      request.worktrees.map(async (worktree) => {
+        // head 或目标 HEAD 未知（目录缺失 / 空仓库）时给不出有效的合并状态。
+        if (!worktree.head || !target.head) return { path: worktree.path, status: null };
+        const aheadResult = await run(source.checkoutRoot, [
+          "rev-list",
+          "--count",
+          `${target.head}..${worktree.head}`,
+        ]);
+        const parsed = Number.parseInt(aheadResult.stdout.trim(), 10);
+        const status: ManagedWorktreeMergeStatus = {
+          targetBranch: target.branch,
+          targetHead: target.head,
+          // ahead 读取失败按 0 展示：状态徽标宁可显示"已合入"也不让整个列表失败。
+          ahead: aheadResult.exitCode === 0 && Number.isFinite(parsed) ? parsed : 0,
+        };
+        return { path: worktree.path, status };
+      }),
+    );
+  }
+
+  /** worktree 当前检出的分支名；detached 返回 null（与 porcelain 解析同口径）。 */
+  async function currentWorktreeBranch(worktreeRoot: string): Promise<string | null> {
+    const result = await run(worktreeRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    return result.exitCode === 0 ? result.stdout.trim() || null : null;
+  }
+
+  async function mergeIntoCurrentBranch(request: {
+    sourcePath: string;
+    worktreePath: string;
+  }): Promise<MergeManagedWorktreeResult> {
+    const source = await resolveSourceRepository(request.sourcePath);
+    if (!source) return failure("not-repository");
+
+    // 合并目标固定为主 checkout 当前检出的分支（§3.13）：detached 没有合并落点。
+    const target = await currentBranchAndHead(source.checkoutRoot);
+    if (!target.branch || !target.head) return failure("merge-target-detached");
+
+    const headResult = await run(request.worktreePath, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "HEAD",
+    ]);
+    const worktreeHead = headResult.exitCode === 0 ? headResult.stdout.trim() : "";
+    if (!worktreeHead) return failure("git-failed", stderrDetail(headResult));
+
+    // 未提交改动不随合并带走：两侧先收口，避免"合并了但少了文件"或混进对方工作现场。
+    const worktreeDirty = await isDirty(request.worktreePath);
+    if (worktreeDirty === null) return failure("git-failed");
+    if (worktreeDirty) return failure("merge-dirty");
+    const targetDirty = await isDirty(source.checkoutRoot);
+    if (targetDirty === null) return failure("git-failed");
+    if (targetDirty) return failure("merge-target-dirty");
+
+    // 幂等闸门：ahead=0 表示没有未合入提交（重复点击或从未提交）。
+    const aheadResult = await run(source.checkoutRoot, [
+      "rev-list",
+      "--count",
+      `${target.head}..${worktreeHead}`,
+    ]);
+    if (aheadResult.exitCode !== 0) return failure("git-failed", stderrDetail(aheadResult));
+    const mergedCount = Number.parseInt(aheadResult.stdout.trim(), 10);
+    if (!Number.isFinite(mergedCount) || mergedCount <= 0) return failure("merge-nothing");
+
+    // detached 提交没有任何引用，worktree 删除后会被 GC 丢弃；合并前先建
+    // zcode/wt-<bucket> 引用（§3.13 第 1 步）。该前缀属于 ZCode 命名空间，强制指向当前 HEAD。
+    const worktreeBranch = await currentWorktreeBranch(request.worktreePath);
+    let mergeRef = worktreeBranch;
+    if (!mergeRef) {
+      const realManagedRoot = await realpathOr(managedRoot());
+      const parts = parseManagedWorktreePath(realManagedRoot, request.worktreePath);
+      if (!parts) return failure("not-managed");
+      mergeRef = `${MERGE_REF_PREFIX}${parts.bucket}`;
+      const guard = await run(
+        source.sourceRoot,
+        ["branch", "--force", mergeRef, worktreeHead],
+        WORKTREE_MERGE_TIMEOUT_MS,
+      );
+      if (guard.exitCode !== 0) return failure("git-failed", stderrDetail(guard));
+    }
+
+    // merge-tree 只读预检（§6.5）：exit 1 = 冲突，stdout 首行是 tree OID、其后是冲突文件；
+    // exit > 1 是真实错误。冲突不给半状态，detail 附冲突文件与手动合并命令。
+    const probe = await run(source.checkoutRoot, [
+      "merge-tree",
+      "--write-tree",
+      "--name-only",
+      target.branch,
+      mergeRef,
+    ]);
+    if (probe.exitCode === 1) {
+      const files = probe.stdout
+        .split(/\r?\n/)
+        .slice(1)
+        .filter(Boolean)
+        .slice(0, MERGE_CONFLICT_FILES_LIMIT);
+      const ellipsis = files.length >= MERGE_CONFLICT_FILES_LIMIT ? " …" : "";
+      return failure(
+        "merge-conflict",
+        `conflicts: ${files.join(", ")}${ellipsis} — resolve manually: git merge ${mergeRef}`,
+      );
+    }
+    if (probe.exitCode !== 0) return failure("git-failed", stderrDetail(probe));
+
+    const merged = await run(
+      source.checkoutRoot,
+      ["merge", "--no-edit", mergeRef],
+      WORKTREE_MERGE_TIMEOUT_MS,
+    );
+    if (merged.exitCode !== 0 || merged.timedOut) {
+      // 预检通过后执行仍失败时，git 可能留下冲突现场；abort 恢复主 checkout，
+      // 无 merge 进行时该命令报错，直接忽略。
+      await run(source.checkoutRoot, ["merge", "--abort"]).catch(() => undefined);
+      return failure("git-failed", stderrDetail(merged));
+    }
+
+    // fast-forward 后 HEAD 即 worktreeHead；生成合并提交时 HEAD 是新提交（§3.13 第 2 步）。
+    const newHead = await run(source.checkoutRoot, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    const mode: "fast-forward" | "merge" =
+      newHead.exitCode === 0 && newHead.stdout.trim() === worktreeHead ? "fast-forward" : "merge";
+    log.info(
+      undefined,
+      `managed worktree merged source=${source.sourceRoot} path=${request.worktreePath} mode=${mode} commits=${mergedCount}`,
+    );
+    return { ok: true, mode, mergedCount };
+  }
+
   async function listStartRefs(request: {
     sourcePath: string;
   }): Promise<ManagedWorktreeStartRefs | null> {
@@ -616,5 +778,15 @@ export function createGitWorktreeRepo(options: {
     };
   }
 
-  return { list, create, remove, prune, resolveManagedWorktree, listStartRefs, isDirty };
+  return {
+    list,
+    create,
+    remove,
+    prune,
+    resolveManagedWorktree,
+    listStartRefs,
+    isDirty,
+    listMergeStatuses,
+    mergeIntoCurrentBranch,
+  };
 }

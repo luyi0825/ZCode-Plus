@@ -88,6 +88,7 @@ export {
   ACP_AGENT_CATALOG,
   ACP_ZCODE_MODE_TO_AGENT_MODE,
   ACP_REASONING_EFFORT_FLAGS,
+  acpAgentLaunchFor,
   resolveAcpAgentMode,
   acpCustomAgentSchema,
   acpCustomAgentSaveInputSchema,

@@ -6105,8 +6105,8 @@ Candidate: `conversation-session/manual-review/pending/conversation-session-prei
 
 ### 远控侧栏主导航边界（2026-10-29）
 
-- RSNAV01（accepted / pending）：390/1024px、深浅主题、中英文，home-only 与 workspace bridge 的首次连接、切换设备和刷新后，自动化及插件市场入口均不存在；设备切换、新建任务保留。2026-11-28 起侧边栏插件市场按钮全局移除（入口统一经设置页「插件」分区），该断言保持为真。复用 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`。
-- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化入口可见且点击后保持选中，切到任务状态时自动化选中清除（互斥），新建任务保留；插件市场侧栏按钮不再存在（2026-11-28 移除，统一经设置页进入）。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
+- RSNAV01（accepted / pending）：390/1024px、深浅主题、中英文，home-only 与 workspace bridge 的首次连接、切换设备和刷新后，自动化及插件市场入口均不存在；设备切换、新建任务保留。2026-11-28 起侧边栏插件市场按钮全局移除（入口统一经设置页「插件」分区），该断言保持为真。2026-11-30 起侧栏导航区不再有整行「新建任务」按钮，入口收敛为顶部浮层右侧图标，断言从导航区改为页面级定位。复用 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`。
+- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化入口可见且点击后保持选中，切到任务状态时自动化选中清除（互斥）；新建任务入口收敛到顶部浮层右侧图标，侧栏导航区不再有整行按钮（2026-11-30）；插件市场侧栏按钮不再存在（2026-11-28 移除，统一经设置页进入）。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
 
 规格：`docs/web-remote-control/mobile-task-home-design.md`。本组不扩大远控能力，不改变桌面导航或 continuous/replayable 边界；不计入 formal / Docker 准入。
 

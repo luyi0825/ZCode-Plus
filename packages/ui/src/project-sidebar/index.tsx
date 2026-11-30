@@ -253,8 +253,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
               data-project-sidebar-panel="navigation"
               className="absolute inset-0 flex min-h-0 flex-col"
             >
-              {/* 原因：顶层新建显式传 null 会抹掉当前项目；省略归属，让 Root 与快捷键共用继承路径。 */}
-              <ProjectSidebarNavigation props={props} onCreate={props.onCreateTask} />
+              <ProjectSidebarNavigation props={props} />
               <div
                 data-testid="sidebar-task-list-region"
                 className="flex min-h-0 flex-1 flex-col border-t border-border/50 pt-3 [anchor-name:--sidebar-task-list-divider]"

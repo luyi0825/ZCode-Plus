@@ -192,7 +192,7 @@ useSettings.update({ shortcutBindings: {...} })
   - Web/手机端 menu 通道命令置灰（弱化文字色，不隐藏），行尾标注 i18n 文案「仅桌面端生效」。
   - 界面模式切换快捷键继续注册和响应，但不在快捷键列表中展示；亮暗切换快捷键保留在列表中。侧边栏主题与界面模式子菜单只展示选项，不在底部重复展示快捷键提示。
   - 文案全部走 i18n（zh-CN/en-US 同步补 key），替换原型中的硬编码中文。
-- 展示 label：`useShortcutCommandLabel(commandId)` 从生效表取首个绑定格式化为平台 label（macOS `⌘K` 风格、Win/Linux `Ctrl+K` 风格，沿用 keyboardShortcuts.ts 现有格式化习惯）；命令未分配（生效绑定为空）时返回空串，tooltip 不展示键位段、**不回退默认展示**——提示必须与实际生效一致。替换以下调用点：App.tsx:143-149（7 处）、NewTaskButtonGroup.tsx:16、WindowsCaptionMenuButton.tsx:238/243/260、WorkspaceSidebar.tsx:414、WorkspaceSidebarFooter.tsx:294/302。GitActionMenu 的 ⏎ 与 TaskSearchDialog 的 G/数字为对话框内部键，不在命令表，保持现状。
+- 展示 label：`useShortcutCommandLabel(commandId)` 从生效表取首个绑定格式化为平台 label（macOS `⌘K` 风格、Win/Linux `Ctrl+K` 风格，沿用 keyboardShortcuts.ts 现有格式化习惯）；命令未分配（生效绑定为空）时返回空串，tooltip 不展示键位段、**不回退默认展示**——提示必须与实际生效一致。替换以下调用点：App.tsx:143-149（7 处）、WindowsCaptionMenuButton.tsx:238/243/260、WorkspaceSidebar.tsx:414、WorkspaceSidebarFooter.tsx:294/302。GitActionMenu 的 ⏎ 与 TaskSearchDialog 的 G/数字为对话框内部键，不在命令表，保持现状。（2026-11-30：NewTaskButtonGroup 随侧栏「新建任务」整行入口移除而删除，新建任务的快捷键提示由顶部浮层 `DesktopTopOverlay` 的 `newTaskShortcutLabel` 承接。）
 - 双键展示：openCommandCenter 取生效表第一个绑定展示。
 
 ### 设置页控件、窄屏与保存反馈

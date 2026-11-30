@@ -157,7 +157,7 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 | 自定义提示词 | 评审时追加自己的评审要求（并入首条输入），按评审对象本机保存 | 空 |
 | gh / glab 状态 | 各 host 的安装 / 登录状态 + 指引 | — |
 
-「评审工作流」当前 `REVIEW_SYSTEM_PROMPT` 硬编码（`packages/services/src/review/reviewPrompt.ts`）；做成设置项前必须先有执行模型，否则是空壳（见 §14 待补）。
+评审提示词的唯一来源是内置插件 `code-review` 的 `skills/zcode-code-review/SKILL.md`（2026-11-30 起）：`reviewPrompt.ts` 不再持有任何提示词文案，只组装事实块；会话首条输入 = 一句技能指向 + 事实块，约束 / 流程 / 输出契约由 agent 在会话内加载 `zcode-code-review` 技能获得（带 `zcode-` 前缀，避免与用户 / 第三方插件的通用 `code-review` 技能同名遮蔽）。
 
 **自定义提示词**（用户裁决：「CR 应该支持自己增加提示词」）：自定义提示词在**发起 CR 弹窗**与仓库 / 项目「编辑 CR」中设置（§8.3），用户追加自己的评审要求（如「重点看并发与鉴权」「忽略命名 nit」「按团队规范检查错误处理」）。它与所选工作流（内置 prompt / 技能）**合并进评审首条输入**，不替换工作流；**只读约束（§12）不被自定义提示词覆盖**（提示词里写「可以改代码」也无效）。设置页可管理常用提示词预设（待实现）。
 
@@ -167,7 +167,7 @@ CR 的「触发 + 规则」层做成内置插件 `code-review@zcode-plugins-offi
 
 - **双入口**：审查中心 / Git 中心发起（托管后台 guarded 会话，现状不变）+ 窗口内 `/cr` 命令（就地评审：当前会话跑技能、产出 `::code-comment`，权限跟随当前会话、无 guarded 强制——取舍在命令说明中明示）。
 - **门控范围 = CR 独占入口**：侧栏「审查」按钮、review 主视图、GitActionMenu 评审组按插件 enabled 门控（`useCodeReviewPluginGate`，与 Computer Use 输入框入口同模式）。GitPane / 查看变更 / quickPick「添加审查标签」是 Git 变更视图，不跟随。评审服务与连接层 flag 常驻不摘除（插件运行时可启停，门控即时生效）。
-- **底线同源**：`/cr` 命令文本与核心 `CODE_COMMENT_OUTPUT_SPEC`（§12 收敛底线）双份维护、语义一致；修改任一处必须同步另一处。
+- **底线单源（2026-11-30 收口）**：收敛底线与 `::code-comment` 契约只存在于插件 `SKILL.md` 一处；`/cr` 命令文本只引用技能、不再手抄规则副本；工程测试读取 `SKILL.md` 断言指令格式在场（解析器依赖，防漂移）。旧「`CODE_COMMENT_OUTPUT_SPEC` 双份维护」约定废止。
 - 就地产出的发现项 P1 仅会话内展示；「导入本会话发现项」归 P2。
 
 ## 4. S1：本地未提交改动
@@ -229,19 +229,22 @@ Git 中心 → 发起代码评审 → 选作用域 × 来源
 
 自建实例通过 host 环境变量切换：GitHub `GH_HOST=<hostname>`，GitLab `GITLAB_HOST=<hostname>`；前提是该 hostname 已 `gh auth login --hostname` / `glab auth login --hostname`。未登录 → 明确报错并给登录指引，不静默失败。可用性探测（`auth status`）同样按目标 hostname 限定（`--hostname`）：本地工作区链路与远程仓库身份一样注入 host env，探测只看目标实例；多 host 并存（包括其它实例的未登录残留条目）不得互相污染登录态判断。
 
-**外部评审会话的 cwd**（拍板 v2 未决问题 3）：用 `<dataBaseDir>/reviews/external/`——一个稳定的空目录，非 git、非项目。评审输入自包含 diff 文本（来自 `gh pr diff`），会话不需要在 cwd 里跑 git；只读强制照常生效。选这个目录而非系统临时目录，是为了重启后仍可续跑、可统一清理。
+**外部评审会话的 cwd**（拍板 v2 未决问题 3；2026-11-30 二次修订：评审由 **Host 代克隆**，agent 不再自克隆）：评审输入**不内联 diff 文本**，只携带事实（MR 元信息、refs 与 headSha、变更统计与文件清单）。**发起评审时由 Host 侧 `clonePullRequestWorkspace`（§6 克隆隔离约束，与修复链路同一条）代为克隆并检出 MR head**（本地分支 `mr-<n>`）；评审会话的 **cwd = 克隆目录**，事实块声明「cwd 是已检出该 MR head 的克隆目录」，agent 在其中只跑只读 `git diff origin/<base>...HEAD` 取变更。理由：评审会话的产品定义是只读、后台、无人值守——agent 自克隆要求写盘 + 网络 + 凭据，只能靠 prompt 约束（三道防线中最弱的一道），而 Bash 只读判定也会拦住 `git clone`，链路跑不通；Host 代克隆让会话内只剩只读 git，只读约束真正可强制。克隆失败（凭据 / 网络）在发起编排层如实报错，用户可改选 MR评论，评审会话本身不承担克隆职责。评审与修复共用同一克隆落点，「评审完顺手修」零成本衔接。
 
 **流程**（识别已实现，免 clone 评审待接）：
 
 ```text
 + 评审链接 → 粘贴 URL → parseReviewUrl 识别
-  → [只读评审]：resolvePullRequestUrl 取 MR 元信息 + diff（--repo，免 clone）
-      → 建外部评审会话（cwd = reviews/external）→ S5 工作流
-  → [克隆并评审]：git clone --filter=blob:none + checkout MR 分支到 reviews/<host>-<owner>-<repo>-<n>
-      → 建本地评审会话 → S5 工作流（可修复）
+  → resolvePullRequestUrl 取 MR 元信息与变更事实（--repo，免 clone，不取 patch 全文）
+      → Host 代克隆（clonePullRequestWorkspace，落点 = §6 克隆隔离约束）检出 MR head
+      → 建外部评审会话（cwd = 克隆目录，首条输入 = 技能指向 + 事实块 + headSha 钉死）
+      → agent 只跑只读 git diff origin/<base>...HEAD → S5 工作流
+  → [克隆并评审 / 修复]：评审已用同一克隆落点，直接进入可修复路径（S5 修复闭环）
 ```
 
-「只读评审」不产生任何 clone 目录；「克隆并评审」才落盘，克隆目录不进项目树（`project_id` 空），可一键转正为项目。
+克隆目录不进项目树（`project_id` 空），可一键转正为项目；只读评审与修复路径共用同一落点，便于「评审完顺手修」。
+
+**克隆隔离约束（2026-11-30 拍板）**：克隆落点按**仓库 + MR** 隔离——`reviews/<host>[-<hostname>]-<owner>-<repo>-<n>` 一个 MR 一份检出（hostname 段非默认托管域名时带上，避免跨实例同 owner/repo 碰撞），**多 个 MR 同时评审 / 修复互不影响**（各自的分支检出、文件改动、修复会话 cwd 完全独立）。代价是同一仓库多 MR 时的磁盘重复，用 `--filter=blob:none` 压缩；将来磁盘压力大可优化为「仓库一份共享克隆 + 每 MR 一个 worktree」，隔离语义不变，本切片不做。克隆产物登记住案（identity / MR / 路径 / 创建与最近使用时间 / 引用它的评审记录），作为转正与将来清理的依据：**有未完结发现项引用的克隆不清理**。克隆依赖本机 git 凭据链（https），失败如实报错并清理半成品目录；clone/fetch 命令显式放宽超时（默认 15s 会误杀）。
 
 ## 7. S4：按 git 仓库 CR 任意 MR
 
@@ -274,6 +277,21 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 ```
 
 至此 S2 / S3 / S4 收敛到同一个 MR 详情面板与同一套评审 / 发布链路，差异只在「定位方式」（本地 cwd vs 远程 repo identity）与「cwd 是否有 git」。
+
+### 7.4 可修复工作区解析（2026-11-30 新增）
+
+评审（只读）永远不需要本地代码——diff 经平台 API 获取（§6 表）；**只有修复需要可写检出**。远程 MR 点「自己处理」时的可修复工作区按固定顺序解析，全产品只有这一处判断（发起弹窗、详情修复按钮、Git 评论修复共用，不各自散落判断）：
+
+1. **本地克隆匹配**：本地探测到的仓库解析 origin 身份（host + hostname + owner/repo，纯文本解析 remote URL，不依赖 gh/glab 登录态），与目标 identity 按 `pullRequestRepoKey`（含 hostname）比对。命中 → 直接用本地检出，零下载。
+2. **按 MR 克隆**：无本地克隆 → 克隆编排（§6 隔离约束：`reviews/<host>[-<hostname>]-<owner>-<repo>-<n>`，blob:none + fetch 检出 MR head 到本地分支 `mr-<n>`，目录已存在则复用），成功后以克隆目录为修复工作区。**跨目录会话的 cwd 传递走 Host 受控放行（2026-11-30 修订）**：`createSession.cwd` 仍是 Host-only 字段（防 renderer 伪造任意工作目录），Host 只放行**落在 `<dataBaseDir>/reviews` 管理目录内**的 cwd（克隆编排产物）——S3 外部评审与「克隆后评审 / 修复」的 cwd 都是该落点，workspaceId / 记录归属仍是发起 workspace；对未声明 `worktreeCwd` capability 的旧 CLI 直接可读拒绝（不静默回落发起工作区，否则事实块的 cwd 声明变成假话）。**仓库工作区（用户目录）的 cwd 本轮不放开**：Host 侧没有「任意用户目录」的权威清单，命中克隆 / 仓库卡的跨目录修复与单仓库评审保持既有行为（会话 cwd = 发起工作区，agent 经绝对路径访问目标仓库），待后续受控方案。发起弹窗保持 pending 防重复发起，克隆失败保留弹窗可改选 MR评论。
+3. **不可用**：克隆失败（无凭据 / 无网络）→ 如实报错回退 MR评论；宿主不支持（Web 独立宿主克隆目录无项目归属，`project.remote-project-required` 门禁）→ 该端禁用克隆入口并说明，不做假按钮。
+
+**本地克隆命中时的两条守卫**（切分支是对用户工作区的侵入动作）：
+
+- 检出脏（有未提交改动）→ 拒绝在此工作区修复，提示先处理本地改动；不自动 stash。
+- 当前分支 ≠ MR head 分支 → 弹窗确认「检出 MR 分支（当前 X → Y）」后才执行 fetch + checkout；不静默切。
+
+**边界（v1 如实声明）**：本地克隆命中路径下，同一本地仓库同时只应有一个修复会话在跑——P0 不做分支互斥锁，弹窗提示承担约束；按 MR 克隆路径天然无此问题（目录隔离）。本地探测仓库与注册表条目身份一致时**合并为一张仓库卡**（副标题标注 hostname/owner/repo 与「已克隆」；「同一仓库只展示一条」原则的延伸）。**仓库列表加载策略（2026-11-30 改版）：左侧秒出、git/MR 数据点谁加载谁**——左侧只读落库来源（本地 = 项目 roots、远程 = 仓库注册表），打开页面不发起任何 gh/glab 调用；git 探测（是否仓库 / 身份 / 脏标记）在打开时并行跑一轮（纯本地子进程，亚秒），**MR 列表一律按需加载**（选中仓库卡时才查该仓库的 gh/glab）。合并因此不再依赖 MR 列表健康对账：身份一致即合并（旧「本地 0 条 vs 远程 N 条保留双卡」规则废止——按需加载下两份列表不再同时在场，重复对账无意义）；合并卡 / 本地卡点击后走本地 gh 列 MR，纯远程卡点击后走 `--repo` API。**CrConfig 继承键跟随仓库身份（remote-repo scope），不随克隆落点变化**——换检出目录配置不丢；本地路径级配置作为继承链后备。评审记录的工作区来源可由对象形状推导（workspacePath 与 repoIdentity 并存 = 本地命中），不新增字段。
 
 ## 8. S5：问题工作台（统一工作流）
 
@@ -326,7 +344,7 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 
 **CR 问题详情弹窗**（用户裁决：「问题太多，卡片看不明白，要弹窗分三类」）：点问题卡片打开详情弹窗，固定三区：**【问题】**优先级 / 标题 / 位置 / 描述 / 状态；**【修复建议】**AI 建议，待修复状态可直接修改并保存，进入修复流程后只读（改方案须退回重修）；**【修复方案】**已落地的方案与 diff，未生成时提示由「出方案 / 直接修复」产生。卡片上的快捷动作保留不变。
 
-本次选择保存在评审记录 `handlingMode: "fix" | "pub"`，产出的发现项继承为 `disposition`，不是等 AI 评审完才决定，也不由 AI 自行决定。默认只负责减少点击：自己的 MR / 本地 diff 默认「本地修复」，别人的 MR 默认「发布评论」，用户发起前可改。评审后仍允许逐条切换 disposition 处理例外；批量动作只作用于对应意图的勾选项。免 clone 外部 MR 没有可写工作区，选「本地修复」时必须先克隆 / 建 worktree，否则只允许发布评论。
+本次选择保存在评审记录 `handlingMode: "fix" | "pub"`，产出的发现项继承为 `disposition`，不是等 AI 评审完才决定，也不由 AI 自行决定。默认只负责减少点击：自己的 MR / 本地 diff 默认「本地修复」，别人的 MR 默认「发布评论」，用户发起前可改。评审后仍允许逐条切换 disposition 处理例外；批量动作只作用于对应意图的勾选项。免 clone 外部 MR 没有可写工作区，选「本地修复」时必须先克隆 / 建 worktree，否则只允许发布评论。可修复工作区的解析与守卫统一走 §7.4（本地克隆匹配 → 按 MR 克隆 → 不可用如实报错）；「克隆并评审」编排（§7.4 第 2 步）落地前为过渡态：禁用态文案如实指向现行出路——**自行克隆仓库并添加为本地工作区后再发起**，不得出现「请先克隆再修复」这类指向产品内不存在入口的死胡同提示（2026-11-30 修订）。
 
 **详情页按两条路径分成「CR问题」与「MR评论」两个页签**（用户裁决：自己修复的叫 CR问题，发别人的叫 MR评论）。前者只呈现本地修复闭环；后者中的发现项直接充当可编辑评论，确认后发布并转入 Git 评论。取消独立「草稿」页签，避免重复；发布失败不丢内容，仍在 MR评论页标记失败并可重试。
 
@@ -580,10 +598,10 @@ interface IPullRequestService {
     resolved: boolean;
   }): Promise<void>;
 
-  /** S3：按 URL 取 MR 元信息 + diff（免 clone，--repo）。 */
+  /** S3：按 URL 取 MR 元信息与变更事实（--repo）；不取 patch 全文（diff 由 Host 代克隆后的会话内只读 git 取）。 */
   resolvePullRequestUrl(params: {
     url: string;
-  }): Promise<{ ref: PullRequestRef; summary: PullRequestSummary; diffText: string }>;
+  }): Promise<{ ref: PullRequestRef; summary: PullRequestSummary; files: string[] }>;
 }
 
 /** S4：仓库注册表（本机持久化）。可并入 IReviewHistoryService 或独立服务。 */
@@ -610,7 +628,7 @@ interface IReviewRepoRegistryService {
 
 1. **工具面收口**：`createSession` / `resume` 带 `toolDenylist`，拒写类工具（Edit / Write / ApplyPatch）；resume 必须沿用 create 的工具面约束。
 2. **Bash 只读策略**：读命令自动放行，写命令直接拒绝并说明「评审为只读」，不弹审批挂起。既有判定表已覆盖 `git diff/grep/log/show/status/rev-parse/…` 与 `gh pr view/diff/list/checks`。
-3. **Prompt 约束**：`REVIEW_SYSTEM_PROMPT` 声明只读边界（第三道，非唯一）。
+3. **Prompt 约束**：只读边界声明在插件 `SKILL.md`（唯一提示词源，agent 会话内加载 `code-review` 技能；第三道，非唯一）。会话首条输入 = 技能指向一句 + **纯事实块**（仓库键 / cwd / 变更来源与 refs / 变更统计 / 文件清单≤100 截断），**不内联 diff 文本**——本地来源 agent 自行 `git diff`，MR 来源自行 `gh pr diff`，外部链接 MR 由 **Host 代克隆**（§6）后 agent 在检出目录里只读 diff（2026-11-30 起；agent 自克隆形态废止：写盘动作不进只读会话，克隆职责归发起编排层）。
 
 **自定义提示词不削弱只读**：用户追加的提示词（§3.3）只改变评审关注点，合并进首条输入；只读由工具面 + Bash 策略**机制强制**（第 1/2 道），提示词写「可以改代码」也无效。
 
@@ -618,7 +636,7 @@ interface IReviewRepoRegistryService {
 
 发现项指令通道复用 `::code-comment{title body file start end priority}`，新增可选 `repo`（归属）/ `resolves`（复查）参数，解析器零改动（开放记录）。归属校验与路径归一在 Host 登记时执行，不猜（ATTR-01）。
 
-**输出收敛底线**（2026-11-29 增补，治「评审产出过多」）：`CODE_COMMENT_OUTPUT_SPEC`（`reviewPrompt.ts`，托管 / 外部路径共用）与 `/cr` 就地命令（§3.4）同源携带以下规则——只报告确定的问题；发现只锚定 diff 新增行（`+` 行），不评审未改动的既有代码；同一根因的多处问题合并为一条发现；只报 P0–P2，风格 / 命名类 P3 不单独输出；最多 10 条，超出只保留优先级最高的；单条 body ≤300 字。两份文本语义一致、双份维护，修改任一处必须同步另一处（钉在 [docs/plugins/code-review-plugin.md](../plugins/code-review-plugin.md) §3）。
+**输出收敛底线**（2026-11-29 增补，治「评审产出过多」；2026-11-30 改单源）：底线与 `::code-comment` 契约只持有在插件 `skills/zcode-code-review/SKILL.md` 一处——只报告确定的问题；发现只锚定 diff 新增行（`+` 行），不评审未改动的既有代码；同一根因的多处问题合并为一条发现；只报 P0–P2，风格 / 命名类 P3 不单独输出；最多 10 条，超出只保留优先级最高的；单条 body ≤300 字。`/cr` 命令文本与托管路径首条输入都只引用技能，不再手抄规则副本；工程测试读取 `SKILL.md` 断言指令格式与底线关键词在场（解析器依赖，格式漂移直接炸测试）。
 
 ## 13. 状态所有权
 
@@ -664,15 +682,15 @@ interface IReviewRepoRegistryService {
 | 发布闭环：发现项即评论 → 确认后发表（PR 级）→ `published` + commentId/url 留痕 | `useReviewCenter.publishFindingComment` |
 | 发起请求扩展：MR ref 来源 / external-repo 远程 MR / handlingMode / publishMode / CrConfig 并入首条输入 | `useReviewSessionLauncher.ts`（`launch / launchExternal`） |
 
-**本切片 shortcut（后续收口）**：① 只读强制仍只有 prompt + guarded 模式两道防线（评审会话创建已注入 `mode: "guarded"` / `agentBackendMode: "guarded"`，读类探查免确认、写操作仍拦截；toolDenylist 硬收口待会话编排层）；② CrConfig 的 acp / model / thinking **已注入** createSession config（`agentBackendId` / `agentBackendModelId` / `agentBackendThoughtLevel` / `modelSelection`，2026-11-29 二轮落地）；弹窗模型 / 思考候选已接真实数据（ACP 后端走 `useAcpAgentModels` 探测、内置走 `useModelSelectionView`，切换后端清空跨后端无效值）；③ 发布行级锚定已接并端到端实测（2026-11-29）：发现项带行号 → 单行 `CommentAnchor`（MR diff 新侧 `new_line`），仅文件无行号 → 文件级；**GitLab 的区间 `line_range` 端点要求 `line_code`（diff SHA 行代码），传 `{line,type}` 形状 400 拒绝（"must be a valid line code"），因此多行发现统一退化为起始行单行锚**（GitHub 的 `start_line+line` 行号格式不受此限）；平台拒锚（force-push 失效、行不在 diff 等）自动降级重发 PR 级不丢发布；UI 发布实测产出 `DiffNote`（token.ts:5）；④ 自动发表只落 `publishMode` 记录，Host 完成编排未接；⑤ 「克隆并评审」未开放（明确提示，不做假按钮）；⑥ 会话治理 §8.6 的 ctxPct / 收敛线 / 交接摘要未接（发起弹窗提示基于有无已有记录）；⑦ 新 UI 文案暂用中文常量（v6 原型语义），未全量进 i18n 词表；⑧ Web 独立宿主需在 `main.tsx` 连接开关打开 `reviewScopeService`（已修，漏开时 MR 行内发起报 `review_unavailable`）。
+**本切片 shortcut（后续收口）**：① 只读强制仍只有 prompt + guarded 模式两道防线（评审会话创建已注入 `mode: "guarded"` / `agentBackendMode: "guarded"`，读类探查免确认、写操作仍拦截；toolDenylist 硬收口待会话编排层）；② CrConfig 的 acp / model / thinking **已注入** createSession config（`agentBackendId` / `agentBackendModelId` / `agentBackendThoughtLevel` / `modelSelection`，2026-11-29 二轮落地）；弹窗模型 / 思考候选已接真实数据（ACP 后端走 `useAcpAgentModels` 探测、内置走 `useModelSelectionView`，切换后端清空跨后端无效值）；③ 发布行级锚定已接并端到端实测（2026-11-29）：发现项带行号 → 单行 `CommentAnchor`（MR diff 新侧 `new_line`），仅文件无行号 → 文件级；**GitLab 的区间 `line_range` 端点要求 `line_code`（diff SHA 行代码），传 `{line,type}` 形状 400 拒绝（"must be a valid line code"），因此多行发现统一退化为起始行单行锚**（GitHub 的 `start_line+line` 行号格式不受此限）；平台拒锚（force-push 失效、行不在 diff 等）自动降级重发 PR 级不丢发布；UI 发布实测产出 `DiffNote`（token.ts:5）；④ 自动发表只落 `publishMode` 记录，Host 完成编排未接；⑤ 「克隆并评审」未开放（明确提示，不做假按钮）；不可修复对象的禁用文案统一指向「自行克隆仓库并添加为本地工作区」，不出现「请先克隆再修复」式死胡同文案（2026-11-30 修订）；⑥ 会话治理 §8.6 的 ctxPct / 收敛线 / 交接摘要未接（发起弹窗提示基于有无已有记录）；⑦ 新 UI 文案暂用中文常量（v6 原型语义），未全量进 i18n 词表；⑧ Web 独立宿主需在 `main.tsx` 连接开关打开 `reviewScopeService`（已修，漏开时 MR 行内发起报 `review_unavailable`）。
 
 ### 已实现（2026-11-29，CR 插件化 P1）
 
 | 能力 | 位置 |
 | --- | --- |
 | 内置插件 `code-review@zcode-plugins-official`（commands + skills，默认启用，五处登记） | `apps/zcode-cli/packages/code-review-plugin/`、`official-plugin-definitions.ts`、`plugin-marketplaces.ts`、`sea-official-plugin-assets.mjs`、`prepare-agent-node-bundle.mjs`、`zcodeAgentOfficialPluginAssets.ts` |
-| `/cr` 就地评审命令（自带底线：只读 + 输出协议 + 收敛规则）与 code-review 流程技能 | 插件包 `commands/cr.md`、`skills/code-review/SKILL.md` |
-| 输出收敛底线进 `CODE_COMMENT_OUTPUT_SPEC`（托管 / 外部 / 就地三路同源） | `packages/services/src/review/reviewPrompt.ts` |
+| `/cr` 就地评审命令（引用技能）与 zcode-code-review 流程技能 | 插件包 `commands/cr.md`、`skills/zcode-code-review/SKILL.md` |
+| 输出收敛底线收敛到插件 `SKILL.md` 单源；评审输入改为事实块 + 技能指向，不再内联 diff（2026-11-30） | `apps/zcode-cli/packages/code-review-plugin/skills/zcode-code-review/SKILL.md`、`packages/services/src/review/reviewPrompt.ts` |
 | 三处 CR 独占入口插件门控（侧栏「审查」、review 主视图、GitActionMenu 评审组） | `useCodeReviewPluginGate`（`packages/ui/src/hooks/`）、`App.tsx`、`WorkspaceShellLayout.tsx`、`GitActionMenu.tsx` |
 
 ### 待实现切片（按优先级）
@@ -699,7 +717,10 @@ interface IReviewRepoRegistryService {
 | S1-01 | 本地未暂存变更评审 | 生成只读会话，产出 ≥1 条带文件行号的发现 |
 | S1-02 | 本地变更不发表评论 | 本地变更详情无「发布到 MR / 自动发表」入口，只有「直接修复 / 出方案」 |
 | S1-03 | 本地变更是来源非页签 | 无「本地变更」模式页签；按仓库本地仓库带「本地未提交变更」入口、按项目选未暂存可联合 CR 本地；无项目仍可 CR 本地 |
-| DISP-01 | 发起时弹窗选择处理方式 | MR 行内可直接「发起 CR」；弹窗勾选「自己处理 / MR评论」，分别选工作流、技能、提示词、ACP、模型与思考程度并按对象保存回显；确认后才开始评审；本地 diff 不可选 MR评论，无工作区不可直接自己处理；详情无独立草稿页签；评审后可逐条调整 |
+| DISP-01 | 发起时弹窗选择处理方式 | MR 行内可直接「发起 CR」；弹窗勾选「自己处理 / MR评论」，分别选工作流、技能、提示词、ACP、模型与思考程度并按对象保存回显；确认后才开始评审；本地 diff 不可选 MR评论；远程 MR 选「自己处理」按 §7.4 解析工作区（本地克隆命中直接用，脏树拒绝、切分支先确认；无克隆走克隆编排，不可用才禁用并如实说明）；详情无独立草稿页签；评审后可逐条调整 |
+| MATCH-01 | 本地克隆身份匹配 | 本地仓库 origin 与注册表 identity 同键（含 hostname）即合并为一张仓库卡（无需等 MR 列表，按需加载模型下合并只看身份），MR 带本地工作区，「自己处理」可用；配置继承键优先 remote-repo（身份），本地路径级配置后备；命中工作区脏时拒绝修复并提示，分支 ≠ MR 源分支时提示先手动切换 |
+| LAZY-01 | 仓库列表按需加载 | 打开按仓库视图不发起任何 gh/glab 调用：左侧 = 项目 roots + 注册表（落库数据）秒出，git 探测并行一轮亚秒补身份/脏标记；MR 列表选中仓库卡时才查该仓库，加载态在卡片与详情区明示；刷新/重新打开后已加载仓库的列表不闪空（内存续用） |
+| CLONE-01 | 按 MR 克隆修复 | 无本地克隆的远程 MR 点「自己处理」→ 确认后克隆到 `reviews/<host>-<owner>-<repo>-<n>`（blob:none + 检出 MR head），多 MR 并行互不影响；失败如实报错回退 MR评论；克隆登记台账，供转正与清理引用计数 |
 | ISSUE-DLG-01 | 问题详情弹窗按路径分形态 | 修复状态徽章在标题右上角；CR问题路径分【问题 / 修复建议 / 修复方案】三区，待修复时建议可编辑保存；MR评论路径只展示【问题 + 可编辑评论】，无修复建议与修复方案 |
 | CFG-01 | 仓库 / 项目编辑 CR 配置 | 仓库卡与项目卡可「编辑 CR」，配置工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度并保存；重开编辑与发起弹窗按继承顺序回显 |
 | CFG-02 | 发起时临时修改不落盘 | 发起弹窗可改配置，仅本次评审生效（详情展示本次快照）；再次发起回到继承配置，仓库 / 项目配置不变 |

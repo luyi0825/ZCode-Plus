@@ -5,12 +5,14 @@
 // 后台运行：accepted 后不切换前台，用户从任务列表进入查看进度。
 //
 // 三条路径共用同一会话创建与登记：launch（本地 diff / MR，S1/S2）、launchRemoteMr
-// （注册表远程仓库 MR，S4 免 clone）、launchExternal（链接 MR，S3 免 clone）。
+// （注册表远程仓库 MR，S4 免 clone）、launchExternal（链接 MR，S3：Host 代克隆检出 MR head，
+// 会话 cwd = 克隆目录，agent 只跑只读 git diff，§6 2026-11-30 修订）。
 //
-// shortcut: 只读强制目前只有 prompt 一道防线（REVIEW_SYSTEM_PROMPT 并入首条输入）；
-// v4 createSession 命令 payload 尚不支持 toolDenylist / Bash 只读策略下发，工具面收口
-// 等 §6.4 会话创建编排层落地后补齐。CrConfig 的 acp / model / thinking 目前只落
-// runConfig 快照与配置存储（详情展示与下次默认），注入会话执行端等编排层支持（§14 切片 5/6）。
+// shortcut: 只读强制目前只有 prompt 一道防线（首条输入 = code-review 技能指向 + 纯事实块，
+// 约束与输出契约单源在插件 SKILL.md，§12）；v4 createSession 命令 payload 尚不支持
+// toolDenylist / Bash 只读策略下发，工具面收口等 §6.4 会话创建编排层落地后补齐。
+// CrConfig 的 acp / model / thinking 目前只落 runConfig 快照与配置存储（详情展示与下次默认），
+// 注入会话执行端等编排层支持（§14 切片 5/6）。
 import { useCallback, useRef, useState } from "react";
 import {
   parseModelPickerValue,
@@ -19,7 +21,6 @@ import {
   pullRequestRepoKey,
 } from "@zcode/shared";
 import {
-  REVIEW_SYSTEM_PROMPT,
   buildExternalReviewSessionInput,
   buildReviewSessionInput,
   type IProjectService,
@@ -57,6 +58,11 @@ export interface ReviewLaunchRequest {
   publishMode?: "confirm" | "auto";
   /** 本次评审生效的 CR 配置（发起弹窗值，含临时修改；runConfig 快照 + 首条输入注入）。 */
   crConfig?: CrConfig;
+  /**
+   * 受管评审目录作会话执行 cwd（§7.4 白名单）：仅克隆产物（reviews/ 落点）的调用方传——
+   * Host 只放行该目录的 cwd，常规仓库工作区不传（保持会话 cwd = 发起工作区的既有行为）。
+   */
+  sessionCwd?: string;
 }
 
 /** 外部 MR 链接评审（S3）：免 clone，只读，登记到发起 workspace 的评审历史。 */
@@ -107,12 +113,11 @@ function appendCrConfigToInput(inputText: string, crConfig: CrConfig | undefined
   return parts.length > 0 ? `${inputText}\n\n${parts.join("\n\n")}` : inputText;
 }
 
-/** 远程 MR 评审（S4）的计划形状：单仓库 + 平台 patch，cwd 用发起 workspace（记录挂靠）。 */
+/** 远程 MR 评审（S4）的计划形状：单仓库变更事实，cwd 用发起 workspace（记录挂靠）。 */
 function buildRemoteMrPlan(params: {
   repoRoot: string;
   workspacePath: string;
   ref: PullRequestRef;
-  diffText: string;
   files: string[];
   additions: number;
   deletions: number;
@@ -134,7 +139,6 @@ function buildRemoteMrPlan(params: {
         workspaceInRepoPath: "",
         repoKind: "main-tree",
         source,
-        diffText: params.diffText,
         files: params.files,
         additions: params.additions,
         deletions: params.deletions,
@@ -215,9 +219,11 @@ export function useReviewSessionLauncher(
     }
   }, [projectService, workspacePath]);
 
-  /** 创建后台评审会话（§8.1：不切前台）；会话仍建在当前 workspace 连接上，原文可追溯。 */
+  /** 创建后台评审会话（§8.1：不切前台）；会话仍建在当前 workspace 连接上，原文可追溯。
+   *  cwd：仅受管评审目录（克隆产物 reviews/ 落点，Host 白名单放行）可传——事实块声明
+   *  「你的 cwd」必须与真实执行目录一致；仓库工作区不传（无受控通道，保持发起工作区）。 */
   const createReviewSession = useCallback(
-    async (inputText: string, crConfig?: CrConfig): Promise<ReviewLaunchResult> => {
+    async (inputText: string, crConfig?: CrConfig, cwd?: string): Promise<ReviewLaunchResult> => {
       const lease = acquireWorkspaceConnection(
         {
           workspacePath,
@@ -231,7 +237,7 @@ export function useReviewSessionLauncher(
         // CR 配置的执行端注入（§14 切片 5）：ACP 后端选 id（Host 解析受控注册表），
         // 内置 Agent 选 modelSelection（provider/model 形状）。选了就随会话创建生效。
         // 评审是后台会话：没人守着点权限确认，统一 guarded 模式放行只读探查
-        // （git status/log、读文件）；写操作仍受 REVIEW_SYSTEM_PROMPT 约束与权限闸门拦截。
+        // （git status/log、读文件）；写操作仍受 code-review 技能只读约束与权限闸门拦截。
         const sessionConfig: Record<string, unknown> = { mode: "guarded" };
         if (crConfig?.acp) {
           sessionConfig.agentBackendId = crConfig.acp;
@@ -246,6 +252,8 @@ export function useReviewSessionLauncher(
             type: "createSession",
             payload: {
               workspaceId: reviewWorkspaceId(),
+              // §7.4：跨目录评审以目标仓库为执行 cwd（workspaceId/记录归属仍是发起 workspace）。
+              ...(cwd ? { cwd } : {}),
               firstInput: { text: inputText },
               ...(Object.keys(sessionConfig).length > 0 ? { config: sessionConfig } : {}),
             },
@@ -365,6 +373,7 @@ export function useReviewSessionLauncher(
             repo: ref.repo,
           };
           const files = await pullRequestService.getPullRequestFiles({ ref, repo: remoteIdentity });
+          // patch 只用于统计事实；diff 全文不进评审输入（§12），agent 按 SKILL.md 自取。
           const additions = files.reduce(
             (sum, file) =>
               sum +
@@ -385,10 +394,6 @@ export function useReviewSessionLauncher(
             repoRoot: request.scope.repoRoot,
             workspacePath: request.scope.workspacePath,
             ref,
-            diffText: files
-              .map((file) => file.patch)
-              .filter((patch): patch is string => Boolean(patch))
-              .join("\n\n"),
             files: files.map((file) => file.path),
             additions,
             deletions,
@@ -418,13 +423,12 @@ export function useReviewSessionLauncher(
           reviewedCommitSha = request.pullRequestRef?.headSha;
         }
 
-        // 组装评审输入：system prompt 并入正文（v4 createSession 无独立 systemPrompt 字段），
+        // 组装评审输入：技能指向 + 纯事实块（提示词单源在插件 SKILL.md，§12），
         // CrConfig 的技能 / 自定义提示词随后追加（§8.3）。
-        const inputText = appendCrConfigToInput(
-          [REVIEW_SYSTEM_PROMPT, buildReviewSessionInput(plan)].join("\n\n"),
-          request.crConfig,
-        );
-        const created = await createReviewSession(inputText, request.crConfig);
+        const inputText = appendCrConfigToInput(buildReviewSessionInput(plan), request.crConfig);
+        // cwd：仅受管评审目录（sessionCwd，克隆产物 reviews/ 落点）显式下发（§7.4 白名单）；
+        // 常规仓库工作区保持既有行为——会话 cwd = 发起工作区，agent 经绝对路径访问目标仓库。
+        const created = await createReviewSession(inputText, request.crConfig, request.sessionCwd);
         if (!created.ok) {
           return created;
         }
@@ -479,7 +483,7 @@ export function useReviewSessionLauncher(
       pendingRef.current = true;
       setPending(true);
       try {
-        // 免 clone 取 MR 元信息 + diff（--repo + host env，§6）；自建实例域名取自链接解析。
+        // 免 clone 取 MR 元信息 + 变更事实（--repo + host env，§6）；自建实例域名取自链接解析。
         const resolved = await pullRequestService.resolvePullRequestUrl({ url: request.url });
         const linkTarget = parseReviewUrl(request.url);
         const hostname =
@@ -488,19 +492,37 @@ export function useReviewSessionLauncher(
           linkTarget.host !== "github.com"
             ? linkTarget.host
             : undefined;
+        // Host 代克隆（§6 2026-11-30 修订）：只读评审会话不承担克隆（写盘 + 网络不进会话，
+        // 三道防线才成立）；与修复链路共用 clonePullRequestWorkspace 同一落点，评审完顺手修。
+        // 失败如实报错返回，用户可改选 MR评论——不静默回落免 clone 形态。
+        const cloned = await pullRequestService.clonePullRequestWorkspace({
+          identity: {
+            host: resolved.ref.host,
+            ...(hostname ? { hostname } : {}),
+            owner: resolved.ref.owner,
+            repo: resolved.ref.repo,
+          },
+          ref: resolved.ref,
+        });
         const inputText = appendCrConfigToInput(
-          [
-            REVIEW_SYSTEM_PROMPT,
-            buildExternalReviewSessionInput({
-              ref: resolved.ref,
-              summary: resolved.summary,
-              diffText: resolved.diffText,
-              ...(hostname ? { hostname } : {}),
-            }),
-          ].join("\n\n"),
+          buildExternalReviewSessionInput({
+            ref: resolved.ref,
+            summary: resolved.summary,
+            files: resolved.files,
+            workspacePath: cloned.workspacePath,
+            // 远端已推进时克隆 head 新于链接解析值，评审目标以实际检出为准。
+            headSha: cloned.headSha,
+            ...(hostname ? { hostname } : {}),
+          }),
           request.crConfig,
         );
-        const created = await createReviewSession(inputText, request.crConfig);
+        const created = await createReviewSession(
+          inputText,
+          request.crConfig,
+          // §6：外部评审会话 cwd = Host 克隆检出目录（reviews/ 管理落点，Host 受控放行）；
+          // 事实块声明「cwd 是已检出 MR head 的克隆目录」必须与真实 cwd 一致。
+          cloned.workspacePath,
+        );
         if (!created.ok) {
           return created;
         }
@@ -524,7 +546,8 @@ export function useReviewSessionLauncher(
               workspaceInRepoPath: "",
             },
           ],
-          reviewedCommitSha: resolved.ref.headSha,
+          // MR 来源的 commit 一致性校验锚点 = 实际检出的 head（§9.3 校验一）。
+          reviewedCommitSha: cloned.headSha,
           title: `${resolved.ref.owner}/${resolved.ref.repo} #${resolved.ref.number}`,
           subtitle: resolved.summary.title,
           handlingMode: request.handlingMode,

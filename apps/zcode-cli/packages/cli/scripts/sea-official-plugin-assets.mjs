@@ -229,7 +229,7 @@ export const officialSeaPlugins = [
     name: "code-review",
     packageName: "@zcode/code-review-plugin",
     requiresRuntime: false,
-    requiredSeedPaths: ["commands/cr.md", "skills/code-review/SKILL.md"],
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
     rootPath: join("packages", "code-review-plugin"),
     version: "0.1.0",
   },

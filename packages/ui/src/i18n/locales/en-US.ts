@@ -512,6 +512,20 @@ const enUS: Record<string, string> = {
   "git.managedWorktree.dialog.prune": "Remove record",
   "git.managedWorktree.dialog.pruneFailed": "Couldn't remove the record",
   "git.managedWorktree.dialog.openInEditorFailed": "Couldn't open in {editor}",
+  "git.managedWorktree.dialog.merge": "Merge into {branch}",
+  "git.managedWorktree.dialog.merged": "Merged",
+  "git.managedWorktree.dialog.unmergedCount": "{count} commits unmerged",
+  "git.managedWorktree.dialog.mergeTargetDetached": "Main checkout is detached; merge unavailable",
+  "git.managedWorktree.dialog.mergedToast": "Merged {count} commits",
+  "git.managedWorktree.dialog.error.mergeDirty":
+    "The worktree has uncommitted changes. Commit or stash them before merging",
+  "git.managedWorktree.dialog.error.mergeTargetDirty":
+    "The main checkout has uncommitted changes. Commit or stash them before merging",
+  "git.managedWorktree.dialog.error.mergeTargetDetached":
+    "The main checkout is detached; there is no branch to merge into",
+  "git.managedWorktree.dialog.error.mergeNothing": "Nothing to merge",
+  "git.managedWorktree.dialog.error.mergeConflict":
+    "The merge has conflicts. Resolve them manually in the main checkout",
   "git.managedWorktree.dialog.confirm.title": "Delete worktree {name}?",
   "git.managedWorktree.dialog.confirm.directory": "The worktree directory will be deleted.",
   "git.managedWorktree.dialog.confirm.ignored":

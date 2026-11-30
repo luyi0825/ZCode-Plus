@@ -2857,6 +2857,11 @@ exceptions:
       - packages/ui/src/hooks/useAcpBackendSupport.ts
       - packages/ui/src/v4/composer/V4ComposerBackendSwitch.tsx
     reason: ACP 会话后端选择（docs/acp-agent-backend.md §13）：shared 只放 id/显示名目录（renderer 与 Host 共用词表），services 注册表把 id 解析成受控启动配置（command 不经 renderer），ui 能力 hook 复用 supportsXxx 查询模式、选择器复用既有 DropdownMenu 只写草稿 agentBackendId；createSession 门禁与预热重建复用既有 envelope/invalidateDraftRuntime 单一路径，不新增 owner、协议或模块边界，接管整个 shared/services/ui 未受管模块不在本次范围内。§20 增 acpRegistry.ts：官方 registry 拉取/缓存与 npx 分发回退、版本比较与升级命令解析，仍归 Host 注册表同一 owner，不新增模块边界。
+  - id: acp-agent-registry-reader
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/node/acpAgentRegistryReader.ts
+    reason: ACP 注册表的 CLI 只读解析器（docs/acp-agent-backend.md §13.2 v4 直连路径门禁补口、§14.2 CLI 只读例外，2026-11-30）：修复 v4 createSession 直连调用方（web / 独立 Server / 评审会话直发）的 agentBackendId 被静默丢弃、会话落成原生的问题。读面单源 shared schema（acpAgentsFileSchema）与启动表（acpAgentLaunchFor），Host 与 CLI 解析口径一致；注册表写面仍归 Host services acpAgentRegistry 唯一所有者。节点 fs/child_process 依赖要求落在 shared/node（atomicWritePrivateTextFile 同目录先例），接管整个 shared 不在本次范围内。
   - id: acp-parent-subagent-mcp-wire
     rule: unmanaged-new-file
     paths:

@@ -13,7 +13,7 @@ import type {
   PullRequestResolveUrlResult,
 } from "@zcode/shared";
 import { parseReviewUrl, pullRequestRepoKey } from "@zcode/shared";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   createGitCommandProvider,
@@ -40,6 +40,33 @@ interface RemoteInfo {
 
 const PROVIDER_AVAILABILITY_TTL_MS = 60_000;
 
+/**
+ * §7.4 克隆编排的命令超时：clone/fetch 是长耗时网络操作，15s 默认超时必然误杀；
+ * 放宽到 10 分钟，超时按失败处理并清理半成品。
+ */
+const CLONE_COMMAND_TIMEOUT_MS = 600_000;
+
+/** git 报错取尾部非空行（stderr 末尾才是原因，前面多为进度行）。 */
+function gitErrorTail(output: string): string {
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .slice(-3)
+    .join("；");
+}
+
+/**
+ * S3 PR CLI 的目标目录（§6）：稳定空目录，非 git、非项目，无 repo 参数的 PR 服务调用
+ * 以它为 gh/glab 的 cwd。2026-11-30 起外部评审会话 cwd 改为克隆产物目录
+ * （clonePullRequestWorkspace 落点），不再用本目录——本目录仅服务 CLI 进程定位。
+ */
+export function externalReviewWorkspaceCwd(): string {
+  const dir = join(getDataBaseDir(), "reviews", "external");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** 从 git remote URL 推断 PR 平台与 owner/repo（§6.1 host 由推送远程推断）。 */
 export function parseOriginInfo(
   originUrl: string,
@@ -56,15 +83,34 @@ export function parseOriginInfo(
   }
   const host = segments[0]!.toLowerCase();
   // 宽松匹配覆盖自托管实例（gitlab.example.com / ghe.example.com）。
-  const pullRequestHost: PullRequestHost | null = host.includes("github")
-    ? "github"
-    : host.includes("gitlab")
-      ? "gitlab"
-      : null;
-  if (!pullRequestHost) {
-    return null;
-  }
+  // Bugfix（设计 §6「不限定托管域名……如 git.n.xiaomi.com 都识别」）：域名不含
+  // github/gitlab 字样的自建 GitLab 此前被误判为纯本地仓库，本地 S2 列 MR 永远
+  // 为空、§7.4 身份匹配也失效。与注册表入表同一约定（useReviewCenter.addRepoByUrl：
+  // unknown → gitlab）；非 GitLab 的少数派远程会在 glab 调用时如实报错，不静默。
+  const pullRequestHost: PullRequestHost = host.includes("github") ? "github" : "gitlab";
   return { host: pullRequestHost, hostname: host, owner: segments[1]!, repo: segments[2]! };
+}
+
+/**
+ * §7.4 本地克隆匹配的键归一：parseOriginInfo 结果 → 仓库身份。
+ * hostname 规则与注册表入表同源（useReviewCenter.addRepoByUrl）：默认托管域名省略，
+ * 否则 pullRequestRepoKey 两侧键不一致，本地克隆与注册表永远匹配不上。
+ */
+export function normalizePullRequestRepoIdentity(parsed: {
+  host: PullRequestHost;
+  hostname: string;
+  owner: string;
+  repo: string;
+}): PullRequestRepoIdentity {
+  const isDefaultHost =
+    (parsed.host === "gitlab" && parsed.hostname === "gitlab.com") ||
+    (parsed.host === "github" && parsed.hostname === "github.com");
+  return {
+    host: parsed.host,
+    ...(isDefaultHost ? {} : { hostname: parsed.hostname }),
+    owner: parsed.owner,
+    repo: parsed.repo,
+  };
 }
 
 /**
@@ -200,8 +246,7 @@ export function createPullRequestService(options?: PullRequestServiceOptions): I
   } {
     if (params.repo) {
       // 外部评审 cwd：稳定空目录，非 git、非项目（§6）；必须先存在否则 spawn 失败。
-      const externalDir = join(getDataBaseDir(), "reviews", "external");
-      mkdirSync(externalDir, { recursive: true });
+      const externalDir = externalReviewWorkspaceCwd();
       return { cwd: externalDir, ctx: hostEnvCtx(params.repo.host, params.repo.hostname) };
     }
     // 无 repo 必须有本地工作区；两者皆缺是调用方错误，fail-fast 不猜。
@@ -250,6 +295,75 @@ export function createPullRequestService(options?: PullRequestServiceOptions): I
 
   return {
     getProviderState,
+
+    // §7.4 本地克隆匹配：解析推送远程身份；hostname 归一与注册表入表同规则
+    // （normalizePullRequestRepoIdentity 单源），纯文本解析不探测登录态。
+    async resolveRepoIdentity(params) {
+      const remote = await resolveRemoteInfo(params.workspacePath);
+      return remote ? normalizePullRequestRepoIdentity(remote) : null;
+    },
+
+    // §7.4 克隆编排（§6 隔离约束）：仓库+MR 一个目录，多 MR 并行评审/修复互不影响；
+    // hostname 进目录名避免跨实例同 owner/repo 碰撞。凭据走本机 git 凭据链，
+    // 失败如实抛错；失败时清理半成品目录，避免残留无 .git 目录干扰下次复用判定。
+    async clonePullRequestWorkspace(params) {
+      const { identity, ref } = params;
+      const dirName = [
+        identity.host,
+        ...(identity.hostname ? [identity.hostname] : []),
+        identity.owner,
+        identity.repo,
+        String(ref.number),
+      ].join("-");
+      const workspacePath = join(getDataBaseDir(), "reviews", dirName);
+      const cloneUrl = `https://${
+        identity.hostname ?? (identity.host === "gitlab" ? "gitlab.com" : "github.com")
+      }/${identity.owner}/${identity.repo}.git`;
+      const mrFetchRef =
+        identity.host === "gitlab" ? `merge-requests/${ref.number}/head` : `pull/${ref.number}/head`;
+      const cloned = !existsSync(join(workspacePath, ".git"));
+      if (cloned) {
+        const clone = await commandProvider.run({
+          cwd: getDataBaseDir(),
+          args: ["clone", "--filter=blob:none", cloneUrl, workspacePath],
+          timeoutMs: CLONE_COMMAND_TIMEOUT_MS,
+        });
+        if (clone.exitCode !== 0 || clone.timedOut) {
+          rmSync(workspacePath, { recursive: true, force: true });
+          throw new Error(
+            `克隆仓库失败（${cloneUrl}）：${gitErrorTail(clone.stderr || clone.stdout) || "git clone 未正常完成"}`,
+          );
+        }
+      }
+      const fetch = await commandProvider.run({
+        cwd: workspacePath,
+        args: ["fetch", "origin", mrFetchRef],
+        timeoutMs: CLONE_COMMAND_TIMEOUT_MS,
+      });
+      if (fetch.exitCode !== 0 || fetch.timedOut) {
+        throw new Error(
+          `拉取 MR #${ref.number} head 失败：${gitErrorTail(fetch.stderr || fetch.stdout) || "git fetch 未正常完成"}`,
+        );
+      }
+      // 检出到本地分支 mr-<n>（跟踪 FETCH_HEAD）：修复会话需要稳定分支而不是游离 head。
+      const checkout = await commandProvider.run({
+        cwd: workspacePath,
+        args: ["checkout", "-B", `mr-${ref.number}`, "FETCH_HEAD"],
+      });
+      if (checkout.exitCode !== 0 || checkout.timedOut) {
+        throw new Error(
+          `检出 MR #${ref.number} 失败：${gitErrorTail(checkout.stderr || checkout.stdout) || "git checkout 未正常完成"}`,
+        );
+      }
+      const head = await commandProvider.run({
+        cwd: workspacePath,
+        args: ["rev-parse", "HEAD"],
+      });
+      if (head.exitCode !== 0 || head.timedOut || head.stdout.trim().length === 0) {
+        throw new Error("检出后无法读取 head commit（git rev-parse 失败）");
+      }
+      return { workspacePath, headSha: head.stdout.trim(), cloned };
+    },
 
     async listPullRequests(params) {
       // 远程仓库身份直连（S4）；否则按 cwd 的推送远程推断（S1/S2 不变，§7.2）。
@@ -388,12 +502,9 @@ export function createPullRequestService(options?: PullRequestServiceOptions): I
         ctx,
       );
       const files = await provider.getPullRequestFiles(cwd, summary.ref, ctx);
-      // diff 文本由 patch 拼接（免 clone 评审输入，§6）：无 patch 的文件跳过。
-      const diffText = files
-        .map((file) => file.patch)
-        .filter((patch): patch is string => Boolean(patch))
-        .join("\n\n");
-      return { ref: summary.ref, summary, diffText };
+      // 只回变更事实（文件清单，§6）：不拼 patch 全文——外部评审的 diff 由 agent
+      // 自克隆后取（2026-11-30 起输入不内联 diff），patch 不再进评审输入。
+      return { ref: summary.ref, summary, files: files.map((file) => file.path) };
     },
   };
 }
