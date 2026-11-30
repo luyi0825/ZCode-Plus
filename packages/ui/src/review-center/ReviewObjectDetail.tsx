@@ -24,6 +24,8 @@ import {
 } from "./reviewCenterModel.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
+import { countPatchLines } from "./contract.js";
 import { ReviewLocalDiffPane } from "./ReviewLocalDiffPane.js";
 
 const PAGE_SIZE = 20;
@@ -94,6 +96,13 @@ export function ReviewObjectDetail({
   const [commentPage, setCommentPage] = useState(1);
   const [replyFor, setReplyFor] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+
+  // MR 变更行数（§3.1）：统一从已加载的 patch 统计（与评审计划同一口径）——GitLab 列表
+  // 接口不提供行数（summary 0 占位），详情侧由 patch 补全；mrFiles 未加载（null）不显示。
+  const mrLineStats = useMemo(
+    () => (mrFiles ? countPatchLines(mrFiles) : null),
+    [mrFiles],
+  );
 
   const hasMr = obj.kind === "pull-request";
   // 本地对象的「代码变更」整块交给 Git 面板视图；其它页签仍走带内边距的滚动容器。
@@ -320,8 +329,14 @@ export function ReviewObjectDetail({
             </div>
           ) : mrFiles && mrFiles.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <div className="text-ui-xs text-foreground-subtle">
-                MR diff（平台侧 patch）· {mrFiles.length} 个文件
+              <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle">
+                <span>MR diff（平台侧 patch）· {mrFiles.length} 个文件</span>
+                {mrLineStats && (mrLineStats.additions > 0 || mrLineStats.deletions > 0) ? (
+                  <>
+                    <CommitFileAdditions count={mrLineStats.additions} />
+                    <CommitFileDeletions count={mrLineStats.deletions} />
+                  </>
+                ) : null}
               </div>
               {mrFiles.map((file) => (
                 <div

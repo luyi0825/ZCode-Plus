@@ -4,6 +4,7 @@
 import { parseReviewUrl } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
 import type { PullRequestSummary, ReviewRecord } from "./contract.js";
 import { countFindings, isFindingOpen } from "./reviewCenterModel.js";
 import type { ReviewRepoGroup } from "./useReviewCenter.js";
@@ -335,8 +336,20 @@ export function RepoDetail({
                 </Button>
                 <span className="flex-none text-ui-xs text-foreground-subtlest">打开 →</span>
               </div>
-              <div className="mt-0.5 text-ui-xs text-foreground-subtlest">
-                {mr.author} · {mr.ref.headBranch} → {mr.ref.baseBranch}
+              <div className="mt-0.5 flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
+                <span className="min-w-0 truncate">
+                  {mr.author} · {mr.ref.headBranch} → {mr.ref.baseBranch}
+                </span>
+                {mr.additions + mr.deletions > 0 ? (
+                  // 变更行数（GitHub 列表接口提供）；count 单侧为 0 时对应组件自动隐藏。
+                  <>
+                    <CommitFileAdditions count={mr.additions} />
+                    <CommitFileDeletions count={mr.deletions} />
+                  </>
+                ) : mr.changedFiles > 0 ? (
+                  // GitLab 列表接口不给行数（0 占位）：显示文件数兜底，行数在详情由 patch 统计补全。
+                  <span className="flex-none">{mr.changedFiles} 文件</span>
+                ) : null}
               </div>
             </div>
           );

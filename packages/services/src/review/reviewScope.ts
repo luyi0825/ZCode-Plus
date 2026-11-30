@@ -149,8 +149,12 @@ function buildSource(params: ReviewScopeResolveParams): ReviewSource {
   return { kind: "diff", sourceId: params.sourceId ?? "unstaged" };
 }
 
-/** 由 files patch 统计 +/- 行数（行级 hunk 头不计入）。 */
-function countPatchLines(files: PullRequestFileSnapshot[]): {
+/**
+ * 由 files patch 统计 +/- 行数（行级 hunk 头不计入）。
+ * MR 详情/列表的变更行数展示与评审计划统计共用同一口径；GitLab 列表接口不提供
+ * 行数（summary 为 0 占位），详情侧由本函数从 patch 补全。
+ */
+export function countPatchLines(files: PullRequestFileSnapshot[]): {
   additions: number;
   deletions: number;
 } {

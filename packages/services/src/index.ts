@@ -66,7 +66,7 @@ export { IGitService } from "./git/git.js";
 export { IGitCheckpointService } from "./git/gitCheckpoint.js";
 
 // Review scope service（评审菜单 §6.3）—— descriptor 与类型 browser-safe；工厂在 node 入口。
-export { IReviewScopeService } from "./review/reviewScope.js";
+export { IReviewScopeService, countPatchLines } from "./review/reviewScope.js";
 export type { ReviewScopePreview } from "./review/reviewScope.js";
 // 评审历史与 PR 协作的 descriptor 保持 browser-safe：node:fs / gh CLI 实现只在 node 入口。
 export { IReviewHistoryService } from "./review/reviewHistoryDescriptor.js";

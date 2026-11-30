@@ -181,6 +181,7 @@
   "packages/services/test/pullRequestRemoteResolution.test.ts",
   "packages/services/test/reviewHistory.test.ts",
   "packages/services/test/reviewPrompt.test.ts",
+  "packages/services/test/reviewScopePatchStats.test.ts",
   "packages/services/test/zcodeAgentReviewCwd.test.ts",
   "packages/shared/test/acpAgentRegistryReader.test.ts",
   "packages/shared/test/remoteWorkspaceIdentityPath.test.ts",

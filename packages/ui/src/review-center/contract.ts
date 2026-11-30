@@ -58,6 +58,8 @@ export {
   REVIEW_SKILL_NAME,
   buildExternalReviewSessionInput,
   buildReviewSessionInput,
+  // MR 行数统计（列表/详情展示与评审计划同一口径；GitLab 列表无行数时由 patch 补全）。
+  countPatchLines,
   externalReviewRepoKey,
 } from "@zcode/services";
 export type { ReviewScope, ReviewSource, ReviewTarget } from "@zcode/shared";
