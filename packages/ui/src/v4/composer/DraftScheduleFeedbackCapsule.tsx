@@ -39,20 +39,37 @@ export function DraftScheduleFeedbackCapsule({
 
   const automationId = automation.automationId;
   const lifecycleStatus = record.lifecycleStatus;
+  // Bug 原因（CR 确认）：草稿绑定项目时 automationService.create 经 prepareProjectExecution
+  // 覆写工作区——剥掉 workspaceIdentity、取项目主 root 落库，记录 scope 与 shell 工作区
+  // 可能不同（桌面远程 workspace 必然不同）。回源若按 shell scope 查询，scoped miss 会被
+  // 误判成「记录已删除」，胶囊排期后立即消失。回源必须按记录自身的权威落库 scope。
+  const recordWorkspacePath = automation.workspacePath;
+  const recordWorkspaceIdentity = automation.workspaceIdentity;
+  // 切换 workspace 与「记录被删除」是两种语义，不能共用一个 scoped miss：前者比较当前
+  // shell 与排期时 shell 的 identity key（挂载快照；shell 以 key=automationId 重挂载，
+  // 每次排期重新取样），后者靠记录同 scope 回源 miss。不能用 shell key 与记录 key 比较——
+  // 项目覆写使两者在创建时就可能合法不等。
+  const [originShellWorkspaceKey] = useState(() => workspaceIdentity?.trim() || workspacePath);
+  const shellWorkspaceKey = workspaceIdentity?.trim() || workspacePath;
 
   useEffect(() => {
     if (!zcodeAgentService) return;
+    if (shellWorkspaceKey !== originShellWorkspaceKey) {
+      // 已切换到其他 workspace：按 spec 隐藏并清指针。
+      onDismiss();
+      return;
+    }
     let cancelled = false;
     const refresh = async () => {
       try {
         const list = await zcodeAgentService.listAutomations({
-          workspacePath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          workspacePath: recordWorkspacePath,
+          ...(recordWorkspaceIdentity ? { workspaceIdentity: recordWorkspaceIdentity } : {}),
         });
         if (cancelled) return;
         const found = list.find((item) => item.automationId === automationId);
         if (!found) {
-          // 记录已删除（含切换 workspace 后回源 miss）：清指针，胶囊自动消失。
+          // 记录同 scope 回源 miss = 已删除：清指针，胶囊自动消失。
           onDismiss();
           return;
         }
@@ -77,8 +94,10 @@ export function DraftScheduleFeedbackCapsule({
   }, [
     zcodeAgentService,
     automationId,
-    workspacePath,
-    workspaceIdentity,
+    recordWorkspacePath,
+    recordWorkspaceIdentity,
+    shellWorkspaceKey,
+    originShellWorkspaceKey,
     lifecycleStatus,
     onDismiss,
   ]);

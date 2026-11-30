@@ -13,7 +13,8 @@
 - 离线语义与自动化一致：到点时 ZCode 必须处于运行状态；错过触发窗口（5 分钟宽限）后按既有 misfire 规则终态化，不补跑、不跨重启补执行。
 - 排期成功后立即清空 composer 正文（与消息提交结算后的清空同一路径），并以 toast 告知排期结果与查看入口；toast 展示的时刻以创建响应的 `nextRunAt`（调度权威）为准，与反馈胶囊一致，不直接回显用户所选时刻（一次性 cron 不含年份，两者可能不一致）。草稿组织意图（项目绑定）不因排期改变。
 - 排期成功后顶栏在时钟按钮右侧显示反馈胶囊（与项目/分支胶囊同排，h-7 圆角胶囊）：默认展示「将于 {time} 执行」，状态变化后跟随权威回源展示「已暂停，到点不执行」/「已执行」/「执行失败」。胶囊提供「查看」（跳转自动化主视图，复用侧栏入口路由）与「关闭」（仅隐藏胶囊，不删除任务）。解决「toast 转瞬即逝、排期后看不到什么时候执行」的问题。
-- 反馈胶囊是会话级 UI 反馈：shell 只持有 automationId 指针与创建响应的首帧投影；展示内容以 `agentService.listAutomations` 回源为准（挂载立即 + 窗口 focus + 非终态每 30 秒），终态后停止轮询。记录被删除（含切换 workspace 后回源 miss）自动隐藏并清指针；新排期覆盖旧胶囊；不跨重启持久化。取消任务本身仍在列表暂停/删除。
+- 反馈胶囊是会话级 UI 反馈：shell 只持有 automationId 指针与创建响应的首帧投影；展示内容以 `agentService.listAutomations` 回源为准（挂载立即 + 窗口 focus + 非终态每 30 秒），终态后停止轮询。回源按记录自身的落库 scope（创建响应的 `workspacePath`/`workspaceIdentity`）查询：草稿绑定项目时 `prepareProjectExecution` 会剥掉 identity 并以项目主 root 落库，记录 scope 与 shell 工作区可能不同（桌面远程 workspace 必然不同），按 shell scope 查询会把 scope 不匹配误判成删除。
+- 「记录被删除」与「切换 workspace」是两种独立判定：前者是记录同 scope 回源 miss，后者比较当前 shell 与排期时 shell 的 identity key 快照（`workspaceIdentity?.trim() || workspacePath`）；两者都自动隐藏并清指针。不能用 shell key 与记录 key 比较判定切换——项目覆写使两者创建时就可能合法不等。新排期覆盖旧胶囊；不跨重启持久化。取消任务本身仍在列表暂停/删除。
 - 排期产生的条目出现在侧栏「定时任务」列表（复用一次性卡片展示），用户可在列表中暂停/删除以取消执行；composer 不保留第二个任务列表，不复制调度状态。
 - 创建走 `agentService.createAutomation`（host 内 `AutomationService`），不经 `automationManagementStore`：该 store 面向管理页视图 state，其 `workspacePath` 依赖管理页初始化，composer 场景不能依赖它。20 条上限等服务校验以服务层事务为权威，UI 捕获错误码 toast。
 - workspace 绑定使用当前草稿上下文：`workspacePath` / `workspaceIdentity` / `projectId`（有项目绑定时），保证到点在当前项目目录创建任务。
@@ -38,8 +39,9 @@
 排期成功后的反馈胶囊
   createAutomation 返回 ZCodeAutomation（含 nextRunAt / lifecycleStatus）
   -> shell 记录指针 + 首帧投影，顶栏渲染反馈胶囊（将于 {time} 执行）
-  -> 胶囊 挂载/focus/30s：listAutomations 回源刷新展示（active 显示时间；paused/completed/failed 显示对应状态）
-  -> 回源 miss（已删除/切换 workspace）：清指针，胶囊自动消失
+  -> 胶囊 挂载/focus/30s：按记录落库 scope listAutomations 回源刷新展示（active 显示时间；paused/completed/failed 显示对应状态）
+  -> 记录同 scope 回源 miss（已删除）：清指针，胶囊自动消失
+  -> 当前 shell identity key ≠ 排期时快照（切换 workspace）：清指针，胶囊自动消失
   -> 「查看」：handleOpenAutomations；「关闭」：仅清指针
 
 到点执行（复用现有链路，无改动）
@@ -61,3 +63,4 @@
 8. 回到草稿胶囊仍在；在列表暂停该任务后回到草稿，胶囊跟随展示暂停态（`data-lifecycle=paused`）。
 9. 在列表删除该任务后回到草稿，胶囊自动消失。
 10. 点「关闭」胶囊消失，但列表任务仍在（关闭 ≠ 删除）。
+11. 记录落库 scope 与 shell 工作区不同（草稿绑定项目且项目主 root ≠ shell 目录，或桌面远程 workspace）：排期后胶囊持续存在、不因 scope 不匹配消失；切换到其他 workspace 后胶囊消失。现有 E2E 仅覆盖本地单 root（scope 重合）；scope 不匹配路径需远程/多 root fixture，本轮以代码链路验证，自动化覆盖待补。
