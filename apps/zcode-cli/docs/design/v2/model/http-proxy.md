@@ -50,7 +50,7 @@ No Proxy 对以上代理来源都生效，支持 `*`、精确 host、host:port�
   匹配；配置接口自身使用独立 `HttpClientPort`，不得进入 routing 形成递归。
 - 无代理配置或命中显式 No Proxy 时继续使用原生 `fetch`。
 - 启用代理时通过 adapter 层统一 fetch 转发，保留响应流，避免破坏 streaming。
-- 当命中了自定义 CA 配置时，adapter 必须确保直连 HTTPS、HTTPS proxy 和 HTTP CONNECT 路径都使用同一份额外信任链。
+- 当命中了自定义 CA 配置时，adapter 必须确保直连 HTTPS、HTTPS proxy 和 HTTP CONNECT 路径都使用同一份额外信任链。Node `tls.ca` 是替换语义而非追加：额外信任链必须与 Node 内置根合并（自定义 CA 追加在默认根之后），不得只传自定义 CA——否则未被代理重签的公网证书端点（如内网网关的公网 CA 证书）会整体失去信任链。
 - Desktop main 必须在创建首个窗口前把 Electron 网络策略独立应用到 `defaultSession` 与 `persist:zcode-embedded-browser`：设置页存在 `httpProxy` 时两个 Session 都使用 `session.setProxy({ mode: "fixed_servers", proxyRules, proxyBypassRules })`，其中 `proxyBypassRules` 来自 `httpProxyNoProxy`；留空时 `defaultSession` 使用 `mode: "direct"`，`persist:zcode-embedded-browser` 使用 `mode: "system"`，并在更新策略后关闭旧连接池。留空时不下发 `proxyBypassRules`——bypass 规则只对 `fixed_servers` 有意义，`system` 模式的例外列表由 OS 自己维护。两个 Session 中任意一个应用失败都不得阻止另一个继续配置；配置变更只保证下次应用启动生效，设置页必须提示用户重启。
 - Desktop Window Host 必须把其托管的 proxy-aware transport 作为 `RemoteAssetNetworkPort` 注入 desktop-attached remote 部署。manifest、组件归档和进度 `HEAD` 不得在 transport 缺失或失败时回退裸 `fetch`；standalone server 未注入该 port 时保持原有直连合同。
 - Chromium Session 的自定义 CA 不读取 `NODE_EXTRA_CA_CERTS`。仅当设置页存在 `httpProxyCaCertPath` 时，main 进程读取 PEM bundle，并分别用两个 Session 的 `setCertificateVerifyProc` 对链路中包含该 CA 的证书放行；留空时恢复 Chromium 默认校验。

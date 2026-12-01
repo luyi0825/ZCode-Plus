@@ -16,6 +16,7 @@ import {
 } from "@zcode/contracts";
 import {
   loadTlsCaCertificates,
+  mergeTlsCaWithRootCertificates,
   resolveProxyForRequest,
   resolveWebFetchProxyForRequest,
 } from "../network/http-config.js";
@@ -246,17 +247,18 @@ function createRequestAgent(
   signal: AbortSignal,
 ): http.Agent | undefined {
   if (proxyUrl) {
+    const ca = tlsCaCertificates ? mergeTlsCaWithRootCertificates(tlsCaCertificates) : undefined;
     return new ProxyAgent({
-      ca: tlsCaCertificates,
+      ca,
       // CONNECT 返回前 ClientRequest.destroy 不持有 socket；让取消同时关闭代理连接。
       signal,
       getProxyForUrl: () => proxyUrl,
-      httpsAgent: tlsCaCertificates ? new https.Agent({ ca: tlsCaCertificates }) : undefined,
+      httpsAgent: ca ? new https.Agent({ ca }) : undefined,
     }) as unknown as http.Agent;
   }
 
   if (url.protocol === "https:" && tlsCaCertificates) {
-    return new https.Agent({ ca: tlsCaCertificates });
+    return new https.Agent({ ca: mergeTlsCaWithRootCertificates(tlsCaCertificates) });
   }
 
   return undefined;

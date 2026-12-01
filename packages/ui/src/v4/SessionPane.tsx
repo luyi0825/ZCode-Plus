@@ -6424,6 +6424,7 @@ export function SessionPane({
       gitDirtyFileCount={gitDirtyFileCount}
       gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
       gitWorktreeChangeSummary={gitWorktreeChangeSummary}
+      gitWorktreeRoot={sessionWorktreeRoot}
       activeTaskChangeSummary={activeTaskChangeSummary}
       goal={selectionSideChat ? null : (snapshot?.goal ?? null)}
       plan={snapshot?.plan ?? null}

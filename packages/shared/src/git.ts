@@ -239,7 +239,8 @@ export type ManagedWorktreeErrorCode =
   | "merge-target-dirty"
   | "merge-target-detached"
   | "merge-nothing"
-  | "merge-conflict";
+  | "merge-conflict"
+  | "merge-branch-checked-out";
 
 export interface ManagedWorktreeError {
   code: ManagedWorktreeErrorCode;
@@ -289,10 +290,46 @@ export type RemoveManagedWorktreeResult = { ok: true } | { ok: false; error: Man
 /** 合并执行方式：fast-forward 直接推进目标分支；merge 生成合并提交。两者都算成功。 */
 export type ManagedWorktreeMergeMode = "fast-forward" | "merge";
 
-/** 把 worktree 的提交合并回主 checkout 当前分支的结果（docs/git/worktree.md §3.13）。 */
+/** 把 worktree 的提交合并回目标分支的结果（docs/git/worktree.md §3.13）。 */
 export type MergeManagedWorktreeResult =
   | { ok: true; mode: ManagedWorktreeMergeMode; mergedCount: number }
+  | { ok: false; error: ManagedWorktreeError; conflictFiles?: string[] };
+
+/**
+ * 一次进行中的 AI 合并（docs/git/worktree.md §3.14）：冲突现场在隔离的合并 worktree 中，
+ * 记录只在 Host 内存（同创建记录）；AI 完成合并提交后经用户「完成合入」推进目标分支。
+ */
+export interface ManagedWorktreeAiMerge {
+  id: string;
+  projectId: string;
+  /** 发起合并的源 worktree 根目录。 */
+  sourceWorktreePath: string;
+  /** 合并完成后合入的目标分支。 */
+  targetBranch: string;
+  /** 隔离的合并现场 worktree 根目录（从目标分支检出）。 */
+  mergeWorktreePath: string;
+  /** 在合并现场解冲突的 AI 会话 ID。 */
+  sessionId: string;
+  /** 用户的合并规则提示词；空 = 默认模板（§3.14）。 */
+  prompt: string | null;
+  createdAt: number;
+  /** 现场实时状态（读取时计算）：冲突未解完 / 已提交可合入 / 目录已不存在。 */
+  scenePhase: "conflicted" | "committed" | "missing";
+}
+
+export type StartManagedWorktreeAiMergeResult =
+  | { ok: true; aiMerge: ManagedWorktreeAiMerge }
   | { ok: false; error: ManagedWorktreeError };
+
+/** 合并目标分支候选（docs/git/worktree.md §3.13 对话框）：本地分支与它的检出位置。 */
+export interface ManagedWorktreeMergeTarget {
+  /** 本地分支名。 */
+  branch: string;
+  /** 检出该分支的 worktree 根目录；未被任何 checkout 检出时为 null（可作 plumbing 目标）。 */
+  checkedOutPath: string | null;
+  /** 是否为源仓库主 checkout 检出的分支（默认目标，走现有合并路径）。 */
+  isMainCheckout: boolean;
+}
 
 export interface PruneWorktreesRequest {
   sourcePath: string;

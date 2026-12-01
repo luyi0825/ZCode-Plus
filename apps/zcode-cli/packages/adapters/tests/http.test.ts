@@ -6,12 +6,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRootTraceContext, isHttpClientPortError } from "@zcode/contracts";
 import { ZCODE_TOOL_ENV_PASSTHROUGH_ENV_KEY } from "@zcode/shared";
+import { rootCertificates } from "node:tls";
 import {
   createNodeHttpClientAdapter,
   createNodeWebFetchHttpClientAdapter,
 } from "../src/http/index.js";
 import {
   loadTlsCaCertificates,
+  mergeTlsCaWithRootCertificates,
   resolveProxyForRequest,
   resolveWebFetchProxyForRequest,
   resolveTlsCaCertFile,
@@ -650,6 +652,19 @@ describe("NodeHttpClientAdapter", () => {
       noProxyMatched: true,
     });
     expect(resolution.proxyUrl).toBeUndefined();
+  });
+
+  // 修复回归防护：自定义 CA 必须追加而不是替换 Node 内置根，否则未被代理
+  // 重签的公网证书端点（如内网网关的 DigiCert 证书）会整体失去信任链。
+  it("merges custom CA on top of node root certificates", () => {
+    const customCa = Buffer.from("-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n");
+    const merged = mergeTlsCaWithRootCertificates(customCa);
+
+    expect(merged.length).toBe(rootCertificates.length + 1);
+    expect(merged).toContain(customCa);
+    for (const root of rootCertificates) {
+      expect(merged).toContain(root);
+    }
   });
 });
 

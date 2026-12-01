@@ -9,6 +9,7 @@ export {
   type ForkDestinationValue,
 } from "./managedWorktreeContexts.js";
 export { formatManagedWorktreeError } from "./managedWorktreeErrors.js";
+export { describeMergeError, type RowError } from "./mergeErrors.js";
 export { formatWorktreeLabel } from "./worktreeLabel.js";
 export { useWorktreeSupport, type WorktreeSupport } from "./useWorktreeSupport.js";
 export {

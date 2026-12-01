@@ -520,12 +520,43 @@ const enUS: Record<string, string> = {
   "git.managedWorktree.dialog.error.mergeDirty":
     "The worktree has uncommitted changes. Commit or stash them before merging",
   "git.managedWorktree.dialog.error.mergeTargetDirty":
-    "The main checkout has uncommitted changes. Commit or stash them before merging",
+    "The main checkout's uncommitted changes overlap the merge. Commit or stash those files first",
   "git.managedWorktree.dialog.error.mergeTargetDetached":
     "The main checkout is detached; there is no branch to merge into",
   "git.managedWorktree.dialog.error.mergeNothing": "Nothing to merge",
   "git.managedWorktree.dialog.error.mergeConflict":
     "The merge has conflicts. Resolve them manually in the main checkout",
+  "git.managedWorktree.dialog.error.branchCheckedOut":
+    "The target branch is checked out by another worktree and cannot be merged into",
+  "git.managedWorktree.mergeDialog.entry": "Merge into branch…",
+  "git.managedWorktree.mergeDialog.title": "Merge into branch",
+  "git.managedWorktree.mergeDialog.description": "Merge this worktree's commits into the selected branch",
+  "git.managedWorktree.mergeDialog.targetLabel": "Target branch",
+  "git.managedWorktree.mergeDialog.mainCheckoutTag": "Current main branch",
+  "git.managedWorktree.mergeDialog.targetCheckedOut": "Checked out by a worktree",
+  "git.managedWorktree.mergeDialog.mergeAction": "Merge",
+  "git.managedWorktree.mergeDialog.mergedToast": "Merged {count} commits",
+  "git.managedWorktree.mergeDialog.loadFailed": "Couldn't load target branches",
+  "git.managedWorktree.mergeDialog.errorGeneric": "Merge failed",
+  "git.managedWorktree.mergeDialog.conflictTitle": "The merge has {count} conflicting files",
+  "git.managedWorktree.mergeDialog.aiPromptLabel": "Merge rules (optional; empty uses the default)",
+  "git.managedWorktree.mergeDialog.aiPromptPlaceholder":
+    "For example: keep both sides' changes; on conflicting logic, prefer the target branch",
+  "git.managedWorktree.mergeDialog.aiStart": "Let AI merge",
+  "git.managedWorktree.mergeDialog.aiStartedToast": "AI merge task created",
+  "git.managedWorktree.mergeDialog.aiSessionHint":
+    "The AI merge task is in the task list; keep tracking it from the sidebar",
+  "git.managedWorktree.mergeDialog.backToSelect": "Back to branch selection",
+  "git.managedWorktree.mergeDialog.aiCardTitle": "AI merge in progress",
+  "git.managedWorktree.mergeDialog.aiCardWaiting":
+    "AI is resolving conflicts; come back and press Finalize when it finishes",
+  "git.managedWorktree.mergeDialog.aiCardReady": "AI finished the merge commit; ready to merge into the branch",
+  "git.managedWorktree.mergeDialog.aiCardMissing":
+    "The merge scene no longer exists; clean it up in the Worktrees dialog",
+  "git.managedWorktree.mergeDialog.aiCardOpenSession": "Open merge task",
+  "git.managedWorktree.mergeDialog.aiCardPrompt": "Merge rules",
+  "git.managedWorktree.mergeDialog.aiFinalize": "Finalize merge",
+  "git.managedWorktree.mergeDialog.aiFinalizedToast": "Merged {count} commits",
   "git.managedWorktree.dialog.confirm.title": "Delete worktree {name}?",
   "git.managedWorktree.dialog.confirm.directory": "The worktree directory will be deleted.",
   "git.managedWorktree.dialog.confirm.ignored":

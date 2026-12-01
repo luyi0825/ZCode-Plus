@@ -18,6 +18,7 @@ import type {
   VirtualProject,
 } from "@/project-sidebar/contract.js";
 import { useManagedWorktreeList } from "@/project-sidebar/useManagedWorktrees.js";
+import { describeMergeError } from "@/managed-worktrees/index.js";
 import {
   Dialog,
   DialogContent,
@@ -83,19 +84,6 @@ function describeRemoveError(intl: ZCodeIntl, error: ManagedWorktreeError): RowE
   if (error.code === "worktree-in-use" && error.detail === "removing")
     return { message: msg("error.removing") };
   if (error.code === "session-close-failed") return { message: msg("error.sessionClose") };
-  return { message: msg("error.generic"), detail: error.detail || error.code };
-}
-
-/** 合并回当前分支的错误文案（docs/git/worktree.md §3.13）；merge-conflict 的 detail 含冲突文件与命令。 */
-function describeMergeError(intl: ZCodeIntl, error: ManagedWorktreeError): RowError {
-  const msg = (id: string) => intl.formatMessage({ id: `git.managedWorktree.dialog.${id}` });
-  if (error.code === "merge-dirty") return { message: msg("error.mergeDirty") };
-  if (error.code === "merge-target-dirty") return { message: msg("error.mergeTargetDirty") };
-  if (error.code === "merge-target-detached")
-    return { message: msg("error.mergeTargetDetached") };
-  if (error.code === "merge-nothing") return { message: msg("error.mergeNothing") };
-  if (error.code === "merge-conflict")
-    return { message: msg("error.mergeConflict"), detail: error.detail };
   return { message: msg("error.generic"), detail: error.detail || error.code };
 }
 
@@ -269,6 +257,8 @@ function WorktreeRow({
   const merge = worktree.state === "ok" ? worktree.merge : null;
   // 主 checkout detached 时没有合并落点：按钮保留但禁用，提示原因（§3.13 表格第 2 行）。
   const mergeTargetDetached = merge !== null && merge.targetBranch === null;
+  // 按钮上的合并目标：detached 时退回短 SHA，保持按钮文字有落点。
+  const mergeTargetLabel = merge?.targetBranch ?? (merge?.targetHead ?? "").slice(0, 7);
   const openInEditor = async () => {
     if (!editor) return;
     const result = await platform.openInEditor(editor.id, worktree.path, {
@@ -345,13 +335,7 @@ function WorktreeRow({
         <TaskActions tasks={worktree.tasks} onOpenTask={onOpenTask} />
         {merge && merge.ahead > 0 && !worktree.creating ? (
           <ControlHintTooltip
-            title={
-              mergeTargetDetached
-                ? msg("mergeTargetDetached")
-                : msg("merge", {
-                    branch: merge.targetBranch ?? (merge.targetHead ?? "").slice(0, 7),
-                  })
-            }
+            title={mergeTargetDetached ? msg("mergeTargetDetached") : msg("merge", { branch: mergeTargetLabel })}
           >
             <Button
               type="button"
@@ -369,9 +353,7 @@ function WorktreeRow({
               }}
             >
               {merging ? <Spinner className="size-3.5" /> : null}
-              {msg("merge", {
-                branch: merge.targetBranch ?? (merge.targetHead ?? "").slice(0, 7),
-              })}
+              {msg("merge", { branch: mergeTargetLabel })}
             </Button>
           </ControlHintTooltip>
         ) : null}

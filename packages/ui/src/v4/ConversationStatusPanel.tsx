@@ -31,6 +31,7 @@ import {
   CircleIcon,
   FileDiffIcon,
   GitBranchIcon,
+  GitMergeIcon,
   GoalIcon,
   ListChecksIcon,
   PauseIcon,
@@ -61,6 +62,11 @@ import type {
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { GitStatusRepositoryContext } from "@/hooks/useGitRepository.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { resolveLocalProjectForWorkspace } from "@/git-action-menu/display.js";
+import { WorktreeMergeDialog } from "@/managed-worktrees/WorktreeMergeDialog.js";
+import { toast } from "@/components/ui/toast.js";
+import { logger } from "@/logger.js";
 import { Button } from "@/components/ui/button.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
@@ -346,6 +352,11 @@ export interface ConversationStatusPanelProps {
   parentSessionId?: string;
   onRefreshGit?: () => void;
   onOpenGitReview?: (sourceId?: GitChangeSourceId) => void;
+  /**
+   * 任务 cwd 所在的受管 worktree 根目录（docs/git/worktree.md §3.13）：存在时 Git 胶囊
+   * 显示「合并回分支…」入口，打开合并对话框（可选目标分支、冲突可让 AI 合并，§3.14）。
+   */
+  gitWorktreeRoot?: string | null;
   onPauseGoal?: () => void;
   onResumeGoal?: () => void;
   onOpenBackgroundBash?: (work: BackgroundWorkSummary) => void;
@@ -1010,12 +1021,40 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   const capsuleContext = useContext(StatusCapsuleContext);
   const isOfficeMode = useIsOfficeMode();
   const repository = useContext(GitStatusRepositoryContext);
+  const baseWorkspaceServices = useBaseWorkspaceServices();
+  const [worktreeMergeOpen, setWorktreeMergeOpen] = useState(false);
+  const [worktreeMergeProjectId, setWorktreeMergeProjectId] = useState<string | null>(null);
+  // 打开合并对话框时解析会话 workspace 所属项目（§3.13）：不能用 gitCwd——worktree 位于
+  // 受管根目录下，不在项目 root 内，路径包含匹配会失败。
+  useEffect(() => {
+    if (!worktreeMergeOpen) return;
+    let cancelled = false;
+    const resolve = async () => {
+      const projectService = baseWorkspaceServices?.projectService;
+      if (!projectService) return;
+      try {
+        const projects = await projectService.readProjects();
+        const resolved = resolveLocalProjectForWorkspace(projects, props.workspacePath);
+        if (!cancelled && resolved) setWorktreeMergeProjectId(resolved.projectId);
+      } catch (cause) {
+        logger.warn("[status-panel] 解析合并对话框所属项目失败", {
+          workspacePath: props.workspacePath,
+          error: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
+    };
+    void resolve();
+    return () => {
+      cancelled = true;
+    };
+  }, [worktreeMergeOpen, baseWorkspaceServices, props.workspacePath]);
   const {
     workspacePath,
     gitCwd,
     workspaceIdentity,
     gitSummary,
     onRefreshGit,
+    gitWorktreeRoot,
     parentSessionId,
     rootSessionId,
     onCancelBackgroundWork,
@@ -1558,6 +1597,24 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
                   triggerLayout="status-row"
                 />
               ) : null}
+              {/* 受管 worktree 任务显示「合并回分支」入口（docs/git/worktree.md §3.13）：
+                  目标分支可选，冲突可让 AI 合并（§3.14）。 */}
+              {gitWorktreeRoot ? (
+                <Button
+                  data-testid="status-git-merge-worktree"
+                  variant="ghost"
+                  className="h-8 w-full justify-start gap-2 rounded-lg border-0 px-2 text-left text-ui-base"
+                  onClick={() => {
+                    setWorktreeMergeOpen(true);
+                    capsuleContext?.setOpen(null);
+                  }}
+                >
+                  <GitMergeIcon className="size-4" />
+                  <span className="min-w-0 flex-1 text-left">
+                    {intl.formatMessage({ id: "git.managedWorktree.mergeDialog.entry" })}
+                  </span>
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </StatusCapsule>
@@ -1668,6 +1725,29 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   // 打开对话框时 git 胶囊 Popover 会关闭（onModalOpen 通知），胶囊内触发器随之卸载，
   // 对话框留在宿主层才不会被一并销毁而中断提交；与 GitBranchActionsHost 同一设计约束。
   // 条件与原触发器挂载条件对齐（gitSummary + onRefreshGit），避免为 null 场景造兜底分支。
+  // Git 操作对话框（提交 / 推送 / 评审）状态由 GitActionMenuHost 承载在胶囊行外层：
+  // 打开对话框时 git 胶囊 Popover 会关闭（onModalOpen 通知），胶囊内触发器随之卸载，
+  // 对话框留在宿主层才不会被一并销毁而中断提交；与 GitBranchActionsHost 同一设计约束。
+  // 条件与原触发器挂载条件对齐（gitSummary + onRefreshGit），避免为 null 场景造兜底分支。
+  // 合并回分支对话框同一宿主层（§3.13 Git 面板入口）。
+  const worktreeMergeDialog =
+    worktreeMergeOpen &&
+    gitWorktreeRoot &&
+    worktreeMergeProjectId &&
+    baseWorkspaceServices?.managedWorktreeService ? (
+      <WorktreeMergeDialog
+        service={baseWorkspaceServices.managedWorktreeService}
+        projectId={worktreeMergeProjectId}
+        workspacePath={workspacePath}
+        {...(workspaceIdentity ? { workspaceIdentity } : {})}
+        worktreePath={gitWorktreeRoot}
+        onClose={() => setWorktreeMergeOpen(false)}
+        onOpenSession={() => {
+          // 跨会话导航归侧栏；这里提示用户从任务列表打开 AI 合并任务（§3.14）。
+          toast(intl.formatMessage({ id: "git.managedWorktree.mergeDialog.aiSessionHint" }));
+        }}
+      />
+    ) : null;
   return gitSummary && onRefreshGit ? (
     <GitActionMenuHost
       workspacePath={gitCwd ?? workspacePath}
@@ -1677,9 +1757,13 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
       onRefreshGit={onRefreshGit}
     >
       {statusCapsuleList}
+      {worktreeMergeDialog}
     </GitActionMenuHost>
   ) : (
-    statusCapsuleList
+    <>
+      {statusCapsuleList}
+      {worktreeMergeDialog}
+    </>
   );
 }
 

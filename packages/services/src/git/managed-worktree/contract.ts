@@ -3,7 +3,9 @@ import type {
   CreateManagedWorktreeResult,
   ListManagedWorktreesRequest,
   ListManagedWorktreesResult,
+  ManagedWorktreeError,
   ManagedWorktreeMergeStatus,
+  ManagedWorktreeMergeTarget,
   ManagedWorktreeStartRefs,
   MergeManagedWorktreeResult,
   PruneWorktreesRequest,
@@ -56,12 +58,45 @@ export interface GitWorktreeRepo {
     worktrees: ReadonlyArray<{ path: string; head: string | null }>;
   }): Promise<ManagedWorktreeMergeStatusItem[]>;
   /**
-   * 把 worktree 的提交合并回主 checkout 当前检出的分支（docs/git/worktree.md §8.4）。
-   * 前置检查按 §3.13 表格顺序返回结构化错误；detached 的 worktree 先建 `zcode/wt-<bucket>`
-   * 分支引用防止提交被 GC 丢弃。merge 在主 checkout 上执行。
+   * 把 worktree 的提交合并回目标分支（docs/git/worktree.md §3.13、§8.4）。
+   * targetBranch 缺省/null = 主 checkout 当前检出分支（主 checkout 上 `git merge`）；
+   * 指定其他本地分支时该分支必须未被主 checkout 以外的 worktree 检出（plumbing 合并，
+   * 不经过任何工作区）。前置检查按 §3.13 表格顺序返回结构化错误；detached 的 worktree
+   * 先建 `zcode/wt-<bucket>` 分支引用防止提交被 GC 丢弃。
    */
-  mergeIntoCurrentBranch(request: {
+  mergeIntoBranch(request: {
     sourcePath: string;
     worktreePath: string;
+    targetBranch?: string | null;
+  }): Promise<MergeManagedWorktreeResult>;
+  /** 合并对话框的目标分支候选：本地分支与各自检出位置（§3.13）。非仓库返回 null。 */
+  listMergeTargetBranches(request: {
+    sourcePath: string;
+  }): Promise<ManagedWorktreeMergeTarget[] | null>;
+  /**
+   * 在合并现场 worktree 中对源 worktree 的 HEAD 执行 `git merge` 制造冲突现场（§3.14）。
+   * 先给源 HEAD 打防丢引用（detached 时 zcode/wt-<bucket>）。冲突时现场保留
+   * （conflictFiles 列出冲突文件）；竞态下无冲突时 merge 已完成，conflictFiles 为空。
+   * 非冲突失败时 abort 清场并返回 git-failed。
+   */
+  startConflictedMerge(request: {
+    mergeWorktreePath: string;
+    sourceWorktreePath: string;
+  }): Promise<
+    { ok: true; sourceHead: string; conflictFiles: string[] } | { ok: false; error: ManagedWorktreeError }
+  >;
+  /** 合并现场的事实状态（§3.14）：MERGE_HEAD 是否存在（冲突未解完）与 HEAD 的父提交。 */
+  readMergeSceneState(request: {
+    worktreePath: string;
+  }): Promise<{ merging: boolean; parents: string[] } | null>;
+  /**
+   * 把合并现场 worktree 的 HEAD 合入目标分支（§3.14「完成合入」）：
+   * 目标被主 checkout 检出时在主 checkout 上 fast-forward（含重叠检查）；
+   * 未检出时 `update-ref`。现场本身的删除由编排层走 removeWorktree。
+   */
+  applyMergeScene(request: {
+    sourcePath: string;
+    mergeWorktreePath: string;
+    targetBranch: string;
   }): Promise<MergeManagedWorktreeResult>;
 }

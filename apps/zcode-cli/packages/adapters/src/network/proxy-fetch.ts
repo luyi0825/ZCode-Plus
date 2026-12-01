@@ -3,6 +3,7 @@ import https from "node:https";
 import { ProxyAgent } from "proxy-agent";
 import {
   loadTlsCaCertificates,
+  mergeTlsCaWithRootCertificates,
   resolveProxyUrlForRequest,
   resolveTlsCaCertFile,
 } from "./http-config.js";
@@ -210,16 +211,18 @@ function createRequestAgent(
 ): http.Agent | https.Agent | ProxyAgent {
   if (options.proxyUrl) {
     return new ProxyAgent({
-      ca: options.ca,
+      ca: options.ca ? mergeTlsCaWithRootCertificates(options.ca) : undefined,
       // CONNECT 返回前 socket 尚未归属 ClientRequest，取消必须抵达建连层。
       signal: options.signal,
       getProxyForUrl: () => options.proxyUrl ?? "",
-      httpsAgent: options.ca ? new https.Agent({ ca: options.ca }) : undefined,
+      httpsAgent: options.ca ? new https.Agent({ ca: mergeTlsCaWithRootCertificates(options.ca) }) : undefined,
     }) as unknown as http.Agent;
   }
 
   if (url.protocol === "https:") {
-    return new https.Agent({ ca: options.ca });
+    // 修复原因：ca 是替换语义，必须与 Node 内置根合并（见 mergeTlsCaWithRootCertificates），
+    // 否则模型 provider 请求只信自定义 CA，公网证书端点全部 MODEL_TLS_VALIDATION_FAILED。
+    return new https.Agent({ ca: options.ca ? mergeTlsCaWithRootCertificates(options.ca) : undefined });
   }
   return new http.Agent();
 }
