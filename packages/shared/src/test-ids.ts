@@ -859,6 +859,12 @@ export const TID_DRAFT_SCHEDULE_BUTTON = "draft-schedule-button";
 /** 草稿定时执行弹层：目标时刻输入与确认排期按钮 */
 export const TID_DRAFT_SCHEDULE_DATETIME_INPUT = "draft-schedule-datetime-input";
 export const TID_DRAFT_SCHEDULE_CONFIRM = "draft-schedule-confirm";
+/** 草稿定时执行反馈胶囊：排期成功后持续展示执行时间/状态（docs/ui/draft-composer-scheduled-task.md） */
+export const TID_DRAFT_SCHEDULE_FEEDBACK = "draft-schedule-feedback";
+/** 反馈胶囊「查看」：跳转自动化主视图 */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_VIEW = "draft-schedule-feedback-view";
+/** 反馈胶囊「关闭」：仅隐藏胶囊，不删除任务 */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_DISMISS = "draft-schedule-feedback-dismiss";
 export const TID_AUTOMATIONS_LIST = "automations-list";
 /** 定时 / 闲时列表共用的状态筛选胶囊行（全部 / 进行中 / 已完成 / 失败） */
 export const TID_AUTOMATIONS_STATUS_FILTER = "automations-status-filter";

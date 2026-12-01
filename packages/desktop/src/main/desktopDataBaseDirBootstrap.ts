@@ -56,7 +56,12 @@ export function applyEarlyDataBaseDirBootstrap(): string | null {
   delete process.env[ZCODE_SETTINGS_FILE_ENV];
   const plan = resolveEarlyDataBaseDirPlan({
     plusDev: isPlusDevPackagedRuntime,
-    plusDevUserDataDir: resolvePlusDevUserDataDir(),
+    // Bug 原因：app.getPath("appData") 在目录不存在时抛错（E2E 把 USERPROFILE 覆盖到全新
+    // home 且 beforeSession 会重置该目录）。非 Plus Dev 身份在 plan 里提前返回、根本不用
+    // 这个路径（见 resolveEarlyDataBaseDirPlan），此前无条件求值会让主模块加载期抛
+    // "Failed to get 'appData' path"，窗口不创建，所有桌面 E2E 卡在 session 创建。
+    // 改为仅 Plus Dev 身份求值，其余身份传空串，行为与原 plan 完全一致。
+    plusDevUserDataDir: isPlusDevPackagedRuntime ? resolvePlusDevUserDataDir() : "",
     sharedSettingsFile: resolveBootstrapSettingsFile(),
     readDataBaseDir: readBootstrapDataBaseDirFromDisk,
   });

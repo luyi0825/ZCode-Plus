@@ -1511,6 +1511,27 @@ modules:
       ui: .
     owner: conversation
 
+  # draft-schedule：新建任务草稿「定时执行一次」入口与排期反馈胶囊
+  # （docs/ui/draft-composer-scheduled-task.md）；保留现有 v4/composer 入口，以精确 root 登记展示层归属。
+  - id: draft-schedule
+    roots:
+      - packages/ui/src/draft-schedule
+      - packages/ui/src/v4/composer/DraftScheduleButton.tsx
+      - packages/ui/src/v4/composer/DraftScheduleFeedbackCapsule.tsx
+      - packages/ui/src/v4/composer/composerDraftScheduleContext.ts
+      - packages/ui/src/v4/composer/draftScheduleTime.ts
+    managed: true
+    requires: [ ui, shared ]
+    publicEntrypoints:
+      - packages/ui/src/draft-schedule/contract.ts
+      - packages/ui/src/v4/composer/DraftScheduleButton.tsx
+      - packages/ui/src/v4/composer/DraftScheduleFeedbackCapsule.tsx
+      - packages/ui/src/v4/composer/composerDraftScheduleContext.ts
+      - packages/ui/src/v4/composer/draftScheduleTime.ts
+    layers:
+      ui: .
+    owner: conversation
+
   # protocol-session-data：由 architecture:adopt 登记
   - id: protocol-session-data
     roots:

@@ -8606,6 +8606,12 @@ const zhCN: Record<string, string> = {
   "automations.draftSchedule.pastToast": "请选择晚于当前的时间",
   "automations.draftSchedule.successToast":
     "已排期，将于 {time} 自动执行；可在侧栏「自动化」中查看或取消",
+  "automations.draftSchedule.feedback.pending": "将于 {time} 执行",
+  "automations.draftSchedule.feedback.paused": "已暂停，到点不执行",
+  "automations.draftSchedule.feedback.completed": "已执行",
+  "automations.draftSchedule.feedback.failed": "执行失败",
+  "automations.draftSchedule.feedback.view": "查看",
+  "automations.draftSchedule.feedback.dismiss": "关闭提示",
   // 该值会填入“下次运行”模板；使用明确时间短语，避免拼成不通顺的“下次运行 即将”。
   "automations.time.soon": "1 分钟内",
   "automations.time.justNow": "刚刚",

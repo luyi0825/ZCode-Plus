@@ -8499,6 +8499,12 @@ const koKR: Record<string, string> = {
   "automations.draftSchedule.pastToast": "현재 이후의 시간을 선택하세요",
   "automations.draftSchedule.successToast":
     "{time}에 실행되도록 예약했습니다. 사이드바의 자동화에서 관리할 수 있습니다",
+  "automations.draftSchedule.feedback.pending": "{time}에 실행",
+  "automations.draftSchedule.feedback.paused": "일시 중지됨, 예정 시간에 실행 안 함",
+  "automations.draftSchedule.feedback.completed": "실행 완료",
+  "automations.draftSchedule.feedback.failed": "실행 실패",
+  "automations.draftSchedule.feedback.view": "보기",
+  "automations.draftSchedule.feedback.dismiss": "알림 닫기",
   "automations.time.soon": "곧",
   "automations.time.justNow": "방금",
   "automations.time.minutes": "{value}분",
