@@ -37,6 +37,8 @@ coverage/
 z-work/
 openclaw/
 .run-logs/
+# dev 运行日志由进程持续追加，跟踪会不断弄脏工作区、阻塞推送门禁。
+/logs/
 # 旧开发目录：开发版运行时已改名为 .zcode-runtime，老机器上残留的目录仍需忽略，避免误提交 Electron.app 副本。
 .codex-runtime/
 .worktrees/
