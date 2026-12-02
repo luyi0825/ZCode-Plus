@@ -15,15 +15,15 @@ A workflow is drawn as one horizontal **timeline**: a rail, with the script's ph
 **stations** on it, the subagents of each phase as **pills** hanging under their station,
 and the control-flow edges that skip or loop as **arcs** in the air above the rail. Phases
 whose subagents run at the same time stand on parallel **tracks** between a fork and a
-merge. The same timeline appears in three places, and all three build it with one pure
-function,
+merge. The run card under the turn reads the same model vertically (see "The run card");
+every surface builds it with one pure function,
 `buildWorkflowTimeline(graph, run)` (`packages/ui/src/components/workflow-timeline/timeline-model.ts`):
 
 | Surface | What it draws | Run data |
 |---|---|---|
 | The `CreateWorkflow` and `AmendWorkflow` tool rows in the chat | while the model is still writing: the phase line alone, written out by a pen; after that a one-line summary | none |
 | The confirmation window | the full timeline, static, above the collapsed script | none |
-| The run card under the turn (`WorkflowRunDigest`) | the timeline, live: lamps, pills and ink follow the run | `workflowRuns` |
+| The run card under the turn (`WorkflowRunDigest`) | the same model read vertically as a compact phase digest: phases top to bottom, parallel bands bracketed, pills inline; long runs windowed | `workflowRuns` |
 | The run side pane | the same model read vertically as a **spine**: one section per phase, pills as rows, questions under their asker, artifacts at the bottom | `workflowRuns` |
 
 The timeline changes shape during a run in exactly one way: at a **fill**, when the main
@@ -548,8 +548,9 @@ hold the 5.25px arrowhead; at 16 the last segment pointed up by a pixel and the 
 vanished.
 
 **The rows.** `timelineLayout(arcs, bands)` lays the picture out from the top down and is
-pure, so `timelineHeight(model)` can be had without rendering: the run card animates its
-frame between two of these values. There are `R` track rows, 1 without bands and otherwise
+pure, so `timelineHeight(model)` can be had without rendering: the horizontal timeline
+(confirmation window and tool rows) animates its frame between two of these values. There
+are `R` track rows, 1 without bands and otherwise
 the largest track count of any band, at least 2. For each track from the top down the layout
 leaves that track's **air** — 6px for the top row when that air holds no lanes, 0 for the
 others when theirs holds none, else `8 + 26 − 12 + 14 × (lanes − 1)` counted over the arcs of
@@ -1088,7 +1089,7 @@ card — it names a run it neither started nor resumed, and that run's card is a
 transcript where it was launched ("Joining cards to runs").
 
 On the v4 host the joined row is intercepted before the renderer and replaced by the
-summary, because the run card under the turn already draws the live timeline; the
+summary, because the run card under the turn already draws the live phase digest; the
 renderer's own live card remains only for older hosts. The join is by `toolCallId`: the run
 state carries the tool call that started it, and a row whose tool call has a run gets the
 open callback. Rows for `ResumeWorkflowRun` join by run id and render a one-line compact
@@ -1345,24 +1346,49 @@ Both facts still travel in the v4 run state (`resumedFrom`, `supersededBy`), fed
 projection from the `run-started` and `run-settled` progress payloads, so the pane can show
 them; a run outside the projection window shows neither.
 
-The card is expanded by default. When it has a rail, the whole card is a toggle: a click on
-blank space, or Enter/Space with focus, collapses it to header plus phase line (pills
-stripped, stations, arcs and ink kept as a progress overview); clicks on buttons, links,
-form controls and `[role=button]` descendants belong to them. The timeline is built only
-when both the graph and the live run state exist, since a graph with no run would draw a
-finished run as never started. Its stations are not buttons here (they bubble to the
-toggle), pills open transcripts, and the "{n} more" row opens the run pane landed on its
-station (`onOpenRun({ phaseId })`); `⤢` and the chip open the whole run. Below the
-timeline, in both states, an artifact strip shows up to three artifact pills and `+N`
+The card is expanded by default. Its body reads the same `buildWorkflowTimeline` model
+**vertically**, as a compact phase digest: one row per phase from top to bottom, a
+continuous rail through the row lamps. Phases that belong to one parallel band share a
+dashed bracket and are stacked in declaration order; serial phases follow one another
+directly. Subagent pills sit inline on the row, at most three, then a `{n} more` door that
+opens the run pane landed on that phase. The horizontal rail and the arcs live only in the
+confirmation window and the static tool row; the side pane keeps its vertical spine. All
+surfaces still build from the one model, so a run never has two sources of truth.
+
+**Windowing.** A long workflow must not grow the card without bound. When the model has at
+most eight stations, every station is rendered. Above eight, the card renders a **window**
+around the activity: the group (a band, or a single station) containing the first running
+station, else the first failed station, else the first waiting hole, else the last visited
+group, else the first group; one group before and one after it; plus every group that
+contains a running, failed or waiting-hole station. Hidden groups collapse into summary
+rows — earlier, middle and later gaps each read "{count} phases earlier / in between /
+later" and open the run pane landed on the first hidden station. The focus group is always
+expanded, all of its members visible; failures and waiting holes are never hidden, so a
+failure far from the live edge still surfaces. A station holding more than three pills shows three plus
+the `{n} more` door. A fill that wrote stations keeps its **head**: one row with the pen
+mark and the hole's name immediately before the first visible station it wrote, opening the
+run pane landed on that station; the horizontal fill frames and their hover highlight stay
+confirmation-window / tool-row presentation. The card height is therefore bounded by the
+window, not by the workflow's length.
+
+When the card has rows, the whole card remains a toggle: a click on blank space, or
+Enter/Space with focus, collapses it to the header only (no phase rows); clicks on buttons,
+links, form controls and `[role=button]` descendants belong to them. The phase list is built
+only when both the graph and the live run state exist, since a graph with no run would draw
+a finished run as never started. Phase rows are buttons that open the run pane landed on
+their station (`onOpenRun({ phaseId })`) when the host provides that callback; without it
+they bubble to the card toggle. Pills open transcripts; the "{n} more" door opens the pane
+landed on its station. `⤢` and the chip open the whole run. Below the phase list, in both
+states, an artifact strip shows up to three artifact pills and `+N`
 (see `docs/dynamic-workflow/authoring.md` for artifacts); a pill opens its artifact, an
 HTML one straight in the browser tab. A `truncated` run whose node table lists fewer
 instances than the run has (`nodes.length` below the real step count; `truncated` alone is
-not enough, the small collections set it too) grows one subtle line under the timeline,
+not enough, the small collections set it too) grows one subtle line under the phase list,
 "Details shown for {shown} of {total} steps" / 「仅展示 {shown}/{total} 步的详情」, where
 {shown} is the instances the key lists and {total} the run's real step count: the counts
 above it are already the real ones, and the line says that the per-step detail, not the
-run, stopped at the bound. The line belongs to the timeline: the header-only card below has
-no counts for it to qualify and does not carry it. When the run is in the
+run, stopped at the bound. The line belongs to the phase list: the header-only card below
+has no counts for it to qualify and does not carry it. When the run is in the
 projection but the graph is not in the visible row window, the card is a single header line
 with no rail, no detail and no toggle; when the run has been evicted from the projection
 there is no card.

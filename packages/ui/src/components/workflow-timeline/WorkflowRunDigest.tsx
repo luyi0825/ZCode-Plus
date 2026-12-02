@@ -29,7 +29,7 @@ import {
   WorkflowRunSettingsPopover,
   type WorkflowRunSettingsHost,
 } from "./WorkflowRunSettingsPopover.js";
-import { timelineHeight, WorkflowTimeline } from "./WorkflowTimeline.js";
+import { WorkflowRunDigestPhases } from "./WorkflowRunDigestPhases.js";
 import { WorkflowTruncatedNotice } from "./WorkflowTruncatedNotice.js";
 
 /** 下方运行卡默认展开，无箭头但仍可收起；状态由标题表达。 */
@@ -109,16 +109,6 @@ export function WorkflowRunDigest({
     [graph, holeLabels, run],
   );
   const hasRail = model !== undefined && model.stations.length > 0;
-  const shown = useMemo(
-    () =>
-      expanded || !model
-        ? model
-        : {
-            ...model,
-            stations: model.stations.map((station) => ({ ...station, pills: [] })),
-          },
-    [expanded, model],
-  );
   // 去掉箭头不代表取消折叠。仅空白区域切换，子控件继续执行各自的操作。
   const hitsControl = (target: EventTarget | null, root: HTMLElement) => {
     const control =
@@ -260,32 +250,23 @@ export function WorkflowRunDigest({
         }
         {...(onOpenRun === undefined ? {} : { onOpenDetails: () => onOpenRun() })}
       />
-      {shown === undefined || !hasRail ? null : (
-        // 收起时只隐藏代理，保留阶段线作为运行进度概览。
+      {model === undefined || !hasRail ? null : (
+        // 收起态只留表头；阶段行本身是打开侧栏的入口，药丸各自开自己的 transcript。
         <div
-          className={cn("wf-digest-plot overflow-hidden")}
+          className="overflow-hidden"
           data-testid="workflow-digest-plot"
-          style={{ height: timelineHeight(shown) + 8 }}
         >
-          <WorkflowTimeline
-            className="py-1"
-            model={shown}
-            {...(onOpenPill === undefined ? {} : { onOpenPill })}
-            {...(onOpenWorkspace === undefined ? {} : { onOpenWorkspace })}
-            {...(onOpenRun === undefined
-              ? {}
-              : {
-                  onOpenMore: (station) => onOpenRun({ phaseId: station.id }),
-                  // 补全的头：开侧板、落到它写下的第一站（那一站的节头就是补全的标题）。
-                  onOpenFill: (fill) => {
-                    const first = shown.stations[fill.from];
-                    if (first !== undefined) onOpenRun({ phaseId: first.id });
-                  },
-                })}
-          />
+          {expanded ? (
+            <WorkflowRunDigestPhases
+              model={model}
+              {...(onOpenPill === undefined ? {} : { onOpenPill })}
+              {...(onOpenRun === undefined ? {} : { onOpenRun })}
+              {...(onOpenWorkspace === undefined ? {} : { onOpenWorkspace })}
+            />
+          ) : null}
         </div>
       )}
-      {/* 时间线下的那一句「仅展示 n/m 步的详情」：表头的计数已经是真实步数，这一行只说
+      {/* 阶段清单下的那一句「仅展示 n/m 步的详情」：表头的计数已经是真实步数，这一行只说
           停在界上的是**详情**。收起态也在——它解释的是上面那些数，不是药丸。
           没有轨道的卡（行窗口里翻不到发起行）按规范是**单行**，也没有任何计数可供限定，
           这一句跟着一起缺席。 */}

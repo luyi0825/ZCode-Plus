@@ -6942,6 +6942,12 @@ const zhCN: Record<string, string> = {
   "taskList.workflowRun.holeWaiting": "{name} · 等待补全",
   "chat.toolCall.workflow.digest.showAgents": "显示子代理",
   "chat.toolCall.workflow.digest.hideAgents": "隐藏子代理",
+  "chat.toolCall.workflow.digest.parallel": "并行组 · 同时执行",
+  "chat.toolCall.workflow.digest.gap.earlier": "更早的 {count} 个阶段",
+  "chat.toolCall.workflow.digest.gap.middle": "中间的 {count} 个阶段",
+  "chat.toolCall.workflow.digest.gap.later": "更晚的 {count} 个阶段",
+  "chat.toolCall.workflow.digest.gapOpen": "查看 {count} 个阶段",
+  "chat.toolCall.workflow.digest.openPhase": "查看阶段 {name}",
   // ── 完成卡──
   // 种类词、状态词与产物文案复用既有词汇表；这里只有四格的标签与「拿不到」的无障碍名。
   "chat.toolCall.workflow.completion.time": "时间",

@@ -44,17 +44,14 @@ describe("动态工作流 · 留白", () => {
     const digest = await $(RUN_DIGEST);
     await digest.waitForDisplayed({ timeout: 120000 });
 
-    // 留白站：虚线灯 + 名字（类型不上界面）；触到它的轨道段是虚线；尾巴留白之后有 40px 残段。
+    // 留白站：虚线灯 + 名字（类型不上界面）；纵向清单里它是一行，等待时描边换警示色。
     const holeStation = await digest.$(
       '[data-testid="workflow-timeline-station"][data-station-hole]',
     );
     await holeStation.waitForDisplayed({ timeout: 60000 });
     expect(await holeStation.getText()).toContain("决定分组");
     expect(await holeStation.getText()).not.toContain("Plan");
-    await expect(
-      digest.$('[data-testid="workflow-timeline-rail"][data-rail-dashed="true"]'),
-    ).toBeExisting();
-    await expect(digest.$('[data-testid="workflow-timeline-tail-stub"]')).toBeExisting();
+    await expect(holeStation.$(".wf-lamp-hole")).toBeExisting();
 
     // 到达：灯换警示色描边、元数据写「等待补全」、表头长出笔芯片；灯不搏动。
     await browser.waitUntil(
@@ -94,27 +91,6 @@ describe("动态工作流 · 留白", () => {
   it("DWH-03 补全接进 run：补全行说「留白已补全」，卡长出头与新站，通知行翻成「留白已补全」", async function () {
     this.timeout(240000);
     await waitForV4Pane((pane) => !pane.canStop, "留白通知回复未结束", 30000);
-    // 两秒新鲜态是视觉瞬态；在真实操作前观察 DOM，不靠加延时或抢时序截图。
-    await browser.execute(() => {
-      const probe = window as Window & { __dwhFreshSeen?: boolean };
-      probe.__dwhFreshSeen = false;
-      const observer = new MutationObserver(() => {
-        if (
-          document.querySelector(
-            '[data-testid="workflow-timeline-fill-frame"][data-fill-fresh="true"]',
-          )
-        ) {
-          probe.__dwhFreshSeen = true;
-          observer.disconnect();
-        }
-      });
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["data-fill-fresh"],
-      });
-    });
     await sendV4Prompt("E2E_DWH_FILL_NOW 补全决定分组，加入收集和分组两个阶段，继续等评判。");
     await browser.waitUntil(
       async () =>
@@ -141,37 +117,13 @@ describe("动态工作流 · 留白", () => {
     );
 
     const digest = await $(RUN_DIGEST);
-    const head = await digest.$('[data-testid="workflow-timeline-fill-head"]');
+    // 纵向卡把补全画成一行“笔 + 留白名”的头，悬在它写下的第一站之前；卡上不再有横向框的悬停态。
+    const head = await digest.$('[data-testid="workflow-digest-fill-head"]');
     await head.waitForDisplayed({ timeout: 60000 });
     expect(await head.getText()).toContain("决定分组");
-    // 刚接进 run 的两秒里框自己画一遍（警示色的一笔）；之后只在指针落在头上时画出。
-    expect(
-      await browser.execute(() => (window as Window & { __dwhFreshSeen?: boolean }).__dwhFreshSeen),
-    ).toBe(true);
-    await browser.waitUntil(
-      async () =>
-        !(await digest
-          .$('[data-testid="workflow-timeline-fill-frame"][data-fill-fresh="true"]')
-          .isExisting()),
-      { timeout: 10000, timeoutMsg: "框的新鲜态没有在两秒后退去" },
-    );
-    // 站不点亮任何东西：指针落在补全写下的站上，框不画。
     await (
       await digest.$(`[data-testid="workflow-timeline-station"][data-fill="${DECIDE_HOLE_ID}"]`)
-    ).moveTo();
-    await expect(
-      digest.$('[data-testid="workflow-timeline-fill-frame"][data-fill-on="true"]'),
-    ).not.toBeExisting();
-    // 头点亮它自己的框，而且只有这一个。
-    await head.moveTo();
-    await expect(
-      digest.$(
-        `[data-testid="workflow-timeline-fill-frame"][data-fill-frame="${DECIDE_HOLE_ID}"][data-fill-on="true"]`,
-      ),
-    ).toBeExisting();
-    expect(
-      await digest.$$('[data-testid="workflow-timeline-fill-frame"][data-fill-on="true"]'),
-    ).toHaveLength(1);
+    ).waitForDisplayed({ timeout: 10000 });
     // 第一处已补全，run 立即到达第二处；仍有一处待补全，不能要求全局芯片消失。
     await expect(digest.$('[data-testid="workflow-digest-holes"]')).toHaveText(
       expect.stringContaining("1 处留白待补全"),
@@ -190,7 +142,7 @@ describe("动态工作流 · 留白", () => {
   it("DWH-04 侧板：留白节头、等待体，补全后的标题行（它是框的头）与不缩进的补全节；侧栏运行行写「评判 · 等待补全」", async function () {
     this.timeout(120000);
     const digest = await $(RUN_DIGEST);
-    await (await digest.$('[data-testid="workflow-timeline-fill-head"]')).click();
+    await (await digest.$('[data-testid="workflow-digest-fill-head"]')).click();
     const heading = await $('[data-testid="workflow-run-fill-heading"]');
     await heading.waitForDisplayed({ timeout: 60000 });
     expect(await heading.getText()).toContain("决定分组");

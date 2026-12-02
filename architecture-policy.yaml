@@ -2899,3 +2899,13 @@ exceptions:
       - packages/ui/src/settings/model-provider-section/ProviderHeaders.ts
       - packages/ui/src/settings/model-provider-section/ProviderHeadersSection.tsx
     reason: 模型供应商自定义请求头（docs/model-provider-custom-headers.md）按既有 model-provider-section 表单结构拆分纯逻辑与行编辑器，写入仍走 ProviderDraftSave 的稀疏 Personal Overlay；不新增状态 owner 或模块边界，接管 packages/ui/src/settings 需要单独的模块边界重构。
+  - id: workflow-digest-phases-vertical-card
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/components/workflow-timeline/WorkflowRunDigestPhases.tsx
+    reason: 会话内运行卡改为纵向阶段清单（docs/dynamic-workflow/presentation.md「The run card」，2026-12-02）：在既有 workflow-timeline 目录内新增渲染组件，读同一份 buildWorkflowTimeline 模型，不新增 owner、协议或跨层导入；接管整个 ui 未受管模块不在本次范围内。
+  - id: workflow-digest-window-plan
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/components/workflow-timeline/digest-window.ts
+    reason: 运行卡的阶段窗口是 buildWorkflowTimeline 模型的纯函数投影（≤ 8 站全量，长流程保留当前组 + 前后各一组，失败 / 等待补全始终可见），不碰 React / DOM，也不维护第二份执行事实；目录与模块边界不变，接管整个 ui 未受管模块不在本次范围内。
