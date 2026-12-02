@@ -3354,11 +3354,6 @@ function ConversationComposerImpl({
           ) : null}
         </div>
       ) : null}
-      {/* 会话定时发送持久胶囊（session-scheduled-send.md）：surface=本会话 id 才归属本 pane；
-          flex 容器让 pill 收缩到内容宽度，避免被列容器拉成整行横条。 */}
-      {scheduleFeedbackBanner ? (
-        <div className="flex w-full min-w-0 items-center">{scheduleFeedbackBanner}</div>
-      ) : null}
       {/* 与横幅实际渲染条件一致，仅隐藏入口，不清除任务状态。 */}
       {!visibleError && initialization?.status !== "failed" ? (
         <ComposerStatusRow key={JSON.stringify([workspaceIdentity, workspacePath, sessionId])}>
@@ -3394,6 +3389,13 @@ function ConversationComposerImpl({
                 {contextHeader}
               </ComposerSubmissionPendingContext.Provider>
             </ComposerDraftScheduleContext.Provider>
+          </div>
+        ) : null}
+        {scheduleFeedbackBanner ? (
+          // 会话定时胶囊贴输入框：渲染在 surface 内、编辑器正上方（此前悬在状态行上方 48px，
+          // 与输入框脱节显得突兀）；px-3 与编辑器左缘对齐，flex 收缩保持内容宽度。
+          <div className="relative z-10 flex w-full min-w-0 items-center px-3 pb-1.5 pt-2">
+            {scheduleFeedbackBanner}
           </div>
         ) : null}
         {conversationSelectionLimitReason ? (

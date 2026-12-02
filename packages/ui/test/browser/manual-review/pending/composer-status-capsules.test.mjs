@@ -22,6 +22,7 @@ import { useWorkflowRunJournalSummaries } from "@/hooks/useWorkflowRunJournalSum
 import { subagentProjectionStateSchema } from "@zcode/shared/zcode-protocol-v4";
 import { createRoot } from "react-dom/client";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/hooks/useServices.js";
 import { ComposerStatusRow, StatusCapsule, ConversationStatusPanel } from "@/v4/ConversationStatusPanel.js";
 import { GitStatusRepositoryContext } from "@/hooks/useGitRepository.js";
 import { ChatErrorBanner } from "@/ChatErrorBanner.js";
@@ -30,6 +31,18 @@ import "@/styles.css";
 const query = new URLSearchParams(location.search);
 const theme = query.get("theme");
 document.documentElement.className = theme + " theme-zai-" + theme;
+// worktree=1 时注入受管 worktree 场景所需的最小服务 stub（§3.13 胶囊只依赖 projectService
+// 解析项目 id 与 managedWorktreeService 的 listWorktrees / removeWorktree / 合并对话框读取）。
+const worktreeServices = query.has("worktree") ? {
+ projectService: { readProjects: async () => [{id:"proj",hostId:"local",name:"example",deleted:false,roots:[{rootPath:"/example"}]}] },
+ managedWorktreeService: {
+  listWorktrees: async () => ({groups:[{sourceRoot:"/example",worktrees:[{path:"/managed/bd35/ZCode",bucket:"bd35",sourceRoot:"/example",head:"a1",branchName:"wt/schedule-send",state:"ok",dirty:false,creating:false,tasks:[],merge:query.has("wtZero")?{targetBranch:"main",targetHead:"d1",ahead:0}:{targetBranch:"main",targetHead:"d1",ahead:2}}]}]}),
+  listMergeTargetBranches: async () => [{branch:"main",checkedOutPath:"/example",isMainCheckout:true}],
+  listAiMerges: async () => [],
+  removeWorktree: async () => { window.__removeCalls = (window.__removeCalls ?? 0) + 1; return {ok:true}; },
+ },
+} : null;
+const withServices = (node) => worktreeServices ? <ServiceProvider services={worktreeServices}>{node}</ServiceProvider> : node;
 ${workflowQueryFixture}
 function Fixture() {
  const [session, setSession] = useState("a");
@@ -47,7 +60,7 @@ function Fixture() {
  const real = query.has("real");
  if(query.has("journalQuery")) return <V4ConversationContext.Provider value={queryContext}><QueryProbe/></V4ConversationContext.Provider>;
  return <ZCodeIntlProvider initialLocale={query.get("locale")}>
-  <ToolPresentationCapabilitiesProvider value={query.has("configuredColor") ? {agentColor:()=>"blue"} : {}}><TooltipProvider><main className="h-screen bg-background text-foreground p-3">
+  {withServices(<ToolPresentationCapabilitiesProvider value={query.has("configuredColor") ? {agentColor:()=>"blue"} : {}}><TooltipProvider><main className="h-screen bg-background text-foreground p-3">
    <button data-testid="outside">Outside</button><button data-testid="toggle" onClick={()=>setTodoVisible(v=>!v)}>Toggle</button><output>{result}</output>
    <button data-testid="todo-running" onClick={()=>setTodoState("inProgress")}>Run todo</button>
    <button data-testid="todo-complete" onClick={()=>setTodoState("completed")}>Complete todo</button>
@@ -69,6 +82,7 @@ function Fixture() {
      {real ? <ConversationStatusPanel workspacePath="/example" parentSessionId="parent"
       goal={{targetId:"g",objective:"Full objective for capsule verification",summaryTitle:query.has("long") ? "Long objective title for verifying capsule responsive shrinking and trailing mask" : "Short objective",status:goalStatus,summaryHidden:query.has("goalHidden"),timeUsedSeconds:12,activeRunStartedAtMs:null,iteration:0,verifications:[],iterations:[]}}
       gitSummary={{isRepository:true,branchName:"feature/current-branch-with-a-long-name-for-overflow",headRefType:"branch"}} gitWorktreeChangeSummary={{added:3,removed:1}}
+      gitWorktreeRoot={query.has("worktree") ? "/managed/bd35/ZCode" : null}
       sessionPlans={[{rowId:1,toolCallId:"p1",toolName:"ExitPlanMode",status:"success",input:{plan:"# Older plan"}},{rowId:2,toolCallId:"p2",toolName:"ExitPlanMode",status:"success",input:{plan:query.has("long") ? "# Latest plan with a very long title for responsive layout verification" : "# Latest plan"}}]}
       onPauseGoal={()=>setGoalStatus("paused")} onResumeGoal={()=>setGoalStatus("active")}
       plan={todoVisible ? {items:[{id:"first",content:"First completed step",status:"completed"},{id:"second",content:"Second pending step",status:todoState}]} : null}
@@ -90,7 +104,7 @@ function Fixture() {
     </ComposerStatusRow></GitStatusRepositoryContext.Provider>
     <textarea aria-label="Composer" className="w-full" />
    </div>
-  </main></TooltipProvider></ToolPresentationCapabilitiesProvider>
+  </main></TooltipProvider></ToolPresentationCapabilitiesProvider>)}
  </ZCodeIntlProvider>;
 }
 createRoot(document.getElementById("root")).render(<Fixture />);
@@ -547,6 +561,75 @@ test("Todo states and Git clearing follow supplied projections", async () => {
     await page.getByTestId("clear-git").click();
     await git.waitFor({ state: "hidden" });
     assert.equal(await page.locator('[data-status-capsule-content="git"]').count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
+// §3.13 worktree 胶囊（2026-12-03 取代 Git 弹层里的「合并回分支…」项）：状态实时读取、
+// 门控与合并/删除动作走既有服务路径。夹具经 worktree=1 注入 stub 服务。
+test("worktree capsule exposes merge status, merge dialog and delete confirm", async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  try {
+    await page.goto(`${origin}fixture?theme=light&locale=zh-CN&real=1&worktree=1`);
+    const capsule = page.locator('[data-status-capsule="worktree"]');
+    await capsule.waitFor();
+    assert.match(await capsule.innerText(), /worktree/);
+    await capsule.click();
+    const panel = page.locator('[data-status-capsule-content="worktree"]');
+    await panel.waitFor();
+    const status = page.getByTestId("worktree-capsule-status");
+    await status.waitFor();
+    // 状态区实时读取：分支 + ahead 徽标（管理弹窗同口径）+ cwd 未提交文件数。
+    assert.match(await status.innerText(), /wt\/schedule-send/);
+    assert.match(await status.innerText(), /2 个提交未合入/);
+    assert.match(await status.innerText(), /2 个文件未提交/);
+    // 合并：打开宿主层合并对话框（同 Worktrees 弹窗对话框），胶囊弹层关闭。
+    await page.getByTestId("status-worktree-merge").click();
+    await panel.waitFor({ state: "hidden" });
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.match(await dialog.innerText(), /合并回分支/);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    // 删除：确认框复用 §3.11 文案；确认后走 removeWorktree 服务路径。
+    await capsule.click();
+    await panel.waitFor();
+    await page.getByTestId("status-worktree-delete").click();
+    const confirm = page.getByTestId("worktree-capsule-delete-confirm");
+    await confirm.waitFor();
+    assert.match(await confirm.innerText(), /删除 worktree/);
+    await page.getByTestId("worktree-capsule-delete-confirm-action").click();
+    await page.waitForFunction(() => (window.__removeCalls ?? 0) === 1);
+    assert.match(await page.locator("body").innerText(), /已删除 worktree/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("worktree merge entry is gated when nothing is ahead", async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  try {
+    await page.goto(`${origin}fixture?theme=light&locale=zh-CN&real=1&worktree=1&wtZero=1`);
+    const capsule = page.locator('[data-status-capsule="worktree"]');
+    await capsule.waitFor();
+    await capsule.click();
+    await page.getByTestId("worktree-capsule-status").waitFor();
+    assert.match(await page.getByTestId("worktree-capsule-status").innerText(), /已合入/);
+    assert.equal(
+      await page.getByTestId("status-worktree-merge").isDisabled(),
+      true,
+      "merge row must be disabled with ahead=0",
+    );
+    // Git 弹层不再承载「合并回分支…」（2026-12-03 换宿主）。
+    await page.keyboard.press("Escape");
+    await page.locator('[data-status-capsule="git"]').click();
+    const gitPanel = page.locator('[data-status-capsule-content="git"]');
+    await gitPanel.waitFor();
+    assert.equal(await page.getByTestId("status-git-merge-worktree").count(), 0);
   } finally {
     await page.close();
   }

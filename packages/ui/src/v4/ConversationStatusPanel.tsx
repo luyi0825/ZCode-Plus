@@ -31,6 +31,7 @@ import {
   CircleIcon,
   FileDiffIcon,
   GitBranchIcon,
+  GitForkIcon,
   GitMergeIcon,
   GoalIcon,
   ListChecksIcon,
@@ -38,6 +39,7 @@ import {
   PlayIcon,
   CircleStopIcon,
   SquareTerminalIcon,
+  Trash2Icon,
   WorkflowIcon,
 } from "lucide-react";
 import {
@@ -48,6 +50,7 @@ import {
 import type {
   GitChangeSourceId,
   GitRepositorySummary,
+  ManagedWorktreeEntry,
   ZCodeSessionRunningSubagent,
   ZCodeTaskChangeSummary,
 } from "@zcode/shared";
@@ -61,10 +64,26 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.js";
+import { Spinner } from "@/components/ui/spinner.js";
 import { GitStatusRepositoryContext } from "@/hooks/useGitRepository.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { resolveLocalProjectForWorkspace } from "@/git-action-menu/display.js";
 import { WorktreeMergeDialog } from "@/managed-worktrees/WorktreeMergeDialog.js";
+import {
+  describeRemoveWorktreeError,
+  formatWorktreeLabel,
+  type IManagedWorktreeService,
+} from "@/managed-worktrees/index.js";
 import { toast } from "@/components/ui/toast.js";
 import { logger } from "@/logger.js";
 import { Button } from "@/components/ui/button.js";
@@ -145,7 +164,7 @@ export function ComposerStatusRow({ children }: { children: ReactNode }) {
       const next = sizes
         .filter(
           (item) =>
-            ["todo", "git", "activity"].includes(item.id) &&
+            ["worktree", "todo", "git", "activity"].includes(item.id) &&
             (total > element.clientWidth + 0.5 || item.full > item.max + 0.5),
         )
         .map((item) => item.id);
@@ -312,6 +331,254 @@ export function StatusCapsule({
         </PopoverContent>
       ) : null}
     </Popover>
+  );
+}
+
+// 会话状态行 worktree 胶囊（docs/git/worktree.md §3.13）：任务 cwd 是受管 worktree 时的身份
+// 标识与收口动作入口，2026-12-03 取代原 Git 面板弹层里的「合并回分支…」菜单项——Git 弹层
+// 回到纯 cwd git 操作，合并/删除等跨仓库或收口动作聚到 worktree 自己的弹层。状态区在弹层
+// 打开时经 listWorktrees 实时读取，不缓存；合并与删除都走 §3.13/§3.11 既有服务路径，Host 重新校验。
+function WorktreeStatusCapsule({
+  service,
+  projectId,
+  worktreePath,
+  dirtyFileCount,
+  onOpenMerge,
+}: {
+  service: IManagedWorktreeService;
+  projectId: string;
+  worktreePath: string;
+  dirtyFileCount: number;
+  onOpenMerge(): void;
+}) {
+  const { intl } = useZCodeIntl();
+  const capsuleContext = useContext(StatusCapsuleContext);
+  const open = capsuleContext ? capsuleContext.open === "worktree" : false;
+  const [entry, setEntry] = useState<ManagedWorktreeEntry | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  // 只采纳最后一次请求的结果，迟到的旧结果丢弃（与 useManagedWorktreeList 同一模式）。
+  const sequence = useRef(0);
+  const loadStatus = useCallback(async () => {
+    const current = ++sequence.current;
+    setStatusLoading(true);
+    setStatusError(null);
+    try {
+      const { groups } = await service.listWorktrees({ projectId });
+      if (current !== sequence.current) return;
+      setEntry(
+        groups
+          .flatMap((group) => group.worktrees)
+          .find((item) => item.path === worktreePath) ?? null,
+      );
+      setStatusLoading(false);
+    } catch (cause) {
+      if (current !== sequence.current) return;
+      const message = cause instanceof Error ? cause.message : String(cause);
+      logger.warn("[status-panel] 读取 worktree 合并状态失败", { projectId, error: message });
+      setStatusError(message);
+      setStatusLoading(false);
+    }
+  }, [service, projectId, worktreePath]);
+  useEffect(() => {
+    if (!open) return;
+    void loadStatus();
+    return () => {
+      // 弹层关闭后不再写入已卸载意图的状态；迟到的旧结果丢弃。
+      sequence.current += 1;
+    };
+  }, [open, loadStatus]);
+
+  const merge = entry?.merge ?? null;
+  const ahead = merge?.ahead ?? 0;
+  const missing =
+    !statusLoading && statusError == null && (!entry || entry.state === "missing");
+  // 与 §3.13 行内按钮同一门控：ahead > 0 且目标分支存在（主 checkout 非 detached）才可合并。
+  const mergeDisabled = statusLoading || statusError != null || !merge || ahead <= 0;
+  const mergeDisabledHint = !merge
+    ? undefined
+    : merge.targetBranch == null
+      ? intl.formatMessage({ id: "git.managedWorktree.dialog.mergeTargetDetached" })
+      : ahead <= 0
+        ? intl.formatMessage({ id: "git.managedWorktree.dialog.error.mergeNothing" })
+        : undefined;
+  const confirmRemove = async () => {
+    if (removing) return;
+    setRemoving(true);
+    try {
+      // 只有没有任务使用的残留 worktree 才允许丢弃改动（§3.11）；Host 会再次校验。
+      const force = entry ? entry.dirty === true && entry.tasks.length === 0 : false;
+      const result = await service.removeWorktree({
+        projectId,
+        path: worktreePath,
+        ...(force ? { force: true } : {}),
+      });
+      if (result.ok) {
+        logger.info("[status-panel] 已删除 worktree", { path: worktreePath });
+        toast(intl.formatMessage({ id: "git.managedWorktree.capsule.deleted" }));
+        setConfirmOpen(false);
+        void loadStatus();
+      } else {
+        logger.warn("[status-panel] 删除 worktree 被拒绝", {
+          path: worktreePath,
+          code: result.error.code,
+          detail: result.error.detail,
+        });
+        const described = describeRemoveWorktreeError(intl, result.error);
+        toast(described.detail ? `${described.message}（${described.detail}）` : described.message);
+      }
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      logger.warn("[status-panel] 删除 worktree 失败", { path: worktreePath, error: detail });
+      toast(intl.formatMessage({ id: "git.managedWorktree.error.generic" }));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const worktreeLabel = formatWorktreeLabel(intl, worktreePath) ?? worktreePath;
+  const actionRowClassName =
+    "h-8 w-full justify-start gap-2 rounded-lg border-0 px-2 text-left text-ui-base";
+  return (
+    <>
+      <StatusCapsule
+        id="worktree"
+        icon={<GitForkIcon className="size-4" />}
+        label={intl.formatMessage({ id: "git.managedWorktree.capsule.label" })}
+      >
+        {/* 状态区：弹层打开时实时读取（§3.13）；读取失败给一行诊断，动作保持禁用。
+            分两行展示避免 w-80 弹层里长分支名把未提交数截断（截图实测截到「未提…"）。 */}
+        <div
+          data-testid="worktree-capsule-status"
+          className="flex min-h-8 flex-col justify-center gap-0.5 px-2 py-1 text-ui-sm text-foreground-subtle"
+        >
+          {statusError ? (
+            <span className="min-w-0 truncate">
+              {intl.formatMessage({ id: "git.managedWorktree.capsule.loadFailed" })}
+            </span>
+          ) : (
+            <>
+              <span className="min-w-0 truncate">
+                {missing
+                  ? intl.formatMessage({ id: "git.managedWorktree.dialog.missing" })
+                  : `${entry?.branchName ?? "…"}${
+                      merge
+                        ? ahead > 0
+                          ? ` · ${intl.formatMessage({ id: "git.managedWorktree.dialog.unmergedCount" }, { count: ahead })}`
+                          : ` · ${intl.formatMessage({ id: "git.managedWorktree.dialog.merged" })}`
+                        : ""
+                    }`}
+              </span>
+              {dirtyFileCount > 0 ? (
+                <span className="min-w-0 truncate">
+                  {intl.formatMessage(
+                    { id: "git.managedWorktree.capsule.dirtyCount" },
+                    { count: dirtyFileCount },
+                  )}
+                </span>
+              ) : null}
+            </>
+          )}
+        </div>
+        <Button
+          data-testid="status-worktree-merge"
+          variant="ghost"
+          className={actionRowClassName}
+          disabled={mergeDisabled}
+          title={mergeDisabledHint}
+          onClick={() => {
+            onOpenMerge();
+            capsuleContext?.setOpen(null);
+          }}
+        >
+          <GitMergeIcon className="size-4" />
+          <span className="min-w-0 flex-1 text-left">
+            {intl.formatMessage({ id: "git.managedWorktree.mergeDialog.entry" })}
+          </span>
+        </Button>
+        <Button
+          data-testid="status-worktree-delete"
+          variant="ghost"
+          className={actionRowClassName}
+          disabled={statusLoading || statusError != null || !entry || entry.creating}
+          onClick={() => {
+            setConfirmOpen(true);
+            capsuleContext?.setOpen(null);
+          }}
+        >
+          <Trash2Icon className="size-4" />
+          <span className="min-w-0 flex-1 text-left">
+            {intl.formatMessage({ id: "git.managedWorktree.dialog.delete" })}
+          </span>
+        </Button>
+      </StatusCapsule>
+      {/* 确认框留在胶囊组件根层级（Popover 之外），弹层关闭不中断进行中的删除。 */}
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={(next) => {
+          // 删除进行中不允许关闭确认框，避免结果回写到已离开的上下文。
+          if (!next && !removing) setConfirmOpen(false);
+        }}
+      >
+        <AlertDialogContent data-testid="worktree-capsule-delete-confirm">
+          {confirmOpen ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle className="break-words">
+                  {intl.formatMessage(
+                    { id: "git.managedWorktree.dialog.confirm.title" },
+                    { name: worktreeLabel },
+                  )}
+                </AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <ul className="list-disc space-y-1 pl-5">
+                    <li>
+                      {intl.formatMessage({ id: "git.managedWorktree.dialog.confirm.directory" })}
+                    </li>
+                    <li>
+                      {intl.formatMessage({ id: "git.managedWorktree.dialog.confirm.ignored" })}
+                    </li>
+                    {entry?.dirty && entry.tasks.length === 0 ? (
+                      <li className="text-destructive">
+                        {intl.formatMessage({
+                          id: "git.managedWorktree.dialog.confirm.discardChanges",
+                        })}
+                      </li>
+                    ) : null}
+                    <li>
+                      {intl.formatMessage({ id: "git.managedWorktree.dialog.confirm.tasks" })}
+                    </li>
+                  </ul>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <p className="break-all font-mono text-ui-sm text-foreground-subtle">
+                {worktreePath}
+              </p>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={removing}>
+                  {intl.formatMessage({ id: "common.cancel" })}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  data-testid="worktree-capsule-delete-confirm-action"
+                  disabled={removing}
+                  onClick={(event) => {
+                    // Action 默认点击即关闭；需要等删除结果，由 confirmRemove 结束后关闭。
+                    event.preventDefault();
+                    void confirmRemove();
+                  }}
+                >
+                  {removing ? <Spinner className="size-3.5" /> : null}
+                  {intl.formatMessage({ id: "common.delete" })}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : null}
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -1023,11 +1290,11 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   const repository = useContext(GitStatusRepositoryContext);
   const baseWorkspaceServices = useBaseWorkspaceServices();
   const [worktreeMergeOpen, setWorktreeMergeOpen] = useState(false);
-  const [worktreeMergeProjectId, setWorktreeMergeProjectId] = useState<string | null>(null);
-  // 打开合并对话框时解析会话 workspace 所属项目（§3.13）：不能用 gitCwd——worktree 位于
-  // 受管根目录下，不在项目 root 内，路径包含匹配会失败。
+  const [worktreeProjectId, setWorktreeProjectId] = useState<string | null>(null);
+  // 会话 cwd 是受管 worktree 时解析项目 id（§3.13）：worktree 胶囊与合并对话框共用一次解析。
+  // 不能用 gitCwd——worktree 位于受管根目录下，不在项目 root 内，路径包含匹配会失败。
   useEffect(() => {
-    if (!worktreeMergeOpen) return;
+    if (!props.gitWorktreeRoot) return;
     let cancelled = false;
     const resolve = async () => {
       const projectService = baseWorkspaceServices?.projectService;
@@ -1035,9 +1302,9 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
       try {
         const projects = await projectService.readProjects();
         const resolved = resolveLocalProjectForWorkspace(projects, props.workspacePath);
-        if (!cancelled && resolved) setWorktreeMergeProjectId(resolved.projectId);
+        if (!cancelled && resolved) setWorktreeProjectId(resolved.projectId);
       } catch (cause) {
-        logger.warn("[status-panel] 解析合并对话框所属项目失败", {
+        logger.warn("[status-panel] 解析 worktree 胶囊所属项目失败", {
           workspacePath: props.workspacePath,
           error: cause instanceof Error ? cause.message : String(cause),
         });
@@ -1047,7 +1314,7 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [worktreeMergeOpen, baseWorkspaceServices, props.workspacePath]);
+  }, [baseWorkspaceServices, props.gitWorktreeRoot, props.workspacePath]);
   const {
     workspacePath,
     gitCwd,
@@ -1493,6 +1760,18 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
           <PlanStatusSection model={model} />
         </StatusCapsule>
       ) : null}
+      {/* 受管 worktree 任务显示独立 worktree 胶囊（docs/git/worktree.md §3.13）：身份标识 +
+          合并/删除收口动作，排在 Git 胶囊左侧（原型已确认）；Git 弹层不再承载
+          「合并回分支…」（2026-12-03 起换宿主）。 */}
+      {gitWorktreeRoot && worktreeProjectId && baseWorkspaceServices?.managedWorktreeService ? (
+        <WorktreeStatusCapsule
+          service={baseWorkspaceServices.managedWorktreeService}
+          projectId={worktreeProjectId}
+          worktreePath={gitWorktreeRoot}
+          dirtyFileCount={files.length || props.gitDirtyFileCount || 0}
+          onOpenMerge={() => setWorktreeMergeOpen(true)}
+        />
+      ) : null}
       {canGit ? (
         <StatusCapsule
           id="git"
@@ -1596,24 +1875,6 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
                   onModalOpen={() => capsuleContext?.setOpen(null)}
                   triggerLayout="status-row"
                 />
-              ) : null}
-              {/* 受管 worktree 任务显示「合并回分支」入口（docs/git/worktree.md §3.13）：
-                  目标分支可选，冲突可让 AI 合并（§3.14）。 */}
-              {gitWorktreeRoot ? (
-                <Button
-                  data-testid="status-git-merge-worktree"
-                  variant="ghost"
-                  className="h-8 w-full justify-start gap-2 rounded-lg border-0 px-2 text-left text-ui-base"
-                  onClick={() => {
-                    setWorktreeMergeOpen(true);
-                    capsuleContext?.setOpen(null);
-                  }}
-                >
-                  <GitMergeIcon className="size-4" />
-                  <span className="min-w-0 flex-1 text-left">
-                    {intl.formatMessage({ id: "git.managedWorktree.mergeDialog.entry" })}
-                  </span>
-                </Button>
               ) : null}
             </div>
           ) : null}
@@ -1729,15 +1990,15 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   // 打开对话框时 git 胶囊 Popover 会关闭（onModalOpen 通知），胶囊内触发器随之卸载，
   // 对话框留在宿主层才不会被一并销毁而中断提交；与 GitBranchActionsHost 同一设计约束。
   // 条件与原触发器挂载条件对齐（gitSummary + onRefreshGit），避免为 null 场景造兜底分支。
-  // 合并回分支对话框同一宿主层（§3.13 Git 面板入口）。
+  // 合并回分支对话框同一宿主层（§3.13 worktree 胶囊入口）：弹层关闭后对话框仍存活。
   const worktreeMergeDialog =
     worktreeMergeOpen &&
     gitWorktreeRoot &&
-    worktreeMergeProjectId &&
+    worktreeProjectId &&
     baseWorkspaceServices?.managedWorktreeService ? (
       <WorktreeMergeDialog
         service={baseWorkspaceServices.managedWorktreeService}
-        projectId={worktreeMergeProjectId}
+        projectId={worktreeProjectId}
         workspacePath={workspacePath}
         {...(workspaceIdentity ? { workspaceIdentity } : {})}
         worktreePath={gitWorktreeRoot}

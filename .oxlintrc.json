@@ -173,7 +173,15 @@
     {
       // 测试文件天然会堆叠大量场景与断言，继续复用生产代码的行数上限会造成误报，
       // 因此只对 test/spec 文件关闭 max-lines，避免放宽业务代码约束。
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+      // *.test.mjs 是 node:test + Playwright 的浏览器验收测试，同一意图补进豁免
+      // （composer-status-capsules 在豁免前就贴着 800 行边界，.mjs 后缀漏在了 glob 外）。
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/*.test.mjs"
+      ],
       "rules": {
         "max-lines": "off"
       }

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「合并回分支」入口位置 · 交互原型</title>
+<!-- 设计资产：与 docs/git/worktree.md §3.13 配套的入口位置对比原型。浏览器直接打开即可看。 -->
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.462.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: #18191b; }
+</style>
+</head>
+<body>
+<div id="zcode-wt-app">
+<style>
+  #zcode-wt-app {
+    --bg: light-dark(#f4f4f5, #1a1a1a);
+    --panel: light-dark(#ffffff, #262626);
+    --inset: light-dark(#f0f0f1, #2e2e2e);
+    --inset2: light-dark(#e6e6e8, #333333);
+    --line: light-dark(#d9d9dc, #3a3a3a);
+    --tx: light-dark(#1c1c1e, #e9e9ea);
+    --mut: light-dark(#6b6b70, #9a9a9f);
+    --sel: light-dark(#e2edff, #2b3a4d);
+    --selline: light-dark(#9cc0ff, #3f5a78);
+    --grn: light-dark(#2e7d32, #66bb6a);
+    --red: light-dark(#c62828, #ef5350);
+    --blu: light-dark(#1565c0, #64b5f6);
+    --org: light-dark(#e65100, #ffa726);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 14px;
+    color: var(--tx);
+    line-height: 1.5;
+  }
+  #zcode-wt-app * { box-sizing: border-box; }
+  #zcode-wt-app button { font: inherit; color: inherit; cursor: pointer; }
+  #zcode-wt-app .pagetitle { font-size: 18px; font-weight: 600; margin: 8px 2px 2px; }
+  #zcode-wt-app .pageintro { color: var(--mut); font-size: 13px; margin: 0 2px 20px; }
+
+  #zcode-wt-app section { margin-bottom: 28px; }
+  #zcode-wt-app .sechead { display: flex; align-items: center; gap: 10px; margin: 0 2px 8px; }
+  #zcode-wt-app .sechead h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  #zcode-wt-app .tag { font-size: 11px; padding: 2px 8px; border-radius: 5px; background: var(--inset2); color: var(--mut); flex: none; }
+  #zcode-wt-app .tag.rec { background: light-dark(#e2f2e5, #233a26); color: var(--grn); font-weight: 600; }
+  #zcode-wt-app .sechead .why { color: var(--mut); font-size: 12px; margin-left: auto; text-align: right; }
+
+  /* 舞台：模拟会话面板底部 */
+  #zcode-wt-app .stage { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 14px; position: relative; overflow: hidden; min-height: 520px; display: flex; flex-direction: column; }
+  #zcode-wt-app .spacer { flex: 1; min-height: 24px; }
+  #zcode-wt-app .bubble { max-width: 46%; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; color: var(--mut); }
+  #zcode-wt-app .bubble.user { background: var(--inset2); margin-left: auto; }
+  #zcode-wt-app .bubble.ai { background: var(--panel); border: 1px solid var(--line); }
+  #zcode-wt-app .composer { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: var(--mut); display: flex; align-items: center; gap: 8px; }
+  #zcode-wt-app .composer svg { width: 15px; height: 15px; }
+  #zcode-wt-app .statusrow { display: flex; align-items: flex-end; gap: 8px; padding: 10px 2px; position: relative; }
+
+  /* 胶囊 */
+  #zcode-wt-app .caps { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 13px; position: relative; }
+  #zcode-wt-app .caps svg { width: 14px; height: 14px; flex: none; }
+  #zcode-wt-app .caps .chev { width: 12px; height: 12px; color: var(--mut); }
+  #zcode-wt-app .caps.quiet { color: var(--mut); }
+
+  /* 弹层菜单 */
+  #zcode-wt-app .pop { position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 5px; z-index: 5; }
+  #zcode-wt-app .pop.up-at-caps { left: 0; }
+  #zcode-wt-app .row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: none; background: transparent; border-radius: 7px; font-size: 13px; text-align: left; position: relative; }
+  #zcode-wt-app .row:hover { background: var(--inset); }
+  #zcode-wt-app .row svg { width: 15px; height: 15px; flex: none; color: var(--mut); }
+  #zcode-wt-app .row .cnt { margin-left: auto; color: var(--mut); font-size: 12px; }
+  #zcode-wt-app .row.target { outline: 1.5px dashed var(--red); outline-offset: -1px; border-radius: 7px; }
+  #zcode-wt-app .row.gone { opacity: .38; text-decoration: line-through; }
+  #zcode-wt-app .popsep { height: 1px; background: var(--line); margin: 5px 4px; }
+  #zcode-wt-app .pophead { font-size: 11px; color: var(--mut); padding: 5px 9px 2px; letter-spacing: .04em; }
+  #zcode-wt-app .pop .statline { display: flex; gap: 14px; padding: 2px 9px 6px; font-size: 12px; color: var(--mut); align-items: center; }
+  #zcode-wt-app .pop .statline svg { width: 13px; height: 13px; }
+  #zcode-wt-app .statline .up { color: var(--grn); display: inline-flex; align-items: center; gap: 3px; }
+  #zcode-wt-app .statline .dirty { display: inline-flex; align-items: center; gap: 3px; }
+
+  /* 完成态引导卡（方案 C） */
+  #zcode-wt-app .guidecard { background: var(--panel); border: 1px solid var(--selline); border-radius: 10px; padding: 10px 12px; margin: 0 2px 10px; display: flex; align-items: center; gap: 12px; }
+  #zcode-wt-app .guidecard .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--org); flex: none; }
+  #zcode-wt-app .guidecard .txt { font-size: 13px; }
+  #zcode-wt-app .guidecard .txt b { font-weight: 600; }
+  #zcode-wt-app .guidecard .txt .sub { color: var(--mut); font-size: 12px; }
+  #zcode-wt-app .gbtn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--inset); padding: 5px 10px; border-radius: 8px; font-size: 12.5px; flex: none; }
+  #zcode-wt-app .gbtn svg { width: 13px; height: 13px; }
+  #zcode-wt-app .gbtn.pri { background: var(--sel); border-color: var(--selline); }
+
+  /* 会话卡菜单（方案 D） */
+  #zcode-wt-app .taskcard { width: 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; position: relative; }
+  #zcode-wt-app .taskcard .t { font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+  #zcode-wt-app .taskcard .t svg { width: 14px; height: 14px; color: var(--mut); }
+  #zcode-wt-app .taskcard .d { font-size: 12px; color: var(--mut); margin-top: 2px; }
+  #zcode-wt-app .taskcard .more { position: absolute; right: 8px; top: 8px; border: none; background: transparent; color: var(--mut); display: inline-flex; padding: 4px; border-radius: 6px; }
+  #zcode-wt-app .taskcard .more:hover { background: var(--inset); }
+  #zcode-wt-app .cardpop { position: absolute; right: 6px; top: 34px; min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 5px; z-index: 5; }
+
+  #zcode-wt-app .footnote { color: var(--mut); font-size: 12px; margin: 10px 2px 0; }
+  #zcode-wt-app .legend { display: inline-flex; align-items: center; gap: 6px; }
+  #zcode-wt-app .legend .dash { width: 14px; height: 0; border-top: 1.5px dashed var(--red); display: inline-block; }
+</style>
+
+<div class="pagetitle">「合并回分支…」入口位置对比</div>
+<p class="pageintro">红色虚线框 = 合并入口。每个方案都是可看的静态 mock，按感受挑一个即可。</p>
+
+<!-- ═══════════════ 现状 ═══════════════ -->
+<section>
+  <div class="sechead">
+    <h2>现状</h2>
+    <span class="tag">Git 胶囊弹层内的普通一行</span>
+    <span class="why">和提交/推送混在一起 · worktree 刚建、零提交时也会出现</span>
+  </div>
+  <div class="stage">
+    <div class="bubble user">帮我把定时发送的文案改一下</div>
+    <div class="bubble ai">已修改 ConversationComposer.tsx 并提交（2 个提交领先 feat/acp-agent）。</div>
+    <div class="spacer"></div>
+    <div class="statusrow">
+      <div class="caps" style="position:relative">
+        <i data-lucide="git-branch"></i> wt/schedule-send <i class="chev" data-lucide="chevron-down"></i>
+        <div class="pop up-at-caps">
+          <button class="row"><i data-lucide="list-todo"></i> 改动 <span class="cnt">3</span></button>
+          <button class="row"><i data-lucide="git-branch"></i> wt/schedule-send <span class="cnt">▾</span></button>
+          <button class="row"><i data-lucide="git-commit-horizontal"></i> 提交…</button>
+          <button class="row"><i data-lucide="cloud-upload"></i> 推送</button>
+          <div class="popsep"></div>
+          <button class="row target"><i data-lucide="git-merge"></i> 合并回分支…</button>
+        </div>
+      </div>
+      <div class="caps quiet"><i data-lucide="activity"></i> 3 <i class="chev" data-lucide="chevron-down"></i></div>
+    </div>
+    <div class="composer"><i data-lucide="plus"></i> 输入消息…</div>
+  </div>
+  <p class="footnote">问题：弹层里其他项都是 <b>worktree 内部</b>的 git 操作，「合并回分支」改的是<b>源仓库</b>的分支，语境断裂；且它是收口动作（生命周期只有一次），却在日常操作菜单里常驻。另外——界面上没有任何地方能看出这是 worktree 会话。</p>
+</section>
+
+<!-- ═══════════════ 方案 B ═══════════════ -->
+<section>
+  <div class="sechead">
+    <h2>方案 B · 独立 worktree 胶囊</h2>
+    <span class="tag rec">推荐</span>
+    <span class="why">合并 / 审查 / 删除三个收口动作聚在一处，Git 胶囊回归纯 git 操作</span>
+  </div>
+  <div class="stage">
+    <div class="bubble user">帮我把定时发送的文案改一下</div>
+    <div class="bubble ai">已修改 ConversationComposer.tsx 并提交（2 个提交领先 feat/acp-agent）。</div>
+    <div class="spacer"></div>
+    <div class="statusrow">
+      <div class="caps" style="position:relative">
+        <i data-lucide="git-fork"></i> worktree <i class="chev" data-lucide="chevron-down"></i>
+        <div class="pop up-at-caps" style="min-width:310px">
+          <div class="pophead">WORKTREE</div>
+          <div class="statline">
+            <span class="up"><i data-lucide="arrow-up"></i> 2 领先 feat/acp-agent</span>
+            <span class="dirty"><i data-lucide="file-diff"></i> 3 文件未提交</span>
+          </div>
+          <div class="popsep"></div>
+          <button class="row target"><i data-lucide="git-merge"></i> 合并回 feat/acp-agent…</button>
+          <button class="row"><i data-lucide="eye"></i> 在审查中心查看</button>
+          <div class="popsep"></div>
+          <button class="row"><i data-lucide="trash-2"></i> 删除 worktree…</button>
+        </div>
+      </div>
+      <div class="caps quiet"><i data-lucide="git-branch"></i> wt/schedule-send <i class="chev" data-lucide="chevron-down"></i></div>
+      <div class="caps quiet"><i data-lucide="activity"></i> 3 <i class="chev" data-lucide="chevron-down"></i></div>
+    </div>
+    <div class="composer"><i data-lucide="plus"></i> 输入消息…</div>
+  </div>
+  <p class="footnote">Git 胶囊弹层里<b>不再有合并行</b>；worktree 胶囊本身也是身份标识——现在除了 Git 弹层，界面上看不出这是个 worktree 会话。</p>
+</section>
+
+<!-- ═══════════════ 方案 A ═══════════════ -->
+<section>
+  <div class="sechead">
+    <h2>方案 A · 留在 Git 弹层，底部独立分组</h2>
+    <span class="tag">改动最小</span>
+    <span class="why">有分隔线 + 状态行，且只在有可合内容时出现</span>
+  </div>
+  <div class="stage">
+    <div class="bubble user">帮我把定时发送的文案改一下</div>
+    <div class="bubble ai">已修改 ConversationComposer.tsx 并提交（2 个提交领先 feat/acp-agent）。</div>
+    <div class="spacer"></div>
+    <div class="statusrow">
+      <div class="caps" style="position:relative">
+        <i data-lucide="git-branch"></i> wt/schedule-send <i class="chev" data-lucide="chevron-down"></i>
+        <div class="pop up-at-caps" style="min-width:270px">
+          <button class="row"><i data-lucide="list-todo"></i> 改动 <span class="cnt">3</span></button>
+          <button class="row"><i data-lucide="git-branch"></i> wt/schedule-send <span class="cnt">▾</span></button>
+          <button class="row"><i data-lucide="git-commit-horizontal"></i> 提交…</button>
+          <button class="row"><i data-lucide="cloud-upload"></i> 推送</button>
+          <div class="popsep"></div>
+          <div class="pophead">WORKTREE · wt/schedule-send</div>
+          <div class="statline"><span class="up"><i data-lucide="arrow-up"></i> 2 领先 feat/acp-agent</span></div>
+          <button class="row target"><i data-lucide="git-merge"></i> 合并回 feat/acp-agent…</button>
+        </div>
+      </div>
+      <div class="caps quiet"><i data-lucide="activity"></i> 3 <i class="chev" data-lucide="chevron-down"></i></div>
+    </div>
+    <div class="composer"><i data-lucide="plus"></i> 输入消息…</div>
+  </div>
+  <p class="footnote">零提交时整个分组不出现；文案从「合并回分支…」改为「合并回 <b>目标分支名</b>…」，一眼知道合到哪。</p>
+</section>
+
+<!-- ═══════════════ 方案 C ═══════════════ -->
+<section>
+  <div class="sechead">
+    <h2>方案 C · 完成态引导卡</h2>
+    <span class="tag">时机最准</span>
+    <span class="why">工作结束才需要合并；卡片跑完就收，平时不占任何菜单</span>
+  </div>
+  <div class="stage">
+    <div class="bubble user">帮我把定时发送的文案改一下</div>
+    <div class="bubble ai">已完成，共 2 个提交。</div>
+    <div class="spacer"></div>
+    <div class="guidecard">
+      <span class="dot"></span>
+      <span class="txt"><b>worktree 待合并</b> · wt/schedule-send 领先 feat/acp-agent 2 个提交<div class="sub">合并后主目录分支将前进到这些提交</div></span>
+      <button class="gbtn pri target" style="outline-offset:2px"><i data-lucide="git-merge"></i> 合并回 feat/acp-agent…</button>
+      <button class="gbtn"><i data-lucide="file-diff"></i> 查看 diff</button>
+      <button class="gbtn" style="border:none;background:transparent"><i data-lucide="x"></i></button>
+    </div>
+    <div class="statusrow" style="padding-top:0">
+      <div class="caps quiet"><i data-lucide="git-branch"></i> wt/schedule-send <i class="chev" data-lucide="chevron-down"></i></div>
+    </div>
+    <div class="composer"><i data-lucide="plus"></i> 输入消息…</div>
+  </div>
+  <p class="footnote">合并成功 → 卡片转绿色成功态后自动收起；点了「忽略」就不再出现。缺点：错过时机就找不到入口，适合<b>搭配 A 或 B</b> 而不是单独用。</p>
+</section>
+
+<!-- ═══════════════ 方案 D ═══════════════ -->
+<section>
+  <div class="sechead">
+    <h2>方案 D · 会话卡 ⋯ 菜单</h2>
+    <span class="tag">仅适合做次入口</span>
+    <span class="why">离 git 语境太远，发现性弱</span>
+  </div>
+  <div class="stage" style="padding-bottom:20px">
+    <div class="taskcard">
+      <div class="t"><i data-lucide="git-fork"></i> 修改定时发送文案 <i data-lucide="git-branch" style="width:12px;height:12px"></i><span style="font-size:12px;color:var(--mut)">wt/schedule-send</span></div>
+      <div class="d">2 个提交领先 feat/acp-agent · 运行结束</div>
+      <button class="more"><i data-lucide="ellipsis"></i></button>
+      <div class="cardpop">
+        <button class="row"><i data-lucide="pencil"></i> 重命名</button>
+        <button class="row target"><i data-lucide="git-merge"></i> 合并回分支…</button>
+        <button class="row"><i data-lucide="archive"></i> 归档</button>
+        <button class="row"><i data-lucide="trash-2"></i> 删除…</button>
+      </div>
+    </div>
+    <div class="spacer"></div>
+  </div>
+</section>
+
+<div class="footnote legend"><span class="dash"></span>&nbsp;红虚线 = 「合并回分支」入口；图标仅示意，以 DESIGN.md 现有图标为准。选定方案后先更新 docs/git/worktree.md §3.13，再落生产代码。</div>
+
+<script>lucide.createIcons();</script>
+</div>
+</body>
+</html>
