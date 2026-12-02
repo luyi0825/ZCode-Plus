@@ -466,6 +466,10 @@ const enUS: Record<string, string> = {
   "git.managedWorktree.toggle.label": "worktree",
   "git.managedWorktree.toggle.tooltip":
     "Run in a new worktree: an isolated copy that works in parallel with your local checkout",
+  "git.managedWorktree.capsule.label": "worktree",
+  "git.managedWorktree.capsule.dirtyCount": "{count} uncommitted files",
+  "git.managedWorktree.capsule.loadFailed": "Failed to load worktree status",
+  "git.managedWorktree.capsule.deleted": "Worktree deleted",
   "git.managedWorktree.ref.title": "Create the new worktree from",
   "git.managedWorktree.ref.currentHead": "Current HEAD ({ref})",
   "git.managedWorktree.ref.detached": "detached · {sha}",

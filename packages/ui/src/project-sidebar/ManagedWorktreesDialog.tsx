@@ -9,7 +9,7 @@ import {
   SquareArrowOutUpRight,
   Trash2,
 } from "lucide-react";
-import type { EditorInfo, ManagedWorktreeError } from "@zcode/shared";
+import type { EditorInfo } from "@zcode/shared";
 import type {
   IManagedWorktreeService,
   ManagedWorktreeEntry,
@@ -18,7 +18,11 @@ import type {
   VirtualProject,
 } from "@/project-sidebar/contract.js";
 import { useManagedWorktreeList } from "@/project-sidebar/useManagedWorktrees.js";
-import { describeMergeError } from "@/managed-worktrees/index.js";
+import {
+  describeMergeError,
+  describeRemoveWorktreeError,
+  type RowError,
+} from "@/managed-worktrees/index.js";
 import {
   Dialog,
   DialogContent,
@@ -57,34 +61,9 @@ import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
 import { getFileManagerLabel } from "@/workspace-file-tree/helpers.js";
 
-type ZCodeIntl = ReturnType<typeof useZCodeIntl>["intl"];
-
-interface RowError {
-  message: string;
-  detail?: string;
-}
-
 /** 名称格式固定为 `<仓库名> · <bucket>`；仓库名取源仓库目录名，兼容 Windows 分隔符。 */
 function worktreeName(worktree: ManagedWorktreeEntry): string {
   return `${getPathLeaf(worktree.sourceRoot)} · ${worktree.bucket}`;
-}
-
-/** 只按结构化 code（及 in-use 的 detail）选择文案，不解析 git 原始报错。 */
-function describeRemoveError(intl: ZCodeIntl, error: ManagedWorktreeError): RowError {
-  const msg = (id: string) => intl.formatMessage({ id: `git.managedWorktree.dialog.${id}` });
-  if (error.code === "worktree-dirty") return { message: msg("error.dirty") };
-  if (error.code === "worktree-in-use" && error.detail === "running")
-    return { message: msg("error.running") };
-  if (error.code === "worktree-in-use" && error.detail === "terminal")
-    return { message: msg("error.terminal") };
-  if (error.code === "worktree-in-use" && error.detail === "creating")
-    return { message: msg("error.creating") };
-  if (error.code === "worktree-in-use" && error.detail === "tasks")
-    return { message: msg("error.tasks") };
-  if (error.code === "worktree-in-use" && error.detail === "removing")
-    return { message: msg("error.removing") };
-  if (error.code === "session-close-failed") return { message: msg("error.sessionClose") };
-  return { message: msg("error.generic"), detail: error.detail || error.code };
 }
 
 /** 外部编辑器沿用顶部编辑器按钮持久化的偏好；文件管理器单独成项，不作为编辑器候选。 */
@@ -515,7 +494,7 @@ export function ManagedWorktreesDialog({
           code: result.error.code,
           detail: result.error.detail,
         });
-        setRowError(target.path, describeRemoveError(intl, result.error));
+        setRowError(target.path, describeRemoveWorktreeError(intl, result.error));
       }
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
