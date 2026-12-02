@@ -11,6 +11,7 @@ import type { FixDraftItem } from "./ReviewFixDialog.js";
 import type { ReviewPlanTarget } from "./ReviewPlanDialog.js";
 import type { UseReviewCenterResult } from "./useReviewCenter.js";
 import type { ReviewObject } from "./reviewCenterModel.js";
+import type { ReviewMrDiffPublishHandler } from "./ReviewMrDiffPane.js";
 
 export function detailObjKeyLabel(obj: ReviewObject): string {
   if (obj.kind === "pull-request") {
@@ -65,6 +66,7 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
     replyToComment,
     setDiscussionResolved,
     publishFindingComment,
+    publishDiffComment: publishMrComment,
   } = deps.center;
   const [fixDialog, setFixDialog] = useState<{
     source: "finding" | "comment";
@@ -349,6 +351,22 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
     setNotice,
   ]);
 
+  /** MR diff 行级评论直达发布（§8.1）：成功后刷新 Git 评论（发布结果在「Git评论」页签可见）。 */
+  const publishDiffComment = useCallback<ReviewMrDiffPublishHandler>(
+    (input) => {
+      const location = detailObj ? locationOfObject(detailObj) : null;
+      if (!location) {
+        return Promise.resolve({ ok: false, message: "该评审对象没有关联 MR" });
+      }
+      return publishMrComment(location, input.body, input.anchor).then(async (result) => {
+        setNotice(result.ok ? "评论已发布" : `发布失败：${result.message ?? ""}`);
+        if (result.ok) await refreshDetail();
+        return result;
+      });
+    },
+    [publishMrComment, detailObj, refreshDetail, setNotice],
+  );
+
   return {
     fixDialog,
     setFixDialog,
@@ -362,6 +380,7 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
     publishConfirmIds,
     setPublishConfirmIds,
     handlePublishConfirm,
+    publishDiffComment,
     commentDrafts,
     setCommentDrafts,
   };

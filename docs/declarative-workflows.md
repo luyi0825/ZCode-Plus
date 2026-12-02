@@ -42,6 +42,10 @@ prompt，并可独立选择执行方式、技能与模型。每个步骤默认�
 - 模型语义沿用 persona.model：字面量模型名（`modelId` / `providerId/modelId` /
   可带 `$reasoningLevel`），启动时经既有模型目录解析；解析不了则启动被拒绝，
   不进入执行。
+- `timeoutMinutes` 可选（1–1440 整数）：本步骤的时间预算（分钟）。编译时以固定措辞追加到
+  该步 prompt 尾部，约束「等待外部过程（评审会话、长命令等）的上限 = 预算；到点如实报告
+  当前状态与未完成原因后交卷；不得提前交卷」。运行时强制截断暂未实现，预算由该步的
+  模型遵守；缺省不注入任何预算文本。
 
 ### 失败语义
 
@@ -65,6 +69,7 @@ steps:
     execution: subagent # 可选，缺省 subagent
     backend: acp # inherit / native / acp；GUI 新步骤默认 inherit
     parallelWithPrevious: false # 可选，与上一步并行时设 true
+    timeoutMinutes: 130 # 可选，本步时间预算（分钟，1–1440）
     skills: [open-code-review, my-senior-engineering] # 可选，多选
     acp: # 与 model 二选一；不填则使用原生模型
       backendId: codex
@@ -81,9 +86,11 @@ steps:
   `acp` 为 `{ backendId, modelId? }`，仅 `backend: acp` 可用。
 - `parallelWithPrevious` 可选，缺省 `false`；第一步不允许设为 `true`。
 - `model` 与 `acp` 互斥；`session` 步骤不允许 `model`/`acp`。
+- `timeoutMinutes` 可选，1–1440 整数；编译时注入该步 prompt（预算契约），不产生运行时强制截断。
 - v1 不支持 args 与任意依赖 DAG；并行仅支持连续步骤分组。
-- 序列化键序固定（description → whenToUse → steps；name → execution → parallelWithPrevious
-  → prompt → skills → model/acp），保存两次得到逐字节相同的文件。
+- 序列化键序固定（description → whenToUse → steps；name → execution → backend →
+  parallelWithPrevious → timeoutMinutes → prompt → skills → model/acp），保存两次得到
+  逐字节相同的文件。
 
 ## GUI
 

@@ -142,6 +142,7 @@ export const DeclarativeWorkflowStepSchema = z
     execution: z.enum(["subagent", "session"]).optional(),
     backend: z.enum(["inherit", "native", "acp"]).optional(),
     parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
     prompt: z.string().min(1),
     skills: z.array(z.string().min(1)).optional(),
     model: z.string().min(1).optional(),
@@ -209,6 +210,7 @@ export const SavedWorkflowStepSummarySchema = z
       .strict()
       .optional(),
     parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
   })
   .strict();
 

@@ -7,9 +7,11 @@ import { getDataBaseDir } from "../paths.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 /**
- * 仓库 / 项目级 CR 默认配置的本机持久化（docs/git/code-review-menu-design.md §10.3）。
+ * 仓库级 CR 默认配置的本机持久化（docs/git/code-review-menu-design.md §10.3；v7 §10.6）。
  * 落 `<dataBaseDir>/reviews/cr-config.json`（全局单文件，按 scope 键分桶）；
- * 本机状态，不跨设备同步。继承顺序 MR/目录 → 仓库 → 项目 → 内置默认由 UI 侧解析。
+ * 本机状态，不跨设备同步。继承顺序 MR/目录 → 仓库 → 内置默认由 UI 侧解析。
+ * v7 移除 project kind（「按项目」视图废止）：存量 `project:` 键读取时跳过、自然失效，不迁移；
+ * worktree 发起的配置继承在编排层解析源仓库 repoRoot（spec §10.6），本存储不为 worktree 分键。
  */
 
 const logger = createServiceLogger("crConfigStore");
@@ -39,25 +41,19 @@ export function crConfigScopeKey(scope: CrConfigScope): string {
   if (scope.kind === "repo") {
     return `repo:${scope.repoRoot}`;
   }
-  if (scope.kind === "project") {
-    return `project:${scope.hostId}:${scope.projectId}`;
-  }
   return `remote:${scope.identity.host}:${scope.identity.hostname ?? ""}:${scope.identity.owner}/${scope.identity.repo}`;
 }
 
-/** 存储键 → scope（读回用）；键由 crConfigScopeKey 生成，前缀互斥不歧义。 */
-export function crConfigScopeFromKey(key: string): CrConfigScope {
+/**
+ * 存储键 → scope（读回用）；键由 crConfigScopeKey 生成，前缀互斥不歧义。
+ * v7：`project:` 前缀是已废止的存量键，返回 null 由调用方跳过（不误入 remote 解析）。
+ */
+export function crConfigScopeFromKey(key: string): CrConfigScope | null {
   if (key.startsWith("repo:")) {
     return { kind: "repo", repoRoot: key.slice("repo:".length) };
   }
-  if (key.startsWith("project:")) {
-    const rest = key.slice("project:".length);
-    const separator = rest.indexOf(":");
-    return {
-      kind: "project",
-      hostId: separator >= 0 ? rest.slice(0, separator) : rest,
-      projectId: separator >= 0 ? rest.slice(separator + 1) : "",
-    };
+  if (!key.startsWith("remote:")) {
+    return null;
   }
   // remote:<host>:<hostname>:<owner>/<repo>；owner 可含斜杠（GitLab subgroup），最后一段为仓库名。
   const rest = key.slice("remote:".length);

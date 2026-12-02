@@ -2,6 +2,7 @@ import type {
   ModelSelection,
   ZCodeAgentMcpServer,
   ZCodeAutomationScheduleRule,
+  ZCodeAutomationTier,
   ZCodeMcpListMode,
 } from "@zcode/shared";
 import type { McpAppsAppToolCallResult, McpAppsAppToolDescriptor } from "@zcode/shared/mcp-apps";
@@ -214,6 +215,13 @@ export interface ZCodeAgentCreateAutomationParams extends ZCodeAgentWorkspaceTar
   prompt: string;
   modelSelection?: ModelSelection;
   mode?: string;
+  /** 展示分型：composer 定时入口传 session-delayed；缺省归 automation（协议 CLI 侧不可设置）。 */
+  tier?: ZCodeAutomationTier;
+  /**
+   * 会话延迟发送绑定当前会话（session-scheduled-send.md tier=A）：到点投递回该 task，
+   * 不新建会话。与 projectId 互斥（项目执行快照不能绑定已有会话）。
+   */
+  targetTaskId?: string;
   recurring?: boolean;
   maxRuns?: number;
   endAt?: number;
@@ -232,6 +240,8 @@ export interface ZCodeAgentUpdateAutomationParams extends ZCodeAgentWorkspaceTar
   endAt?: number | null;
   scheduleRule?: ZCodeAutomationScheduleRule | null;
   scheduleEditedByUser?: boolean;
+  /** 仅「转为自动化」升级路径写入；普通编辑不得携带。 */
+  tier?: ZCodeAutomationTier;
 }
 
 export interface ZCodeAgentAutomationIdParams extends ZCodeAgentWorkspaceTarget {

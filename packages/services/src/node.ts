@@ -479,6 +479,7 @@ import { getWorkspaceCheckpointDirectory } from "./git/repo/gitCheckpointStore.j
 import { createPullRequestService } from "./pull-request/pullRequestService.js";
 import { createReviewScopeService } from "./review/reviewScope.js";
 import { createReviewHistoryService } from "./review/reviewHistory.js";
+import { deleteReviewsByWorktreeEverywhere } from "./review/reviewHistoryStore.js";
 import { createSystemService } from "./system/systemService.js";
 import { createTerminalService } from "./terminal/terminalService.js";
 import {
@@ -2872,6 +2873,9 @@ export function createLocalServices(options: {
         count > 0 ? [{ kind: "worktree-creating", count }] : [],
       ),
     afterChange: publishProjectChange,
+    // v7 §3.1d：worktree 删除联动清理评审记录（遍历全部 workspace，见 reviewHistoryStore）。
+    deleteReviewsByWorktree: (worktreePath) =>
+      deleteReviewsByWorktreeEverywhere(worktreePath),
   });
   // task wrapper 由 ZCode task service adapter 提供；核心 session 状态由 ZCode agent server 维护。
   const zcodeTaskService = createZCodeTaskServiceAdapter({
@@ -2880,6 +2884,13 @@ export function createLocalServices(options: {
     taskIndexSyncer: zcodeTaskIndexSyncer,
     settingService,
     cuaProductMcpServerResolver,
+    // v7 §3.1d：任务归档 / 删除联动清理 origin=session 的评审记录（会话发起的 CR）。
+    deleteReviewsByOriginSession: (target) =>
+      reviewHistoryService.deleteReviewsByOriginSession({
+        workspacePath: target.workspacePath,
+        ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
+        originSessionId: target.sessionId,
+      }),
   });
   appControlService = createAppControlService({
     sourceServerId: options?.projectStorageHostId ?? "local",

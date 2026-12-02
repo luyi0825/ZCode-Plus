@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { lampX, stationX, STATION_WIDTH } from "./timeline-geometry.js";
+import { STATION_WIDTH, type TimelineLayout } from "./timeline-geometry.js";
 
 /**
  * 边檐的纯几何：一根轨道两端压缩。
@@ -42,17 +42,17 @@ export function ledgeWidth(count: number): number {
  * 折叠集：灯在「边檐 + 渐隐」之下的站；迭代到不动点。视口没量到（宽 0）时什么都不折。
  * `keep` 是镜头正飞向的站：视口在 `scrollTo` 之前量过，平滑滚动在飞的
  * 那几百毫秒里它按陈旧的 scrollLeft 算在视野外——可它正要进来，檐上闪一枚灯是误报，所以两侧都不收它。
- * `inset` 是有带时整根轨道的右移：灯跟着走，折叠的判据也跟着走。
+ * `lamps` 是每站的灯心 x（带成员共享一列，折叠时同列成员一起折）。
  */
 export function foldStations(
   count: number,
   scrollLeft: number,
   clientWidth: number,
   keep?: number,
-  inset = 0,
+  lamps?: readonly number[],
 ): TimelineFold {
   if (count === 0 || clientWidth <= 0) return NO_FOLD;
-  const xs = Array.from({ length: count }, (_, i) => lampX(i, inset) - scrollLeft);
+  const xs = Array.from({ length: count }, (_, i) => (lamps?.[i] ?? 0) - scrollLeft);
   let left: number[] = [];
   let right: number[] = [];
   for (let pass = 0; pass < 8; pass += 1) {
@@ -93,7 +93,7 @@ export function ledgeStubWidth(
   side: "left" | "right",
   scrollLeft: number,
   clientWidth: number,
-  inset = 0,
+  layout: Pick<TimelineLayout, "lamps" | "x">,
 ): number {
   const indexes = side === "left" ? fold.left : fold.right;
   if (indexes.length === 0) return 0;
@@ -101,10 +101,10 @@ export function ledgeStubWidth(
   let width: number;
   if (side === "left") {
     const open = indexes[indexes.length - 1]! + 1;
-    width = lampX(open, inset) - scrollLeft - STUB_MIN - inner;
+    width = (layout.lamps[open] ?? 0) - scrollLeft - STUB_MIN - inner;
   } else {
     const open = indexes[0]! - 1;
-    width = clientWidth - inner - (stationX(open, inset) + STATION_WIDTH - scrollLeft);
+    width = clientWidth - inner - ((layout.x[open] ?? 0) + STATION_WIDTH - scrollLeft);
   }
   return width < STUB_MIN ? 0 : Math.round(width);
 }
@@ -196,8 +196,12 @@ export function flightAfterScroll(
 }
 
 /** 镜头：把一站滚到视口正中的 scrollLeft（左端不越 0）。边檐上的灯点了就走这条。 */
-export function stationCameraLeft(index: number, clientWidth: number, inset = 0): number {
-  return Math.max(0, stationX(index, inset) - (clientWidth - STATION_WIDTH) / 2);
+export function stationCameraLeft(
+  index: number,
+  clientWidth: number,
+  xs: readonly number[],
+): number {
+  return Math.max(0, (xs[index] ?? 0) - (clientWidth - STATION_WIDTH) / 2);
 }
 
 /**

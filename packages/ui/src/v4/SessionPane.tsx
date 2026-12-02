@@ -6568,6 +6568,10 @@ export function SessionPane({
         quotaBanner.state.blocksSubmit
       }
       isWebRemoteControl={compactForRemoteControl}
+      // 桌面进行中会话的定时发送入口（session-scheduled-send.md）；手机远控无调度器不提供。
+      isDesktop={isDesktop}
+      // 会话定时胶囊「查看」跳自动化主视图，复用 shell 既有入口回调。
+      onOpenAutomationsMain={onOpenAutomationsMain}
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
       worktreeCwd={sessionWorktreeRoot ? sessionCwd : undefined}

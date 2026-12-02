@@ -4,8 +4,13 @@ import type {
   CrConfigEntry,
   CrConfigSetRequest,
   RegisteredRepo,
+  RepoGroupSetRequest,
+  RepoGroupsStore,
   RepoRegistryAddRequest,
   RepoRegistryRemoveRequest,
+  RepoStarredSetRequest,
+  ReviewsDeleteByOriginSessionRequest,
+  ReviewsDeleteByWorktreeRequest,
   ReviewDraftDeleteRequest,
   ReviewDraftSaveRequest,
   ReviewFinding,
@@ -43,6 +48,12 @@ import {
   listRegisteredRepos as listRegisteredReposStore,
   removeRegisteredRepo as removeRegisteredRepoStore,
 } from "./repoRegistryStore.js";
+import {
+  listRepoGroups as listRepoGroupsStore,
+  removeRepoGroup as removeRepoGroupStore,
+  setRepoGroup as setRepoGroupStore,
+  setRepoStarred as setRepoStarredStore,
+} from "./repoGroupsStore.js";
 import {
   listCommentFixes as listCommentFixesStore,
   upsertCommentFix as upsertCommentFixStore,
@@ -139,6 +150,9 @@ export function createReviewHistoryService(): IReviewHistoryService {
         repos: params.repos,
         reviewedCommitSha: params.reviewedCommitSha,
         findings: [],
+        // v7 §3.1c 分账：发起来源登记时写死，读取不推断；菜单发起可省（读兼容按对象归属）。
+        ...(params.origin !== undefined ? { origin: params.origin } : {}),
+        ...(params.originSessionId !== undefined ? { originSessionId: params.originSessionId } : {}),
       };
       await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => ({
         ...file,
@@ -297,10 +311,11 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async listCrConfigs(): Promise<CrConfigEntry[]> {
       const configs = await listCrConfigsGlobal();
-      return Object.entries(configs).map(([key, config]) => ({
-        scope: crConfigScopeFromKey(key),
-        config,
-      }));
+      return Object.entries(configs).flatMap(([key, config]) => {
+        // v7：存量 project: 键已废止，解析为 null 跳过（自然失效，不迁移）。
+        const scope = crConfigScopeFromKey(key);
+        return scope ? [{ scope, config }] : [];
+      });
     },
 
     async setCrConfig(params: CrConfigSetRequest): Promise<void> {
@@ -325,6 +340,53 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async upsertCommentFix(params: CommentFixUpsertRequest): Promise<void> {
       await upsertCommentFixStore(params);
+    },
+
+    async listRepoGroups(): Promise<RepoGroupsStore> {
+      return await listRepoGroupsStore();
+    },
+
+    async setRepoGroup(params: RepoGroupSetRequest): Promise<void> {
+      await setRepoGroupStore(params.repoKey, params.group);
+    },
+
+    async removeRepoGroup(params: { group: string }): Promise<void> {
+      await removeRepoGroupStore(params.group);
+    },
+
+    async setRepoStarred(params: RepoStarredSetRequest): Promise<void> {
+      await setRepoStarredStore(params.repoKey, params.starred);
+    },
+
+    async deleteReviewsByWorktree(params: ReviewsDeleteByWorktreeRequest): Promise<number> {
+      // v7 §3.1d：worktree 删除联动清理；target 落盘为 opaque 对象，按 scope.kind+worktreePath 匹配。
+      let removed = 0;
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        const kept = file.reviews.filter((record) => {
+          // target = { scope, source }：归属键在内层 scope（与 recordsForObject 同构，不猜）。
+          const scope = (record.target as { scope?: { kind?: string; worktreePath?: string } })
+            .scope;
+          const hit = scope?.kind === "worktree" && scope.worktreePath === params.worktreePath;
+          if (hit) removed += 1;
+          return !hit;
+        });
+        return { ...file, reviews: kept };
+      });
+      return removed;
+    },
+
+    async deleteReviewsByOriginSession(params: ReviewsDeleteByOriginSessionRequest): Promise<number> {
+      // v7 §3.1d：宿主会话归档 / 删除联动清理（origin=session 的记录跟随会话生命周期）。
+      let removed = 0;
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        const kept = file.reviews.filter((record) => {
+          const hit = record.origin === "session" && record.originSessionId === params.originSessionId;
+          if (hit) removed += 1;
+          return !hit;
+        });
+        return { ...file, reviews: kept };
+      });
+      return removed;
     },
   };
 }

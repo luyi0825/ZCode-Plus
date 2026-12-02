@@ -4,7 +4,7 @@ import { pullRequestRepoKey } from "@zcode/shared";
 import { extractAssistantCodeComments } from "@/lib/assistantCodeComment.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
-import { useFindingPublisher } from "./useFindingPublisher.js";
+import { useReviewMrActions } from "./useReviewMrActions.js";
 import type {
   CommentAnchor,
   CrConfigEntry,
@@ -16,6 +16,7 @@ import type {
   PullRequestRepoIdentity,
   PullRequestSummary,
   RegisteredRepo,
+  RepoGroupsStore,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,
@@ -23,7 +24,6 @@ import type {
   ReviewFindingState,
   ReviewRecord,
 } from "./contract.js";
-import { recordPullRequestRef, recordRepoIdentity } from "./reviewCenterModel.js";
 
 /**
  * 未关联工作区时的评审记录作用域（外部 PR / 仓库评审，设计 §9）。
@@ -76,8 +76,12 @@ export interface UseReviewCenterResult {
   crConfigs: CrConfigEntry[];
   starredRepos: Record<string, boolean>;
   starredMrs: Record<string, boolean>;
+  /** v7 §3.1：手动分组（本机 repo-groups.json）；旧 Host 读取失败时为空存储（未分组）。 */
+  repoGroupStore: RepoGroupsStore;
   refresh: () => Promise<void>;
   loadRepoGroups: () => Promise<void>;
+  /** 仓库归组（v7；group=null 移出）。旧 Host 调用失败 warn 后忽略（不分组不报错）。 */
+  setRepoGroup: (repoKey: string, group: string | null) => Promise<void>;
   /** LAZY-01：选中仓库卡时按需加载该仓库的 git/MR 数据（点谁加载谁）。 */
   ensureRepoData: (key: string) => Promise<void>;
   loadRegisteredRepos: () => Promise<void>;
@@ -120,6 +124,12 @@ export interface UseReviewCenterResult {
     location: PullRequestLocation,
     body: string,
   ) => Promise<{ ok: boolean; message?: string }>;
+  /** diff 行级评论直达发布（§8.1）：UI 预检锚点，平台拒锚降 PR 级重发。 */
+  publishDiffComment: (
+    location: PullRequestLocation,
+    body: string,
+    anchor?: CommentAnchor,
+  ) => Promise<{ ok: boolean; message?: string }>;
   setDiscussionResolved: (
     location: PullRequestLocation,
     discussionId: string,
@@ -133,20 +143,6 @@ export interface UseReviewCenterResult {
 function repoName(workspacePath: string): string {
   const parts = workspacePath.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? workspacePath;
-}
-
-/** 记录 → MR 动作定位参数：external 作用解析远程身份，本地取仓库工作区。 */
-function locationForRecord(record: ReviewRecord): PullRequestLocation | null {
-  const ref = recordPullRequestRef(record);
-  if (!ref) {
-    return null;
-  }
-  const identity = recordRepoIdentity(record);
-  if (identity) {
-    return { ref, repo: identity };
-  }
-  const workspacePath = record.repos[0]?.workspacePath;
-  return workspacePath ? { ref, workspacePath } : { ref };
 }
 
 /**
@@ -173,7 +169,13 @@ export function useReviewCenter(params: {
   const [repoGroups, setRepoGroups] = useState<ReviewRepoGroup[]>([]);
   const [registeredRepos, setRegisteredRepos] = useState<RegisteredRepo[]>([]);
   const [crConfigs, setCrConfigs] = useState<CrConfigEntry[]>([]);
-  // 标星是本机偏好（§3.1），随页面会话保存，不写远端、不进 Host 存储。
+  // v7 §3.1：分组与标星同源落盘（repo-groups.json）；旧 Host 读取失败时退回内存态
+  // （标星保持 v6 的会话内行为），不报错不空转。
+  const [repoGroupStore, setRepoGroupStore] = useState<RepoGroupsStore>({
+    groups: [],
+    assignment: {},
+    starred: {},
+  });
   const [starredRepos, setStarredRepos] = useState<Record<string, boolean>>({});
   const [starredMrs, setStarredMrs] = useState<Record<string, boolean>>({});
 
@@ -225,6 +227,14 @@ export function useReviewCenter(params: {
         .catch((thrown) => {
           logger.warn("[review-center] 读取仓库注册表失败", { error: String(thrown) });
         });
+      // v7 分组/标星落盘；旧 Host 不识别该方法是可预期的（调用被拒），静默退内存态。
+      void historyService
+        .listRepoGroups()
+        .then((store) => {
+          setRepoGroupStore(store);
+          setStarredRepos(store.starred);
+        })
+        .catch(() => undefined);
     }
   }, [historyService, refresh]);
 
@@ -502,9 +512,56 @@ export function useReviewCenter(params: {
     [historyService],
   );
 
-  const toggleStarRepo = useCallback((key: string) => {
-    setStarredRepos((current) => ({ ...current, [key]: !current[key] }));
-  }, []);
+  /**
+   * v7 标星落盘（repo-groups.json）：乐观更新 UI，写 Host 失败（旧 Host）保持内存态
+   * （刷新丢失 = v6 行为），不回滚不打扰。
+   */
+  const toggleStarRepo = useCallback(
+    (key: string) => {
+      const next = !starredRepos[key];
+      setStarredRepos((current) => ({ ...current, [key]: next }));
+      if (!historyService) return;
+      void historyService
+        .setRepoStarred({ repoKey: key, starred: next })
+        .then(() => {
+          setRepoGroupStore((current) => ({
+            ...current,
+            starred: { ...current.starred, [key]: next },
+          }));
+        })
+        .catch(() => undefined);
+    },
+    [historyService, starredRepos],
+  );
+
+  /** v7 手动分组：乐观更新 + 落盘；旧 Host 失败静默（不分组不报错）。 */
+  const setRepoGroup = useCallback(
+    async (repoKey: string, group: string | null) => {
+      setRepoGroupStore((current) => {
+        const next: RepoGroupsStore = {
+          ...current,
+          groups:
+            group !== null && !current.groups.includes(group)
+              ? [...current.groups, group]
+              : current.groups,
+          assignment: { ...current.assignment },
+        };
+        if (group !== null) {
+          next.assignment[repoKey] = group;
+        } else {
+          delete next.assignment[repoKey];
+        }
+        return next;
+      });
+      if (!historyService) return;
+      try {
+        await historyService.setRepoGroup({ repoKey, group });
+      } catch (thrown) {
+        logger.warn("[review-center] 仓库分组保存失败", { repoKey, error: String(thrown) });
+      }
+    },
+    [historyService],
+  );
 
   const toggleStarMr = useCallback((key: string) => {
     setStarredMrs((current) => ({ ...current, [key]: !current[key] }));
@@ -668,192 +725,15 @@ export function useReviewCenter(params: {
     [historyService, refresh, target],
   );
 
-  const resolvePrRef = useCallback(
-    async (record: ReviewRecord): Promise<PullRequestRef | null> => {
-      if (record.target.source.kind === "pull-request") return record.target.source.ref;
-      // 外部作用域没有本地仓库，无法解析"当前 PR"；只认记录自带的 ref。
-      if (!pullRequestService || !workspacePath.trim()) return null;
-      try {
-        const summary = await pullRequestService.getCurrentPullRequest({ workspacePath });
-        return summary?.ref ?? null;
-      } catch (thrown) {
-        logger.warn("[review-center] 读取当前 PR 失败", { workspacePath, error: String(thrown) });
-        return null;
-      }
-    },
-    [pullRequestService, workspacePath],
-  );
-
-  const saveDraft = useCallback<UseReviewCenterResult["saveDraft"]>(
-    async ({ record, body, anchor }) => {
-      if (!historyService) return false;
-      const ref = await resolvePrRef(record);
-      if (!ref) {
-        setError("当前工作区没有关联 PR，无法保存评论草稿");
-        return false;
-      }
-      await historyService.saveDraft({
-        ...target,
-        body,
-        ref,
-        ...(anchor ? { anchor } : {}),
-      });
-      await refresh();
-      return true;
-    },
-    [historyService, refresh, resolvePrRef, target],
-  );
-
-  const deleteDraft = useCallback(
-    async (draftId: string) => {
-      if (!historyService) return;
-      await historyService.deleteDraft({ ...target, draftId });
-      await refresh();
-    },
-    [historyService, refresh, target],
-  );
-
-  const publishDraft = useCallback<UseReviewCenterResult["publishDraft"]>(
-    async (draft) => {
-      if (!pullRequestService || !historyService) {
-        return { ok: false, message: "当前 Host 未提供评审发布服务" };
-      }
-      // 外部 PR 的评论要在某个本地仓库目录里跑 gh/glab；没有工作区时明确拒绝，
-      // 不用一个不存在的 cwd 去猜（发布失败也不该留下半条状态）。
-      if (!workspacePath.trim()) {
-        return {
-          ok: false,
-          message: "发布评论需要先打开一个工作区（gh/glab 需要本地目录作为 cwd）",
-        };
-      }
-      try {
-        await pullRequestService.publishComment({
-          workspacePath,
-          ref: draft.ref,
-          body: draft.body,
-          ...(draft.anchor ? { anchor: draft.anchor } : {}),
-        });
-        // 发布成功才删草稿（§6.5）；失败保留可重试。
-        await historyService.deleteDraft({ ...target, draftId: draft.draftId });
-        await refresh();
-        return { ok: true };
-      } catch (thrown) {
-        const message = thrown instanceof Error ? thrown.message : String(thrown);
-        logger.warn("[review-center] 发布评论失败", { draftId: draft.draftId, error: message });
-        return { ok: false, message };
-      }
-    },
-    [historyService, pullRequestService, refresh, target, workspacePath],
-  );
-
-  const publishFindingComment = useFindingPublisher({
-    pullRequestService,
-    historyService,
+  // v7 拆分：MR 协作动作组（草稿 / 发布 / 评论 / resolve / fixes / files）在 useReviewMrActions。
+  const mrActions = useReviewMrActions({
+    ...(historyService ? { historyService } : {}),
+    ...(pullRequestService ? { pullRequestService } : {}),
+    workspacePath,
     target,
     refresh,
-    locationForRecord,
+    setError,
   });
-
-  const loadMrComments = useCallback<UseReviewCenterResult["loadMrComments"]>(
-    async (location) => {
-      if (!pullRequestService) {
-        throw new Error("当前 Host 未提供 PR 服务");
-      }
-      return await pullRequestService.getPullRequestComments({
-        ref: location.ref,
-        ...(location.workspacePath ? { workspacePath: location.workspacePath } : {}),
-        ...(location.repo ? { repo: location.repo } : {}),
-      });
-    },
-    [pullRequestService],
-  );
-
-  const replyToComment = useCallback<UseReviewCenterResult["replyToComment"]>(
-    async (location, body) => {
-      if (!pullRequestService) {
-        return { ok: false, message: "当前 Host 未提供 PR 服务" };
-      }
-      if (!location.replyTargetId) {
-        return { ok: false, message: "缺少回复目标线程" };
-      }
-      try {
-        // 回复挂到线程（GitLab discussionId / GitHub 顶层评论 id，§10.2）。
-        await pullRequestService.publishComment({
-          ref: location.ref,
-          body,
-          inReplyTo: location.replyTargetId,
-          ...(location.workspacePath ? { workspacePath: location.workspacePath } : {}),
-          ...(location.repo ? { repo: location.repo } : {}),
-        });
-        return { ok: true };
-      } catch (thrown) {
-        const message = thrown instanceof Error ? thrown.message : String(thrown);
-        logger.warn("[review-center] 回复评论失败", { error: message });
-        return { ok: false, message };
-      }
-    },
-    [pullRequestService],
-  );
-
-  const setDiscussionResolved = useCallback<UseReviewCenterResult["setDiscussionResolved"]>(
-    async (location, discussionId, resolved) => {
-      if (!pullRequestService) {
-        return { ok: false, message: "当前 Host 未提供 PR 服务" };
-      }
-      try {
-        await pullRequestService.resolveDiscussion({
-          ref: location.ref,
-          discussionId,
-          resolved,
-          ...(location.workspacePath ? { workspacePath: location.workspacePath } : {}),
-          ...(location.repo ? { repo: location.repo } : {}),
-        });
-        return { ok: true };
-      } catch (thrown) {
-        const message = thrown instanceof Error ? thrown.message : String(thrown);
-        logger.warn("[review-center] 切换线程解决态失败", { discussionId, error: message });
-        return { ok: false, message };
-      }
-    },
-    [pullRequestService],
-  );
-
-  const listCommentFixes = useCallback<UseReviewCenterResult["listCommentFixes"]>(
-    async (location) => {
-      if (!historyService) return {};
-      return await historyService.listCommentFixes({
-        ref: location.ref,
-        ...(location.repo?.hostname ? { hostname: location.repo.hostname } : {}),
-      });
-    },
-    [historyService],
-  );
-
-  const saveCommentFix = useCallback<UseReviewCenterResult["saveCommentFix"]>(
-    async (location, fix) => {
-      if (!historyService) return;
-      await historyService.upsertCommentFix({
-        ref: location.ref,
-        ...(location.repo?.hostname ? { hostname: location.repo.hostname } : {}),
-        fix,
-      });
-    },
-    [historyService],
-  );
-
-  const loadMrFiles = useCallback<UseReviewCenterResult["loadMrFiles"]>(
-    async (location) => {
-      if (!pullRequestService) {
-        throw new Error("当前 Host 未提供 PR 服务");
-      }
-      return await pullRequestService.getPullRequestFiles({
-        ref: location.ref,
-        ...(location.workspacePath ? { workspacePath: location.workspacePath } : {}),
-        ...(location.repo ? { repo: location.repo } : {}),
-      });
-    },
-    [pullRequestService],
-  );
 
   return {
     available: Boolean(historyService),
@@ -866,6 +746,8 @@ export function useReviewCenter(params: {
     crConfigs,
     starredRepos,
     starredMrs,
+    repoGroupStore,
+    setRepoGroup,
     refresh,
     loadRepoGroups,
     ensureRepoData,
@@ -880,16 +762,6 @@ export function useReviewCenter(params: {
     advanceFixProgress,
     updateFindingState,
     updateFindingPatch,
-    resolvePrRef,
-    saveDraft,
-    deleteDraft,
-    publishDraft,
-    publishFindingComment,
-    loadMrComments,
-    replyToComment,
-    setDiscussionResolved,
-    listCommentFixes,
-    saveCommentFix,
-    loadMrFiles,
+    ...mrActions,
   };
 }

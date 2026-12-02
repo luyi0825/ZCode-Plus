@@ -16,6 +16,7 @@ import type {
   PullRequestResolveUrlResult,
   PullRequestSummary,
   RegisteredRepo,
+  RepoGroupsStore,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,
@@ -38,6 +39,7 @@ export type {
   PullRequestResolveUrlResult,
   PullRequestSummary,
   RegisteredRepo,
+  RepoGroupsStore,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,
@@ -61,5 +63,8 @@ export {
   // MR 行数统计（列表/详情展示与评审计划同一口径；GitLab 列表无行数时由 patch 补全）。
   countPatchLines,
   externalReviewRepoKey,
+  // diff 行级评论落位校验（§6.1 / §6.6）：发布前判断选中行能否锚定。
+  isLineAnchorable,
+  parseAnchorableLines,
 } from "@zcode/services";
 export type { ReviewScope, ReviewSource, ReviewTarget } from "@zcode/shared";

@@ -1,8 +1,9 @@
 # ZCode 代码评审（CR）设计
 
-> 状态：v6（2026-11-29）。主轴收敛为「问题 → 修复 → 解决」，CR 的终点是修复解决问题，发评论只是手段之一。
-> 本轮交互收口：① 原型默认低亮度深色背景，不使用纯白页面；② **项目 = 多个仓库的集合视图**：目录对象页与「按仓库」结构完全一致（本地变更来源 + MR 列表 + 行内发起 CR）；非 git 目录详情结构同构、仅少 Git 功能（无 diff / CR / MR）；③ **联合 CR 是弹窗发起动作，不进入聚合详情页**：弹窗含项目级独有的「变更范围」（未提交的内容 / 改动的所有内容分支 diff），确认后后台运行，问题按目录 / 仓库归属分散回各目录详情；④ CR 配置保存在仓库 / 项目级（工作流 + 技能 + 提示词 + ACP + 模型 + 思考程度，思考档位跟随模型动态提供），发起时可临时修改仅本次生效；⑤ 详情结构统一「代码变更 + CR问题」，MR 多「Git 评论 / MR评论」；⑥ 问题详情弹窗按路径分形态，修复状态徽章在标题右上角；⑦ 发现项 / Git 评论分页跨页保留，修复方案可编辑补充留痕；⑧ 会话按「版本 + 阶段」组织，同版本追问续用、重新评审 / 修复新开，达收敛线自动交接摘要（§8.6）。
-> v5 保留决策：① 问题两来源（AI 发现项 / Git 评论）归属不同、不合并，但共享修复闭环；② Git 评论支持「让 AI 修复 → 回复 + 平台 resolve」；③ 审查中心为对象工作台唯一导航，外部链接单入口；④ 自动发表显式 opt-in；⑤ 仓库与项目解耦、远程免 clone；⑥ 修复执行只到待确认，人查看方案确认才已修复；⑦ disposition 与修复进度正交。
+> 状态：v7（2026-12-02）。主轴不变：问题 → 修复 → 解决，CR 的终点是修复解决问题，发评论只是手段之一。
+> v7 收口（2026-12-02，审查中心导航重构）：① **三 tab 导航**取代「按仓库 / 按项目」：**仓库 / worktree / 会话**——仓库是静态资产、worktree 是进行中的工作、会话是评审活动本身；「按项目」视图整体移除（用户裁决：鸡肋——90% 面积与按仓库重复，项目只是容器）；② **按发起来源分账**：会话内 Git 中心发起的 CR 归会话 tab（`origin: "session"` + `originSessionId`），审查中心菜单发起的挂对象（仓库 / worktree），一条记录一个归属、无双路径；③ **worktree 成为 CR 对象**：受管 worktree = 分支工作现场，CR = worktree 分支 vs 合并目标（base 发起时快照进记录、弹窗可见可改），**问题清零 → 合并**（合并前质量门，接 `mergeIntoBranch`）；④ **记录生命周期 = 挂载点生命周期**：worktree 删除、宿主会话归档 / 删除，均联动清理记录；⑤ 仓库列表新增**手动分组**（本机 `repo-groups.json`）+ 标星落盘；⑥ **联合 CR、项目级 CrConfig、项目问题聚合移除**；项目概念退出审查中心，但项目 roots 仍是仓库候选数据来源；⑦ 旧 Host 不识别 worktree scope / origin 字段时禁用对应 tab，不做假按钮。
+> v6 保留决策：详情结构统一「代码变更 + CR问题」（MR 多「Git 评论 / MR评论」）；问题详情弹窗按路径分形态，修复状态徽章在标题右上角；发现项 / Git 评论分页跨页保留，修复方案可编辑补充留痕；会话按「版本 + 阶段」组织（§8.6）。
+> v5 保留决策：① 问题两来源（AI 发现项 / Git 评论）归属不同、不合并，但共享修复闭环；② Git 评论支持「让 AI 修复 → 回复 + 平台 resolve」；③ 审查中心为对象工作台唯一导航，外部链接单入口（v7 修订：会话 tab 只收 session 发起的记录，不构成第二条对象导航路径）；④ 自动发表显式 opt-in；⑤ 仓库与项目解耦、远程免 clone；⑥ 修复执行只到待确认，人查看方案确认才已修复；⑦ disposition 与修复进度正交。
 > 关联文档：[Git UI 开发现状](./ui-shell.md)、[Git 架构设计](./architecture.md)、[Git 需求](./requirements.md)。
 > 交互原型（设计资产，浏览器直接打开可点）：[prototype/code-review-ui.html](./prototype/code-review-ui.html)。
 
@@ -25,15 +26,16 @@
 
 ### 1.1 入口路径（五条场景）
 
-到达评审对象的路径有五条，但对象本质只有两类：**本地变更** 与 **MR**（S2/S3/S4 只是到达 MR 的不同路径）。
+到达评审对象的路径有六条，对象本质三类：**本地变更**、**MR**、**worktree 分支**（S2/S3/S4 只是到达 MR 的不同路径）。
 
 | # | 场景 | 评审对象 | 需要本地 clone | 需要项目 | 入口 |
 | --- | --- | --- | --- | --- | --- |
-| **S1** | 本地改动未提交的 | 工作区 diff（未暂存 / 已暂存 / 分支差异） | 已有 | 否 | 工作台「按仓库→本地未提交变更」/「按项目→未暂存」/ Git 中心 |
-| **S2** | 按 ZCode 项目里的仓库 CR 其 MR | 项目下各仓库的开放 MR | 已有 | 是（项目只是容器） | 工作台「按仓库」 |
+| **S1** | 本地改动未提交的 | 工作区 diff（未暂存 / 已暂存 / 分支差异） | 已有 | 否 | 审查中心「按仓库→本地未提交变更」/ Git 中心 |
+| **S2** | 按 ZCode 项目里的仓库 CR 其 MR | 项目下各仓库的开放 MR | 已有 | 是（项目只是容器） | 审查中心「按仓库」 |
 | **S3** | 别人发来的 MR 链接 | 链接指向的 MR | **否**（只读免 clone） | 否 | 「+ 评审链接」 |
-| **S4** | 按 git 仓库 CR 任意 MR | 任意仓库（本地或远程 URL）的任意 MR | 远程否 / 本地已有 | 否 | 工作台「按仓库」+ 评审链接（添加仓库） |
-| **S5** | 对任何对象：看问题 → 修复 → 解决 | 任一 MR / 本地变更 | 同上 | 否 | 工作台详情面板 |
+| **S4** | 按 git 仓库 CR 任意 MR | 任意仓库（本地或远程 URL）的任意 MR | 远程否 / 本地已有 | 否 | 审查中心「按仓库」+ 评审链接（添加仓库） |
+| **S5** | 对任何对象：看问题 → 修复 → 解决 | 任一 MR / 本地变更 / worktree 分支 | 同上 | 否 | 审查中心详情面板 |
+| **S6** | worktree 分支合并前 CR（v7 新增） | worktree 分支 vs 合并目标的 diff | 已有（受管 worktree 本身就是检出） | 是（worktree 属项目） | 审查中心「按 worktree」/ 会话内 Git 中心（作用域选 worktree） |
 
 **S5 是贯穿所有来源的统一问题工作台**，不是第六个独立入口：
 
@@ -57,7 +59,7 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 - **仓库（repository）是独立实体**，身份键是：
   - 本地仓库：`repoRoot`（git 根目录，由 `IGitService.getRepositorySummary` 探测）。
   - 远程仓库：`host + hostname + owner + repo`（如 `gitlab + git.n.xiaomi.com + mit/hr/hr-basic/hrod + hrod-ng`）。
-- **项目（project）只是 ZCode 的组织容器**：一个项目挂若干 roots，root 可能是仓库、也可能根本不是 git 目录。项目不拥有仓库，仓库可以不属于任何项目。
+- **项目（project）只是 ZCode 的组织容器**：一个项目挂若干 roots，root 可能是仓库、也可能根本不是 git 目录。项目不拥有仓库，仓库可以不属于任何项目。v7 起项目**不是 CR 对象维度**（「按项目」视图已移除）：它保留两个角色——仓库列表的候选来源（roots 探测）、worktree tab 左列的导航分组层。
 - 因此「按仓库看 MR」的仓库集合 **不等于** 项目列表：
 
 | 仓库来源 | 如何进入仓库集合 | 身份键 |
@@ -80,20 +82,26 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 左侧导航「新建任务」下方「审查」（`data-testid="review-center-sidebar-open"`），主视图 id `review`。这是 CR 的**主入口**，独立于任何工作区 / 项目——没建项目、没开工作区也能进。
 
-**审查中心 = 对象工作台（唯一导航）。** 主角是「评审对象」（本地变更 / MR），不是历史记录——用户想的是「我要 CR 这个 MR」，不是「翻历史」。**不设独立「历史」导航**（用户裁决）：评审记录的问题状态归到工作台对应对象下，点对象即加载已有状态；记录原文归评审会话，可追溯但不作为导航实体。
+**审查中心 = 对象工作台 + 分账视图。** 菜单发起的评审按对象导航（仓库 / worktree），会话发起的评审按宿主会话归集（§3.1c）——**一条记录一个归属，无双路径**。主角是「评审对象」，不是历史记录；不设独立「历史」导航（用户裁决）：对象归属记录的问题状态归到工作台对应对象下，点对象即加载已有状态；记录原文归评审会话，可追溯但不作为导航实体。
 
 ```text
 审查中心
-├─ 头部：标题 + 对象模式 [按仓库 | 按项目] + [评审链接] + [刷新]
-├─ 对象工作台（唯一导航）
-│   ├─ 按仓库：左列仓库（本地探测 + 远程注册表，每张仓库卡带 [编辑 CR]）→ 右列「本地未提交变更」来源入口（仅本地仓库）+ MR 列表（每行两个独立徽章「Git 评论 N 待解决 · CR M 待修复」+ 变更行数「+N -N」（复用 ai-elements diffstat 组件；GitLab 列表接口不提供行数，显示文件数兜底，行数在详情由 patch 统计补全——与评审计划 `countPatchLines` 同一口径），行内直接 [发起 CR]）→ 点来源 / MR 加载已有问题状态进详情
-│   ├─ 按项目：左列项目（N 仓库 · M 有变更 · 问题 X 未解决 Y 已解决 Z，卡片带 [编辑 CR]）→ 右列目录列表（每目录一张卡：行内 [发起 CR]，点卡片**直达该目录评审详情**，无中间对象页）+ 项目问题汇总 + [联合 CR 整个项目]（弹窗发起，不进聚合详情页）
-│   └─ 详情面板（问题工作台，S5）：
-│       ├─ 详情页不放任何配置编辑与发起按钮（用户裁决）：工作流 / 技能 / 提示词 / ACP / 模型只在仓库项目「编辑 CR」与发起弹窗两处；详情页仅显示评审运行状态（含本次使用的 ACP / 模型）
-│       ├─ 代码变更（MR diff / 本地 diff，文件清单 + 行级 patch）
-│       ├─ Git 评论（仓库协作事实）：看 → 让 AI 修复 → 待确认 → 确认（回复 + 平台 resolve）；分页展示
-│       ├─ CR问题：需要自己修复的发现项，本地修复 → 待确认 → 确认 fixed；分页展示，跨页选择保留
-│       └─ MR评论：发现项就是可编辑评论 → 确认发布 / 查看发布状态；不再设独立「草稿」页签，发布失败仍留在本页提示
+├─ 头部：标题 + 对象模式 [按仓库 | 按 worktree | 按会话] + [评审链接] + [刷新]
+├─ 按仓库（静态资产维度）：
+│   ├─ 左列：分组的仓库卡（本地探测 + 远程注册表合并；分组折叠 + 标星 + 搜索，每卡带 [编辑 CR]）
+│   └─ 右列：「本地未提交变更」来源入口（仅本地仓库）+ MR 列表（每行两个独立徽章「Git 评论 N 待解决 · CR M 待修复」+ 变更行数；行内直接 [发起 CR]）→ 点来源 / MR 加载已有问题状态进详情
+├─ 按 worktree（进行中的工作维度，§3.1b）：
+│   ├─ 左列：项目 → 受管 worktree 两层（项目层落库秒出，点开项目才探测该项目的 worktree）
+│   └─ 右列：worktree 对象详情（分支 vs 合并目标 diff + CR问题 + 合并入口）
+├─ 按会话（评审活动维度，§3.1c）：
+│   ├─ 左列：宿主会话分组（仅 origin=session 的记录；运行中优先）
+│   └─ 右列：该会话发起的 CR 记录与发现项（复用详情渲染，动作在同一处）
+├─ 详情面板（问题工作台，S5）：
+│   ├─ 详情页不放任何配置编辑与发起按钮（用户裁决）：工作流 / 技能 / 提示词 / ACP / 模型只在「编辑 CR」与发起弹窗两处；详情页仅显示评审运行状态（含本次使用的 ACP / 模型）
+│   ├─ 代码变更（MR diff / 本地 diff / worktree 分支 diff，文件清单 + 行级 patch）
+│   ├─ Git 评论（仓库协作事实）：看 → 让 AI 修复 → 待确认 → 确认（回复 + 平台 resolve）；分页展示
+│   ├─ CR问题：需要自己修复的发现项，本地修复 → 待确认 → 确认 fixed；分页展示，跨页选择保留
+│   └─ MR评论：发现项就是可编辑评论 → 确认发布 / 查看发布状态；不再设独立「草稿」页签，发布失败仍留在本页提示
 └─ 评审链接（唯一链接入口）：粘贴 MR / 仓库 URL → 识别 → [只读评审] / [克隆并评审]；添加远程仓库也走此弹层
 ```
 
@@ -101,21 +109,59 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 **链接单入口**（用户裁决）：头部「评审链接」是粘贴外部 MR / 仓库 URL 的唯一入口（S3/S4）。仓库列表不再另设「添加」按钮——它与「评审链接」打开同一弹层，属重复入口，已删；添加远程仓库经此弹层解析 identity 后注册（§7.1）。
 
-**本地变更降为变更来源，不单列页签**（用户裁决）：模式只留「按仓库 / 按项目」两个**对象粒度**。「本地未提交变更」是仓库 / 项目的一种**变更来源**（未暂存 diff），不是独立对象——按仓库里每个本地仓库带「本地未提交变更」入口（与 MR 列表并列），按项目来源选「未暂存」即联合 CR 本地。项目可能有 git 也可能没 git（非 git 目录跳过），本地变更只对有 git 的仓库有意义，故依附于仓库 / 项目而非单列。无项目时按仓库本地探测仍可用，不建项目也能 CR 本地（沿用无项目门禁裁决）。
-
-**「按仓库」与「按项目」分开**（用户裁决）：多服务场景下一个项目的代码是关联的，需要跨多个仓库联合看 / 联合 CR，所以项目维度独立成模式，不并进仓库选择器。项目只是仓库的集合视图，但「联合 CR」是它独有的可选批量动作，不是进入项目后的唯一动作。
+**本地变更降为变更来源，不单列页签**（用户裁决，v7 修订）：模式为「仓库 / worktree / 会话」三个维度。「本地未提交变更」是仓库的一种**变更来源**（未暂存 diff），不是独立对象——按仓库里每个本地仓库带「本地未提交变更」入口（与 MR 列表并列）。本地变更只对有 git 的仓库有意义，故依附于仓库而非单列。无项目时按仓库本地探测仍可用，不建项目也能 CR 本地（沿用无项目门禁裁决）。
 
 **MR 行内一键发起 CR**（用户裁决：「MR 很耗时，不要让我点进去再多操作一次」）：MR 列表每行「打开」旁直接提供「发起 CR」。点击即定位 / 登记该 MR 的评审记录并弹出选择弹窗，不先进详情页；确认后评审在后台跑，详情面板展示进度。点「打开」仍是进入详情查看 diff 与已有问题状态。
 
-**项目 = 多个仓库的集合视图，一级直达**（用户裁决：「项目和仓库本质一致」「不要点开两层」）：进入项目后平铺目录卡。**点卡片直接打开该目录的评审详情**（该仓库本地未提交变更对象，详情结构与其他对象同构），**没有中间"对象选择页"**；卡上行内「发起 CR」弹窗发起，与 MR 行内发起同构。详情内修复走「CR问题」页签，不设独立修复入口。非 git 目录详情**结构同构、仅少 Git 功能**（无 diff 可评审、无 CR / MR），不报错不隐藏。
+**仓库分组（v7 新增）**：按仓库左列支持**手动分组**——用户自建分组（如「前端 / 服务 / 基础设施」），把本地 / 远程仓库卡归组；分组折叠、组内标星置顶、搜索跨组。分组是本机偏好（`repo-groups.json`，按仓库键 `local:<repoRoot>` / `remote:<identity>` 归组），不做按项目自动分组（项目不是 CR 维度）。标星从页面内存态迁入同一份配置落盘（刷新不丢）。
 
-**联合 CR = 弹窗发起动作，不是导航目标**（用户裁决：「不要点进去了，弹窗就行」）：点「联合 CR 整个项目」直接弹发起弹窗；除通用配置（处理方式 / 工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度）外，项目级**多一项「变更范围」**：
-- **未提交的内容**：各目录工作区未提交改动（未暂存 + 已暂存）。
-- **改动的所有内容（分支 diff）**：各目录分支与基线的全部改动。
+**按 worktree = 进行中的工作（§3.1b，v7 新增）**：worktree tab 的左列是**项目 → 受管 worktree 两层**——项目层落库数据秒出（v1 只列本地项目），点开项目才对该项目各仓库跑 `git worktree list` 探测受管 worktree（LAZY-01 同口径：不点不跑）。**只列受管 worktree**（受管根目录布局内；用户手动 `git worktree add` 的不列，边界如实）。没有受管 worktree 时 tab 为空态，给引导文案（新建任务 / fork 时选择在 worktree 中运行），不做独立创建入口。受管 worktree 的 CR 对象与闭环见 §4b。
 
-确认后评审在后台运行，**不进入聚合详情页**；产出的发现项按 `repoRoot` 归属，分散回各目录 / 仓库的详情「CR问题」页签处理。超体量阈值拒绝并提示拆开（§4）。
+**按会话 = 会话发起的 CR 归集（§3.1c，v7 新增）**：会话 tab 只收录 `origin: "session"` 的记录——在会话内 Git 中心发起的 CR；审查中心菜单发起的记录不进这里（挂对象）。左列按**宿主会话**分组（发起时所在的会话 / 任务，运行中优先），宿主会话已删除的记录组随清理联动消失（§3.1d）。右列展示该会话发起的 CR 记录、发现项与修复状态，动作（修复 / 忽略 / 发布）就在这里做，不需要跳去对象——这些记录没有对象归属，会话 tab 是它们的唯一操作面。无会话上下文的发起（Git 中心在无会话宿主里）fallback 为对象归属。
 
-**详情结构统一**：所有对象详情都是「代码变更 + CR问题」两个基础页签；有 MR 的对象额外多「Git 评论」「MR评论」两个 Git 相关页签，本地目录 / 项目联合评审不显示这两个页签（无 MR 即无平台评论与发布）。
+**详情结构统一**：所有对象详情都是「代码变更 + CR问题」两个基础页签；有 MR 的对象额外多「Git 评论」「MR评论」两个 Git 相关页签，本地目录 / worktree 分支评审不显示这两个页签（无 MR 即无平台评论与发布）。
+
+### 3.1b worktree CR 对象与合并闭环（v7 新增）
+
+**受管 worktree = 分支工作现场，CR 审「分支 vs 合并目标」**（用户裁决：项目角度应该按 worktree 和主分支 CR）。与 S1 的「未提交尾巴」不同，worktree CR 审的是这一整条分支的工作，契合「创建 → 干活 → CR → 合并」流程——CR 是**合并前的质量门**。
+
+**CR 对象**：`scope.kind === "worktree"`，携带 `worktreePath`（受管 worktree 根）与 `baseRef`（合并目标分支）。diff = `baseRef...HEAD`（三点，与 branch-comparison 同语义但 base 显式）。
+
+**base 口径与快照**（防漂移）：
+- 发起时弹窗**显式展示 base**（缺省 = 合并目标：主 checkout 当前检出分支，即 `mergeIntoBranch` 的缺省目标）并**可改**（可选本地分支）。注意缺省目标不一定是 main——主 checkout 检出 feature 分支时合并目标就是 feature，弹窗里看得见，不猜。
+- **发起时把 `baseRef + worktreePath` 快照进记录**。findings 的文件行号锚定发起时的 diff；此后主 checkout 切分支、或 base 变了，旧记录详情仍按快照 base 展示，不实时重解析。重新评审 = 新版本记录。
+- 发起弹窗的「变更来源」在 worktree 作用域下为「分支差异（vs base）」；未暂存 / 已暂存对 worktree 无意义（那是 S1 本地变更对象的事），不提供。
+
+**合并闭环**：worktree 对象详情头部带「合并回主分支」入口（复用 worktree 管理的 `mergeIntoBranch` 编排与冲突返回）：
+- CR 发现项未清零（open / fixing / recheck 有余量）时合并入口给提示（仍可强合并，提示不阻断——质量门是引导不是硬闸）。
+- 合并成功后 worktree 由用户按 worktree 管理规则自行删除；删除走 §3.1d 清理联动。
+
+**修复执行**：发现项修复会话的 cwd = worktreePath（worktree 是真实检出目录，Agent 直接在其中工作；workspace 归属仍是项目主目录）。
+
+**旧 Host 门禁**：旧 Host 的 review-history 不识别 `worktree` scope 时，worktree tab 整体禁用并说明「需要升级 Host」，不出现发起后静默失败的假入口。
+
+### 3.1c 按发起来源分账（v7 新增）
+
+**一条记录一个归属**：
+
+| 发起来源 | `origin` | 归属视图 | 记录挂载 |
+| --- | --- | --- | --- |
+| 会话内 Git 中心（`GitActionMenu`）发起 | `"session"` | 会话 tab | `originSessionId`（宿主会话） |
+| 审查中心菜单发起（仓库 / worktree tab） | `"review-center"` | 对象详情 | 对象 scope（repo / external-repo / worktree） |
+| 无会话上下文的 Git 中心发起 | `"review-center"` | 对象详情 | 对象 scope（fallback，不猜会话） |
+| 存量记录（无 origin 字段） | 读取时按 `"review-center"` | 对象详情 | 不迁移，读兼容 |
+
+分账在**登记时写死**（`registerReview` 带 origin + originSessionId），不在读取时推断；会话 tab 按 `origin === "session"` 过滤，对象视图按 scope 过滤**且排除 origin=session**（`recordsForObject` 统一过滤）——两边集合真正不相交。发起弹窗在会话上下文中显示「本次评审将归到会话『<标题>』下」的提示行，分账对用户透明可预期。
+
+### 3.1d 记录生命周期 = 挂载点生命周期（v7 新增，用户裁决：归档、删除都清理）
+
+| 挂载点动作 | 联动清理 |
+| --- | --- |
+| 受管 worktree 删除（worktree 管理弹窗 / 删除编排） | 删除 `scope.kind === "worktree"` 且 `worktreePath` 命中的全部记录（发现项 / 修复层 / 会话族引用） |
+| 宿主会话归档（任务列表归档动作） | 删除 `originSessionId` 命中的全部记录（清理不可逆：会话从归档恢复，记录不回来） |
+| 宿主会话删除 | 同上 |
+
+清理由**动作编排层**联动调用（worktree 删除编排、会话归档 / 删除编排），不在评审服务里自行监听；评审历史服务提供「按 scope 删除」「按 originSessionId 删除」两个显式接口。运行中的评审 / 修复会话本体不动（仍是任务列表里的会话），记录删除后回填与修复推进无处落、自然停止写入。清理前若命中运行中记录，提示确认后再删。
 
 ### 8.6 会话关联与上下文治理
 
@@ -137,11 +183,9 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 **数据模型**：`ReviewRecord` 扩展 `sessions: ReviewSessionRef[]`（`kind: "review" | "fix" | "recheck"`、`sessionId`、版本锚点 `headSha / diffHash`、`ctxPct`、`summarizedInto?`），Host 本机持久化；版本判定沿用 §1 的 headSha / 本地 HEAD+diffHash。
 
-**标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星是本机偏好（随仓库注册表 / 本机存储），不写远端。
+**标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星与分组同源落盘（`repo-groups.json`，v7 起不再随页面会话内存丢失；MR 标星仍为页面会话内存态）。
 
 无工作区时顶部显示提示条（不阻断）：外部 MR 照常评审；只有需要本地 git 的能力（本地 diff、当前分支 PR 解析）自然返回空。
-
-**「按项目」联合 CR + 问题聚合**：左列项目卡片显示「N 个仓库 · M 个有变更 · 问题 X · 未解决 Y · 已解决 Z」；右列顶部项目问题汇总条（待修复 / 修复中 / 待确认 / 已解决 / 已发布 / 已关闭，按项目下各仓库归属汇总），再展开各仓库的变更计数、跳过项与每仓库问题计数（未解决 / 已解决）。选变更来源（未暂存 / 已暂存 / 分支差异，项目级不支持「当前 MR」），点「联合 CR 整个项目」建**一个**只读聚合会话覆盖所有有变更的仓库（D7）。发现项按 `repoRoot` 分组展示，修复按仓库拆会话。零变更不空跑，超体量阈值拒绝并提示拆开（§4 S1、§10.3）。**项目级必须能直接看到「有多少问题解决 / 没解决」**，不用点进详情（用户裁决）。
 
 ### 3.2 Git 中心（上下文入口，保留）
 
@@ -172,7 +216,7 @@ CR 的「触发 + 规则」层做成内置插件 `code-review@zcode-plugins-offi
 
 ## 4. S1：本地未提交改动
 
-**对象**：当前工作区（或项目聚合）的 diff。来源三选一：未暂存 / 已暂存 / 分支差异。**入口**：本地变更是变更来源而非独立页签（§3.1）——按仓库点本地仓库的「本地未提交变更」入口，或按项目选「未暂存」联合 CR；Git 中心亦可发起。
+**对象**：当前工作区的 diff。来源三选一：未暂存 / 已暂存 / 分支差异。**入口**：本地变更是变更来源而非独立页签（§3.1）——按仓库点本地仓库的「本地未提交变更」入口；Git 中心亦可发起。v7 起无项目聚合形态（联合 CR 移除），多仓库分别发起。
 
 **流程**（已实现）：
 
@@ -187,9 +231,23 @@ Git 中心 → 发起代码评审 → 选作用域 × 来源
 
 **不发表评论**：本地未提交变更没有对应 MR，S1 只做「让 AI CR 未提交代码」+「让 AI 修复发现项」，**不提供评论发表入口**（无 MR 可发）。发现项详情底部只有「直接修复 / 出方案」，没有「发布到 MR / 自动发表」。想发评论的正确路径：先提交推送形成 MR，再用 S2/S3/S4 的 MR 来源评审后发布（§9.1）。
 
-**让 AI 修复**：勾选发现项 →「直接修复 / 出方案」→ 新建修复会话（输入 = findingId + 文件 + 行 + 问题清单，跨仓库按仓库拆会话）→ 执行推进到「待确认」并落地方案 + diff → 人查看修复方案确认 →「已修复」（§8.4、§10.4）。修复只落本地工作区，不 push / merge / 建 MR（D6、§8.2）。此动作对所有来源的发现项可用（S1~S4）。
+**让 AI 修复**：勾选发现项 →「直接修复 / 出方案」→ 新建修复会话（输入 = findingId + 文件 + 行 + 问题清单，跨仓库按仓库拆会话）→ 执行推进到「待确认」并落地方案 + diff → 人查看修复方案确认 →「已修复」（§8.4、§10.4）。修复只落本地工作区，不 push / merge / 建 MR（D6、§8.2）。此动作对所有来源的发现项可用（S1~S4、S6）。
 
-**项目聚合**：作用域选「当前项目」时，一个只读会话覆盖项目下所有有变更的仓库（D7）；发现项带 `repoRoot` 归属；修复按仓库拆会话。零变更不空跑，超体量阈值拒绝并提示拆开（§10.3）。
+## 4b. S6：worktree 分支合并前 CR（v7 新增）
+
+**对象**：受管 worktree 的分支 vs 合并目标 diff（`baseRef...HEAD`）。对象模型、base 快照口径、合并闭环、旧 Host 门禁见 §3.1b；发起来源分账见 §3.1c。
+
+**流程**：
+
+```text
+审查中心 → 按 worktree → 左列点开项目（探测该项目各仓库的受管 worktree）
+  → 点某个 worktree → 打开对象详情（代码变更 = 分支 vs base 快照 diff + CR问题）
+  → [发起 CR]（弹窗显示 base，可改；确认后台运行，发现项挂本 worktree 记录）
+  → 问题清零（待修复 → 修复 → 确认）→ [合并回主分支]（mergeIntoBranch 编排）
+  → worktree 删除（worktree 管理）→ §3.1d 清理联动删记录
+```
+
+Git 中心（会话内）发起时作用域可选 worktree（当前会话 cwd 位于受管 worktree 时默认选中该 worktree）；此类发起 `origin = "session"`，归会话 tab，但其对象 diff 仍是 worktree 分支语义。
 
 ## 5. S2：按项目里的仓库 CR 其 MR
 
@@ -301,7 +359,8 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 
 - 本地 MR：`getPullRequestFiles({ workspacePath, ref })` 取 patch 拼 diff。
 - 远程 MR：`getPullRequestFiles({ repo, ref })`（`gh pr diff` / `glab mr diff`）。
-- 渲染复用既有 `DiffViewer` / `LightweightDiffPreview`；缓存按 `ref.headSha` 失效。
+- MR patch 渲染复用 `DiffViewer`（`@pierre/diffs` PatchDiff：shiki 高亮 / 行号 / word-diff）（2026-12-02 修订：旧实现裸 `<pre>` 直吐 patch 文本，本条欠账收回）；patch 文件卡片**默认折叠、展开才挂载渲染**（MR 常见数百文件，不全量铺开），卡片头含路径 / 状态 / ± 行数，顶部路径过滤框缩小范围；缓存按 `ref.headSha` 失效；patch 快照仍不落盘（§7）。
+- **diff 行级评论入口（2026-12-02 新增）**：拖选 / gutter 点选 diff 行，或点卡片「评论」（文件级）→ 评论框 → 直达发布为平台 Git 评论。锚点与 §9.2 发现项同一条降级链：选中行可锚定（`isLineAnchorable` 预检，新侧=right / 旧侧=left；多行选区取起始行单行锚，GitLab `line_range` 需 `line_code`）→ 行级锚；不可锚定 → 文件级；平台拒锚 → PR 级重发。发布直达不落草稿（草稿页签已废，§8.3）；发布成功刷新 Git 评论。
 - 本地变更的「代码变更」页签复用 Git 面板同一套变更视图（`GitPane`：来源切换 + 文件清单 + 行级 diff 卡片），不自绘整段 diff 文本——文本拼接无法按文件定位 / 折叠，也与 Git 面板视觉分叉。仓库卡按 `repoRoot`（整个仓库）打开，不按探测入口的子目录过滤。
 - MR 列表为空时区分「无远程（纯本地仓库，正常）」与「有远程但 CLI 不可用（`getProviderState.reason` 显性展示）」，不静默显示 0 条。
 
@@ -500,9 +559,55 @@ export interface CrConfig {
 }
 ```
 
-存储位置沿用本机状态：`<dataBaseDir>/reviews/cr-config.json`，按仓库（repoRoot / 远程 identity）与项目 id 分键；继承顺序 MR/目录 → 所属仓库 → 所属项目 → 内置默认。`ReviewRecord` 增加 `runConfig?: CrConfig`（本次评审实际使用的配置快照，含发起时的临时修改）与 `sessions?: ReviewSessionRef[]`（会话族：评审 / 修复 / 复查各会话的引用、版本锚点、上下文占用与交接摘要指针，§8.6），仅作展示与追溯，不参与下次默认。
+存储位置沿用本机状态：`<dataBaseDir>/reviews/cr-config.json`，按仓库（repoRoot / 远程 identity）分键；继承顺序 MR/目录 → 所属仓库 → 内置默认。v7 起项目级分键废止（「按项目」视图移除）：存量 project 条目读取时不再匹配任何作用域、自然失效，不迁移；worktree 发起的配置继承源仓库（worktree 是临时工作现场，从仓库检出，配置跟仓库走，不为 worktree 单设分键）。`ReviewRecord` 增加 `runConfig?: CrConfig`（本次评审实际使用的配置快照，含发起时的临时修改）与 `sessions?: ReviewSessionRef[]`（会话族：评审 / 修复 / 复查各会话的引用、版本锚点、上下文占用与交接摘要指针，§8.6），仅作展示与追溯，不参与下次默认。
 
 `ReviewRecord` 增加可选 `publishMode?: "confirm" | "auto"`（发起时选定）与 `handlingMode: "fix" | "pub"`（本次 CR 后的主路径，§8.3）；发布结果记录 `ReviewPublishedComment`（`findingId? / draftId? / commentId / url / publishedAt / trigger: "manual" | "auto"`），存评审历史，供审计与「已发布」展示。
+
+### 10.6 v7 增量：worktree scope / 发起来源 / 仓库分组
+
+**`ReviewScope` 加 worktree 形态**（§3.1b）：
+
+```ts
+export type ReviewScope =
+  | { kind: "repo"; repoRoot: string; workspacePath: string }
+  | { kind: "worktree"; worktreePath: string; baseRef: string }
+  // project 形态 v7 移除（联合 CR 废止）；存量记录读取时按未知 kind 跳过展示，不崩
+```
+
+- worktree 是独立工作树（§2 铁律 3：linked worktree 与主工作树不合并），`repos[0]` 的 `repoRoot / workspacePath` 均为 worktree 根（发现项文件路径与修复会话 cwd 同源）；`baseRef` 为发起时快照的合并目标分支（防漂移，§3.1b）。
+- CrConfig 继承在发起编排层解析：worktree scope 经受管 worktree resolver 映射回源仓库 repoRoot 查 repo 配置，不按 worktree 路径查。
+- **`CrConfigScope` 移除 project kind**；`crConfigStore` 读取按新 schema 校验，未知 kind（存量 project 条目）跳过不崩。
+
+**`ReviewRecord` / `ReviewRegisterRequest` 加发起来源**（§3.1c）：
+
+```ts
+origin?: "session" | "review-center";   // 缺省读取时按 "review-center"（存量兼容）
+originSessionId?: string;               // origin=session 时必填：宿主会话 id
+```
+
+登记时写死（`registerReview` 透传），读取不推断；会话 tab 按 `origin === "session"` 过滤，对象视图按 scope 过滤。
+
+**仓库分组与标星（`<dataBaseDir>/reviews/repo-groups.json`，v7）**：
+
+```ts
+interface RepoGroupsStore {
+  groups: string[];                       // 组名列表（有序）
+  assignment: Record<string, string>;     // 仓库键 → 组名；未分配 = 未分组
+  starred: Record<string, boolean>;       // 仓库键 → 标星（从页面内存态迁入）
+}
+// 仓库键沿用左列卡的 key：`local:<repoRoot>` / `remote:<host>:<hostname>:<owner>/<repo>`
+```
+
+读写并入 `IReviewHistoryService`（与 repos.json 同目录同性质的本机偏好）；写盘原子（tmp + rename）。
+
+**评审历史服务新增清理接口**（§3.1d 生命周期联动，动作编排层调用）：
+
+```ts
+deleteReviewsByWorktree(params: { workspaceKey 上下文 + worktreePath: string }): Promise<number>;
+deleteReviewsByOriginSession(params: { workspaceKey 上下文 + originSessionId: string }): Promise<number>;
+```
+
+返回删除条数供提示；不删会话本体。
 
 ### 10.4 findingId 生命周期与状态机（沿用 v2 §6.7）
 
@@ -614,6 +719,27 @@ interface IReviewRepoRegistryService {
 
 `resolvePullRequestUrl` 内部：`parseReviewUrl` 归一（UI 侧已做一遍，Host 侧用同一逻辑或接收已解析的 identity）→ 按 platform 选 gh / glab → `--repo` 取元信息与 diff。Host 侧解析复用 shared 纯函数，避免 UI / Host 两套解析漂移。
 
+**v7 增量**（worktree / 分账 / 分组 / 清理）：
+
+```ts
+interface IReviewHistoryService {
+  // 数据形状增量见 §10.6：ReviewRegisterRequest 加 origin/originSessionId；
+  // CrConfigScope 移除 project kind（存量条目读取时跳过）
+  // 分组/标星：全局本机存储（同 repos.json 无 workspace 维度）
+  listRepoGroups(): Promise<RepoGroupsStore>;
+  setRepoGroup(params: { repoKey: string; group: string | null }): Promise<void>;
+  removeRepoGroup(params: { group: string }): Promise<void>;
+  setRepoStarred(params: { repoKey: string; starred: boolean }): Promise<void>;
+  deleteReviewsByWorktree(params: { workspacePath; workspaceIdentity?; worktreePath: string }): Promise<number>;
+  deleteReviewsByOriginSession(params: { workspacePath; workspaceIdentity?; originSessionId: string }): Promise<number>;
+}
+```
+
+- **worktree 列表不新造评审服务**（v7 实现收口）：复用受管 worktree 的 `IManagedWorktreeService.listWorktrees({ projectId })`（事实源 `git worktree list` + 受管目录布局，不缓存副本）；UI 侧 `useReviewWorktrees` 是只读投影（含源仓库 repoRoot 供 base 候选与配置继承）。合并走 `mergeWorktree`，UI 不直接触碰 worktree 管理（创建 / 删除仍走 worktree 管理弹窗，§3.1b 边界）。旧 Host 未提供该服务时 worktree tab 整体禁用并说明。
+- 会话归档 / 删除编排（session 管理链路）在动作落地处联动调用 `deleteReviewsByOriginSession`——**挂载点收口在 `zcodeTaskServiceAdapter`**（archiveTask / deleteTask / deleteArchivedTask(s) / permanentlyDeleteArchivedTask；桌面 Controller 与 CLI `SetSessionArchived` 两条链路最终都经它）；worktree 删除编排（`managed-worktree-tasks` removal）联动调 `deleteReviewsByWorktree`（store 层遍历全部 workspace，因 worktree CR 可能从任意 workspace 发起）。联动点在编排层（窄端口注入，不 import 评审服务类型），不在评审服务内监听；清理失败只 warn 不回滚。
+- `ReviewLaunchRequest`（发起编排，`useReviewSessionLauncher`）扩展：`scope` 支持 worktree 形态（弹窗已显式 base）；`launch` 带 `originSessionId`（会话内发起时传——`origin=session` 登记；无会话上下文不传 → 按对象归属）。评审会话执行 cwd 的 Host 白名单（`isManagedReviewCwd`）扩展放行受管 worktree 根。
+- 会话内 Git 中心发起收敛为 repo 作用域（`ReviewTargetDialog` 移除 project 选项；§4b 的 worktree 会话内发起入口归后续切片）。
+
 ### 11.3 宿主边界（已实现，v3 更正）
 
 `reviewHistoryService` / `pullRequestService` 经 `reviewCollaborationServices` 开关注册：
@@ -643,12 +769,14 @@ interface IReviewRepoRegistryService {
 | 数据 | 权威所有者 | 说明 |
 | --- | --- | --- |
 | 评审过程与发现项原文 | CLI（session 同源） | 评审是会话 |
-| 评审历史 / findingId / 状态标注 | Host 本机存储 | 可重建投影，不跨设备同步 |
+| 评审历史 / findingId / 状态标注 | Host 本机存储 | 可重建投影，不跨设备同步；生命周期跟随挂载点（§3.1d：worktree 删除 / 宿主会话归档删除 → 联动清理） |
 | 评论草稿 | Host 本机（`<dataBaseDir>/reviews/<workspaceKey>/drafts/`） | 发布成功清除，失败保留 |
 | 仓库注册表 | Host 本机（`reviews/repos.json`） | S4 远程仓库 |
+| 仓库分组与标星 | Host 本机（`reviews/repo-groups.json`） | v7 新增；本机偏好，按仓库键（`local:<repoRoot>` / `remote:<identity>`）归组，原子写（tmp + rename） |
 | 既有评论 / PR 事实 / files 快照 | `IPullRequestService` 读取缓存 | 按 `workspaceKey` 隔离，快照按 headSha 失效 |
 | 发布结果（含自动发表审计） | 远端平台 + Host 留 commentId/url | 成功后草稿清除 |
 | 工作区变更 | `IGitService` | 不变 |
+| 受管 worktree 清单 | `git worktree list` + 受管目录布局 | 唯一事实源，不缓存副本（worktree.md §5） |
 
 隔离键统一 `workspaceIdentity?.trim() || workspacePath`；外部评审用固定键 `external`（`EXTERNAL_REVIEW_SCOPE`）。
 
@@ -695,16 +823,26 @@ interface IReviewRepoRegistryService {
 
 ### 待实现切片（按优先级）
 
-1. **S5 自动发表**：`publishMode` + Host 完成编排 + 审计 + 优先级阈值 + 设置项。
-2. **行级 / 文件级发布 UI**：放开 diff 行级评论入口（窄屏隐藏），接 §9.3 校验与降级提示。
-3. **只读强制收口**：`toolDenylist` 下发到 createSession / resume。
-4. **设置页「代码评审」分区** + 评审工作流执行模型 + CrConfig 的 ACP / 模型 / 思考注入。
-5. **评审运行中 / 失败态**：`ReviewRecord` 接会话状态。
-6. **修复 / 复查链路增强**：复查匹配（§10.4 resolves）、多仓库修复按仓库拆会话编排。
-7. **「克隆并评审」**：git clone --filter=blob:none 到 reviews/ 目录 + 可修复工作区。
-8. **会话治理 §8.6**：ctxPct 查询、收敛线 70% 交接摘要、会话族展示。
-9. **插件化 P2**：`/cr` 来源通用化（text / files，`::code-comment` repo 键虚拟命名空间）、「导入本会话发现项」（会话选择 + 事后构造 record）、可选内置托管 app command。
-10. **插件化 P3**：档位技能集（quick / deep / security）、历史发现去重 MCP（桥接方式待拍板）。
+**v7 导航重构切片（2026-12-02 立项，本轮实现）**——三 tab（仓库 / worktree / 会话）取代「按仓库 / 按项目」：
+
+1. **仓库 tab 收口**：删「按项目」视图 / 项目级 CrConfig / 联合 CR（含 `GitActionMenu` 项目评审入口）；新增手动分组 + 标星落盘（`repo-groups.json`）。
+2. **协议增量**：`ReviewRecord` 加 `origin / originSessionId`（读兼容：缺省按对象归属）；scope union 加 `worktree`（`worktreePath + baseRef`）；shared 与 UI 契约同步、严格类型与运行时校验。
+3. **worktree tab**：项目 → 受管 worktree 两层导航（点开才探测）；worktree CR 对象（base 快照、弹窗可见可改）；合并入口（`mergeIntoBranch`）；旧 Host 门禁禁用 tab。
+4. **会话 tab**：会话内 Git 中心发起带 `origin=session` 登记；按宿主会话分组的记录视图（复用发现项 / 修复渲染）。
+5. **生命周期联动**：worktree 删除 / 宿主会话归档 / 删除 → 按 scope / originSessionId 清理记录（评审历史服务新增删除接口；动作编排层联动调用）。
+
+后续切片（v7 之前立的，未变）：
+
+6. **S5 自动发表**：`publishMode` + Host 完成编排 + 审计 + 优先级阈值 + 设置项。
+7. **行级 / 文件级发布 UI**：放开 diff 行级评论入口（窄屏隐藏），接 §9.3 校验与降级提示。
+8. **只读强制收口**：`toolDenylist` 下发到 createSession / resume。
+9. **设置页「代码评审」分区** + 评审工作流执行模型 + CrConfig 的 ACP / 模型 / 思考注入。
+10. **评审运行中 / 失败态**：`ReviewRecord` 接会话状态。
+11. **修复 / 复查链路增强**：复查匹配（§10.4 resolves）、多仓库修复按仓库拆会话编排。
+12. **「克隆并评审」**：git clone --filter=blob:none 到 reviews/ 目录 + 可修复工作区。
+13. **会话治理 §8.6**：ctxPct 查询、收敛线 70% 交接摘要、会话族展示。
+14. **插件化 P2**：`/cr` 来源通用化（text / files，`::code-comment` repo 键虚拟命名空间）、「导入本会话发现项」（会话选择 + 事后构造 record）、可选内置托管 app command。
+15. **插件化 P3**：档位技能集（quick / deep / security）、历史发现去重 MCP（桥接方式待拍板）。
 
 ### 已知技术债（非本设计引入）
 
@@ -716,23 +854,33 @@ interface IReviewRepoRegistryService {
 | --- | --- | --- |
 | S1-01 | 本地未暂存变更评审 | 生成只读会话，产出 ≥1 条带文件行号的发现 |
 | S1-02 | 本地变更不发表评论 | 本地变更详情无「发布到 MR / 自动发表」入口，只有「直接修复 / 出方案」 |
-| S1-03 | 本地变更是来源非页签 | 无「本地变更」模式页签；按仓库本地仓库带「本地未提交变更」入口、按项目选未暂存可联合 CR 本地；无项目仍可 CR 本地 |
+| S1-03 | 本地变更是来源非页签 | 无「本地变更」模式页签；按仓库本地仓库带「本地未提交变更」入口；无项目仍可 CR 本地 |
 | DISP-01 | 发起时弹窗选择处理方式 | MR 行内可直接「发起 CR」；弹窗勾选「自己处理 / MR评论」，分别选工作流、技能、提示词、ACP、模型与思考程度并按对象保存回显；确认后才开始评审；本地 diff 不可选 MR评论；远程 MR 选「自己处理」按 §7.4 解析工作区（本地克隆命中直接用，脏树拒绝、切分支先确认；无克隆走克隆编排，不可用才禁用并如实说明）；详情无独立草稿页签；评审后可逐条调整 |
 | MATCH-01 | 本地克隆身份匹配 | 本地仓库 origin 与注册表 identity 同键（含 hostname）即合并为一张仓库卡（无需等 MR 列表，按需加载模型下合并只看身份），MR 带本地工作区，「自己处理」可用；配置继承键优先 remote-repo（身份），本地路径级配置后备；命中工作区脏时拒绝修复并提示，分支 ≠ MR 源分支时提示先手动切换 |
 | LAZY-01 | 仓库列表按需加载 | 打开按仓库视图不发起任何 gh/glab 调用：左侧 = 项目 roots + 注册表（落库数据）秒出，git 探测并行一轮亚秒补身份/脏标记；MR 列表选中仓库卡时才查该仓库，加载态在卡片与详情区明示；刷新/重新打开后已加载仓库的列表不闪空（内存续用） |
 | CLONE-01 | 按 MR 克隆修复 | 无本地克隆的远程 MR 点「自己处理」→ 确认后克隆到 `reviews/<host>-<owner>-<repo>-<n>`（blob:none + 检出 MR head），多 MR 并行互不影响；失败如实报错回退 MR评论；克隆登记台账，供转正与清理引用计数 |
 | ISSUE-DLG-01 | 问题详情弹窗按路径分形态 | 修复状态徽章在标题右上角；CR问题路径分【问题 / 修复建议 / 修复方案】三区，待修复时建议可编辑保存；MR评论路径只展示【问题 + 可编辑评论】，无修复建议与修复方案 |
-| CFG-01 | 仓库 / 项目编辑 CR 配置 | 仓库卡与项目卡可「编辑 CR」，配置工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度并保存；重开编辑与发起弹窗按继承顺序回显 |
+| CFG-01 | 仓库编辑 CR 配置 | 仓库卡可「编辑 CR」，配置工作流 / 技能 / 提示词 / ACP / 模型 / 思考程度并保存；重开编辑与发起弹窗按继承顺序回显（仓库 → 默认）；worktree 发起弹窗回显源仓库配置 |
 | CFG-02 | 发起时临时修改不落盘 | 发起弹窗可改配置，仅本次评审生效（详情展示本次快照）；再次发起回到继承配置，仓库 / 项目配置不变 |
-| PROJ-02 | 目录一级直达详情 | 点目录卡直接打开该目录评审详情（无中间对象页）；卡上行内「发起 CR」弹窗发起；非 git 目录详情结构同构、仅少 Git 功能，不报错 |
-| PROJ-03 | 联合 CR 弹窗发起不导航 | 点「联合 CR」弹窗选择变更范围（未提交的内容 / 分支 diff）与配置，确认后后台运行；发现项按 repoRoot 分散回各目录详情，不进入聚合详情页 |
-| STRUCT-01 | 详情结构按能力裁剪 | 所有对象详情都有「代码变更 + CR问题」；有 MR 的对象额外有「Git 评论 / MR评论」，本地目录与项目联合评审不显示这两个页签 |
+| PROJ-02 | （v7 废止）按项目视图 | 「按项目」模式、项目问题汇总、联合 CR、项目级 CrConfig 入口全部移除；项目 roots 仍是仓库候选来源（按仓库列表不空） |
+| WT-01 | worktree tab 两层导航 | 左列项目秒出（落库数据）；点开项目才探测该项目各仓库的受管 worktree；未点开不跑任何 git 子进程；只列受管 worktree，非受管不出现 |
+| WT-02 | worktree CR base 快照 | 发起弹窗显式显示 base（缺省合并目标）且可改；记录 target 存 `worktreePath + baseRef` 快照；主 checkout 后续切分支，旧记录详情 diff 仍按快照 base 展示 |
+| WT-03 | worktree 合并闭环 | 详情带「合并回主分支」入口（mergeIntoBranch 编排）；CR 有未清零发现项时合并前提示（不阻断）；合并成功如实返回 |
+| WT-04 | worktree 空态 | 无受管 worktree 时 tab 空态给引导（新建任务 / fork 选 worktree），无独立创建入口；旧 Host 不识别 worktree scope 时 tab 禁用并说明，不出现假发起 |
+| ORIG-01 | 发起来源分账 | 会话内 Git 中心发起的记录 `origin=session` 且只出现在会话 tab；审查中心菜单发起的记录 `origin=review-center` 挂对象、不出现在会话 tab；两边集合不相交 |
+| ORIG-02 | 无会话上下文 fallback | Git 中心在无会话宿主发起时记录按对象归属（`origin=review-center`），不猜会话 |
+| ORIG-03 | 存量读兼容 | 无 origin 字段的存量记录读取按对象归属展示，不迁移、不报错 |
+| LIFE-01 | worktree 删除清理 | 删除受管 worktree 联动删除其 scope 命中的全部评审记录；命中运行中记录时先提示确认 |
+| LIFE-02 | 会话归档清理 | 宿主会话归档联动删除其 `originSessionId` 命中的记录；清理不可逆（恢复归档不找回记录） |
+| LIFE-03 | 会话删除清理 | 宿主会话删除同 LIFE-02；评审/修复会话本体不受清理影响 |
+| GROUP-01 | 仓库手动分组 | 自建分组、拖卡归组；分组折叠展示、搜索跨组命中；分组落 `repo-groups.json`，重启不丢 |
+| GROUP-02 | 标星落盘 | 仓库标星从内存态迁入 `repo-groups.json`；刷新页面标星保留 |
+| STRUCT-01 | 详情结构按能力裁剪 | 所有对象详情都有「代码变更 + CR问题」；有 MR 的对象额外有「Git 评论 / MR评论」，本地目录与 worktree 分支评审不显示这两个页签 |
 | THINK-01 | 思考程度跟随模型 | 切换模型后思考程度选项按该模型的推理档位刷新；原选中档位不被支持时回退默认思考；配置保存校验档位合法性 |
 | SESS-01 | 会话策略透明 | 发起弹窗显示会话策略：同版本追问将续用原会话并显示上下文占用；重新评审 / 版本变化将新开会话；达收敛线时提示自动交接摘要 |
 | SESS-02 | 上下文收敛 | 会话占用达收敛线（默认 70%）后不再续用；新会话携带交接摘要与结构化记录，旧会话归档可追溯 |
 | SESS-03 | 修复总是新会话 | 修复 / 复查均为新会话，输入为结构化问题清单与发现项快照，不依赖旧评审对话 |
-| PROJ-01 | 项目级问题聚合 | 项目卡片与联合面板直接显示问题总数 / 未解决 / 已解决及流水线计数，每仓库带问题计数，不用点进详情 |
-| PROMPT-01 | 自定义提示词 | 发起弹窗与仓库 / 项目「编辑 CR」可填写自定义提示词，并入首条输入；详情页不再提供提示词编辑；只读约束不被提示词覆盖 |
+| PROMPT-01 | 自定义提示词 | 发起弹窗与仓库「编辑 CR」可填写自定义提示词，并入首条输入；详情页不再提供提示词编辑；只读约束不被提示词覆盖 |
 | S2-01 | 项目仓库列 MR | 仓库集合按 repoRoot 去重、非仓库 root 跳过，列各仓库开放 MR |
 | S2-02 | 仓库 ≠ 项目 | 项目下非 git 目录不显示为仓库；同仓库多 root 只一条 |
 | S3-01 | MR 链接免 clone 评审 | 粘贴 MR 链接即可评审，全程不产生 clone 目录、不需要项目 |

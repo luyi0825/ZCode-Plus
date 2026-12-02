@@ -61,7 +61,11 @@ export interface ReviewScopeServiceDeps {
     IGitService,
     "getRepositorySummary" | "getWorkspaceRepositoryInfo" | "getDiffText"
   >;
-  getProjectRoots: ProjectRootsPort;
+  /**
+   * v7 起评审 scope 只有 repo / worktree（project 形态废止），此端口暂无消费方；
+   * 保留装配面避免牵连 node.ts，后续按 knip 提示收口。
+   */
+  getProjectRoots?: ProjectRootsPort;
   /** MR 来源（S2）的平台侧 patch 端口；缺省时 pull-request 来源 resolve 报错 fail-fast。 */
   getPullRequestFiles?: (params: {
     workspacePath: string;
@@ -74,20 +78,13 @@ interface ScopedRoot {
   position: number;
 }
 
-/** 收集作用域对应的 root 列表（§6.3 要点 1）；项目不存在时 fail-fast。 */
-async function collectRoots(
-  scope: ReviewScope,
-  deps: ReviewScopeServiceDeps,
-): Promise<ScopedRoot[]> {
+/** 收集作用域对应的 root 列表（§6.3 要点 1）：repo / worktree 都是单 root。 */
+async function collectRoots(scope: ReviewScope): Promise<ScopedRoot[]> {
   if (scope.kind === "repo") {
     return [{ rootPath: scope.workspacePath, position: 0 }];
   }
-  const roots = await deps.getProjectRoots({ hostId: scope.hostId, projectId: scope.projectId });
-  if (!roots) {
-    throw new Error(`Project ${scope.projectId} does not exist on host ${scope.hostId}.`);
-  }
-  // 按 position 升序：同仓库去重时保留 position 最小的 root 作为工作区（§6.3 要点 4）。
-  return [...roots].sort((a, b) => a.position - b.position);
+  // v7 §3.1b：worktree 是独立工作树，root 即 worktree 根（发现项归属键与修复 cwd 同源）。
+  return [{ rootPath: scope.worktreePath, position: 0 }];
 }
 
 interface RootProbe {
@@ -142,11 +139,11 @@ async function probeRoots(
   return { probed, skippedRoots };
 }
 
-function buildSource(params: ReviewScopeResolveParams): ReviewSource {
+function buildSource(params: ReviewScopeResolveParams, sourceId: "unstaged" | "staged" | "branch-comparison"): ReviewSource {
   if (params.pullRequestRef) {
     return { kind: "pull-request", ref: params.pullRequestRef };
   }
-  return { kind: "diff", sourceId: params.sourceId ?? "unstaged" };
+  return { kind: "diff", sourceId };
 }
 
 /**
@@ -178,9 +175,14 @@ export function countPatchLines(files: PullRequestFileSnapshot[]): {
 export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewScopeService {
   return {
     async resolve(params: ReviewScopeResolveParams): Promise<ReviewPlan> {
-      const roots = await collectRoots(params.scope, deps);
+      const roots = await collectRoots(params.scope);
       const { probed, skippedRoots } = await probeRoots(roots, deps);
-      const source = buildSource(params);
+      // v7 §3.1b：worktree 作用域固定分支差异（vs scope 快照的 baseRef），忽略传入的
+      // sourceId / baseRef——未暂存 / 已暂存对 worktree 对象无意义（那是 S1 本地变更的事）。
+      const worktreeScope = params.scope.kind === "worktree" ? params.scope : null;
+      const sourceId = worktreeScope ? "branch-comparison" : (params.sourceId ?? "unstaged");
+      const baseRef = worktreeScope ? worktreeScope.baseRef : params.baseRef;
+      const source = buildSource(params, sourceId);
 
       // 单项失败只标 failed，不中断整批（§6.3 要点 6、SCOPE-10）。
       const repos = await Promise.all(
@@ -194,14 +196,14 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
             files: [],
             additions: 0,
             deletions: 0,
-            ...(params.baseRef !== undefined ? { baseRef: params.baseRef } : {}),
+            ...(baseRef !== undefined ? { baseRef } : {}),
             ...(params.headRef !== undefined ? { headRef: params.headRef } : {}),
             status: "pending",
           };
           const request: GitDiffTextRequest = {
             workspacePath: probe.rootPath,
-            sourceId: params.sourceId ?? "unstaged",
-            baseRef: params.baseRef,
+            sourceId,
+            baseRef,
             headRef: params.headRef,
           };
           try {
@@ -251,7 +253,7 @@ export function createReviewScopeService(deps: ReviewScopeServiceDeps): IReviewS
     },
 
     async preview(params: ReviewScopePreviewParams): Promise<ReviewScopePreview> {
-      const roots = await collectRoots(params.scope, deps);
+      const roots = await collectRoots(params.scope);
       const { probed, skippedRoots } = await probeRoots(roots, deps);
       let withChanges = 0;
       for (const probe of probed) {

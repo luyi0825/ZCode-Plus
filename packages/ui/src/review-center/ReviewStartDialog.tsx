@@ -126,16 +126,18 @@ export interface ReviewStartDialogResult {
   sourceId: ReviewDiffSourceId;
   publishMode: "confirm" | "auto";
   config: CrConfig;
+  /** v7 §3.1b：worktree 发起时用户改定的 base（合并目标分支）；非 worktree 对象不带。 */
+  worktreeBaseRef?: string;
 }
 
 export interface ReviewStartDialogProps {
   open: boolean;
   mode: "start" | "config";
-  /** 目标展示名（MR 标题 / 仓库名 / 项目名）。 */
+  /** 目标展示名（MR 标题 / 仓库名 / worktree 名）。 */
   targetLabel: string;
   /** 目标副标题（owner/repo #n 等）。 */
   targetSubtitle?: string;
-  /** MR 对象可选「MR评论」路径；本地 diff 与项目联合只有本地修复。 */
+  /** MR 对象可选「MR评论」路径；本地 diff 与 worktree 只有本地修复。 */
   hasMr: boolean;
   /** 免 clone 外部对象没有可写工作区，不能直接本地修复（§8.3）。 */
   canFix: boolean;
@@ -146,8 +148,11 @@ export interface ReviewStartDialogProps {
   canClone?: boolean;
   /** 技能 / 工作流扫描目录：评审中心所在工作区（候选是 ZCode 侧资产，与目标仓库无关）。 */
   workspacePath: string;
-  /** 项目联合 CR：多一项变更范围（§3.1）。 */
-  joint?: boolean;
+  /**
+   * v7 §3.1b：worktree 对象在场时显示 base 编辑（缺省合并目标，可改；WT-02 防漂移：
+   * base 发起时快照进记录，此后主 checkout 切分支不影响本记录口径）。
+   */
+  worktree?: { branch?: string; baseRef: string };
   /** 会话策略提示行（SESS-01）。 */
   sessionHint?: string;
   initialConfig: CrConfig;
@@ -231,7 +236,7 @@ export function ReviewStartDialog({
   canFix,
   canClone = false,
   workspacePath,
-  joint = false,
+  worktree,
   sessionHint,
   initialConfig,
   initialHandlingMode,
@@ -298,6 +303,9 @@ export function ReviewStartDialog({
     return [...THINKING_OPTIONS];
   }, [acpModels.configOptions, acpModels.effortLevels, config.acp]);
 
+  // v7 §3.1b：worktree base 编辑态（对象快照为初值，用户可改）。
+  const [worktreeBase, setWorktreeBase] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) {
       return;
@@ -305,13 +313,14 @@ export function ReviewStartDialog({
     setConfig(initialConfig);
     setAutoPublish(false);
     setSourceId("unstaged");
-    // 默认处理路径（§8.3）：MR 默认发评论，本地 / 联合默认本地修复；不可用选项回退。
+    setWorktreeBase(worktree ? worktree.baseRef : null);
+    // 默认处理路径（§8.3）：MR 默认发评论，本地 / worktree 默认本地修复；不可用选项回退。
     // §7.4：canClone 时「自己处理」可点（先克隆再修），默认路径与可修对象同一规则。
     const fixable = canFix || canClone;
     const preferred = initialHandlingMode ?? (hasMr && !fixable ? "pub" : "fix");
     const allowed: ReviewHandlingMode = !fixable ? "pub" : hasMr ? preferred : "fix";
     setHandlingMode(allowed);
-  }, [canClone, canFix, hasMr, initialConfig, initialHandlingMode, open]);
+  }, [canClone, canFix, hasMr, initialConfig, initialHandlingMode, open, worktree]);
 
   const isConfig = mode === "config";
 
@@ -321,6 +330,9 @@ export function ReviewStartDialog({
       sourceId,
       publishMode: autoPublish && handlingMode === "pub" ? "auto" : "confirm",
       config: { ...config, customPrompt: config.customPrompt?.trim() || undefined },
+      ...(worktree && worktreeBase !== null
+        ? { worktreeBaseRef: worktreeBase.trim() || worktree.baseRef }
+        : {}),
     });
   };
 
@@ -329,7 +341,7 @@ export function ReviewStartDialog({
       <DialogContent className="max-h-[90vh] max-w-lg gap-0 overflow-y-auto rounded-2xl p-0">
         <DialogHeader className="gap-1.5 px-6 pt-5">
           <DialogTitle className="text-lg font-medium text-foreground">
-            {isConfig ? "编辑 CR 配置" : joint ? "联合 CR 整个项目" : "发起代码评审"}
+            {isConfig ? "编辑 CR 配置" : "发起代码评审"}
           </DialogTitle>
           <DialogDescription className="text-ui-base text-foreground-subtle">
             {isConfig
@@ -389,21 +401,27 @@ export function ReviewStartDialog({
             </div>
           ) : null}
 
-          {!isConfig && joint ? (
+          {!isConfig && worktree ? (
             <div className="flex flex-col gap-1 rounded-xl border border-border/60 p-3">
-              <div className="text-ui-xs text-foreground-subtle">变更范围（项目级 CR）</div>
-              <RadioRow
-                checked={sourceId === "unstaged"}
-                label="未提交的内容（各目录工作区改动）"
-                onSelect={() => setSourceId("unstaged")}
-              />
-              <RadioRow
-                checked={sourceId === "branch-comparison"}
-                label="改动的所有内容（分支 diff）"
-                onSelect={() => setSourceId("branch-comparison")}
-              />
+              <div className="text-ui-xs text-foreground-subtle">变更范围（worktree 分支 CR）</div>
+              <div className="text-ui-base text-foreground">
+                {worktree.branch ? `${worktree.branch} → ` : ""}
+                {worktreeBase ?? worktree.baseRef}
+                <span className="ml-2 text-ui-xs text-foreground-subtlest">
+                  （分支 vs 合并目标的全部改动）
+                </span>
+              </div>
+              <label className="mt-1 flex items-center gap-2 text-ui-xs text-foreground-subtle">
+                <span className="flex-none">合并目标（base）：</span>
+                <input
+                  className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-ui-base text-foreground outline-none"
+                  value={worktreeBase ?? worktree.baseRef}
+                  onChange={(event) => setWorktreeBase(event.target.value)}
+                  aria-label="worktree 合并目标分支"
+                />
+              </label>
               <div className="mt-1 text-ui-xs text-foreground-subtlest">
-                问题会按目录 / 仓库归属分散，回到各目录详情处理。
+                缺省取合并目标分支；发起时快照进记录，此后主检出切分支不影响本次口径。问题清零后再合并。
               </div>
             </div>
           ) : null}
@@ -517,8 +535,8 @@ export function ReviewStartDialog({
             />
             <div className="mt-1 text-ui-xs text-foreground-subtlest">
               {isConfig
-                ? "保存到本机，按仓库 / 项目继承生效。"
-                : "这里的修改只对本次评审生效，不会保存；要改默认配置请用仓库 / 项目的「编辑 CR」。"}
+                ? "保存到本机，按仓库继承生效。"
+                : "这里的修改只对本次评审生效，不会保存；要改默认配置请用仓库卡的「编辑 CR」。"}
             </div>
           </div>
         </div>

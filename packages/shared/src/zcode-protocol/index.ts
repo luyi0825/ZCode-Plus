@@ -3928,6 +3928,7 @@ export const zcodeDeclarativeWorkflowStepSchema = z
     execution: z.enum(["subagent", "session"]).optional(),
     backend: z.enum(["inherit", "native", "acp"]).optional(),
     parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
     prompt: nonEmptyString,
     skills: z.array(nonEmptyString).optional(),
     model: nonEmptyString.optional(),
@@ -3994,6 +3995,7 @@ export const zcodeSavedWorkflowStepSummarySchema = z
       .strict()
       .optional(),
     parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
   })
   .strict();
 export type ZCodeSavedWorkflowStepSummary = z.infer<
@@ -4947,6 +4949,8 @@ export const zcodeAutomationProtocolSchema = z
     modelSelection: modelSelectionSchema.optional(),
     mode: zcodeTaskModeSchema.optional(),
     targetTaskId: nonEmptyString.optional(),
+    // 展示分型（session-scheduled-send.md）：缺省按 automation 归组；旧 CLI 端不含此字段。
+    tier: z.enum(["session-delayed", "automation"]).optional(),
     enabled: z.boolean(),
     lifecycleStatus: z.enum(["active", "completed", "failed", "paused"]),
     nextRunAt: timestampMsSchema.optional(),

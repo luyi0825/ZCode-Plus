@@ -5,7 +5,6 @@ import {
   MARK_X,
   RAIL_ROW,
   STATION_WIDTH,
-  stationX,
   type TimelineLayout,
 } from "./timeline-geometry.js";
 
@@ -130,27 +129,31 @@ export function timelineFrames({
   columnHeight,
   fills,
   height,
-  inset,
   layout,
   parents,
   stations,
   width,
 }: {
   fills: readonly TimelineFill[];
-  stations: readonly Pick<TimelineStation, "hole" | "track">[];
-  layout: Pick<TimelineLayout, "pillsTop" | "rowY">;
+  stations: readonly Pick<TimelineStation, "hole">[];
+  layout: Pick<TimelineLayout, "x" | "headY" | "pillsTop" | "railY">;
   /** 第 i 站药丸列的高（没有药丸为 0）。 */
   columnHeight: (index: number) => number;
   height: number;
   width: number;
-  inset: number;
   parents: HoleParents;
 }): TimelineFrame[] {
   const bottomOf = (from: number, to: number): number => {
     let tallest = 0;
-    for (let i = from; i <= to; i += 1) tallest = Math.max(tallest, columnHeight(i));
-    // 药丸列顶 = 轨道行（或站台行）底 + 8，所以没有药丸时 pillsTop − 4 就是那一行之下 4px。
-    return tallest > 0 ? layout.pillsTop + tallest + FRAME_OUTSET : layout.pillsTop - 4;
+    let deepestHead = 0;
+    for (let i = from; i <= to; i += 1) {
+      tallest = Math.max(tallest, columnHeight(i) ?? 0);
+      deepestHead = Math.max(deepestHead, layout.headY[i] ?? layout.railY);
+    }
+    // 药丸列顶 = 站头行底 + 8；没有药丸的框收到最深那一站的站头行之下 4px。
+    return tallest > 0
+      ? Math.max(...[from, to].map((i) => layout.pillsTop[i] ?? layout.railY)) + tallest + FRAME_OUTSET
+      : deepestHead + RAIL_ROW / 2 + 4;
   };
   const clamp = (box: FrameBox): FrameBox => ({
     ...box,
@@ -164,22 +167,22 @@ export function timelineFrames({
     return {
       holeId: fill.holeId,
       box: clamp({
-        x0: stationX(fill.from, inset) - FRAME_OUTSET + k,
-        x1: stationX(fill.to, inset) + STATION_WIDTH + FRAME_OUTSET - k,
+        x0: (layout.x[fill.from] ?? 0) - FRAME_OUTSET + k,
+        x1: (layout.x[fill.to] ?? 0) + STATION_WIDTH + FRAME_OUTSET - k,
         y0: HEAD_ROW / 2,
         y1: bottomOf(fill.from, fill.to) - k,
-        start: stationX(fill.from, inset) + MARK_X,
+        start: (layout.x[fill.from] ?? 0) + MARK_X,
       }),
       ...(fill.filledAt === undefined ? {} : { filledAt: fill.filledAt }),
     };
   });
   for (const mark of fillMarksOf(stations, fills)) {
-    const rowY = layout.rowY[stations[mark.index]?.track ?? 0] ?? layout.rowY[0]!;
+    const rowY = layout.headY[mark.index] ?? layout.railY;
     frames.push({
       holeId: mark.holeId,
       box: clamp({
-        x0: stationX(mark.index, inset) - FRAME_OUTSET,
-        x1: stationX(mark.index, inset) + STATION_WIDTH + FRAME_OUTSET,
+        x0: (layout.x[mark.index] ?? 0) - FRAME_OUTSET,
+        x1: (layout.x[mark.index] ?? 0) + STATION_WIDTH + FRAME_OUTSET,
         y0: rowY - RAIL_ROW / 2 - 4,
         y1: bottomOf(mark.index, mark.index),
       }),

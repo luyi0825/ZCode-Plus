@@ -14,8 +14,9 @@ card, notifications and the script transcript are
 A workflow is drawn as one horizontal **timeline**: a rail, with the script's phases as
 **stations** on it, the subagents of each phase as **pills** hanging under their station,
 and the control-flow edges that skip or loop as **arcs** in the air above the rail. Phases
-whose subagents run at the same time stand on parallel **tracks** between a fork and a
-merge. The same timeline appears in three places, and all three build it with one pure
+whose subagents run at the same time stack in one **column**, joined by a vertical **spine**,
+entering and leaving the main line at its first and last member. The same timeline appears in
+three places, and all three build it with one pure
 function,
 `buildWorkflowTimeline(graph, run)` (`packages/ui/src/components/workflow-timeline/timeline-model.ts`):
 
@@ -298,7 +299,9 @@ tracks of one band is not drawn; the fork and the merge already say the two run 
 
 A track's `entry` is the ink of its fork, or, with no `pred`, strong iff its first member is
 visited; its `exit` is the ink of its merge, or, with no `join`, strong iff its last member
-is visited. The spine inks the branches of its fork and merge rows from those two.
+is visited. The spine inks the branches of its fork and merge rows from those two. The model
+is rendering-agnostic: the card draws a band as one column ("Bands on the card") while the
+sidebar keeps the track vocabulary ("The sidebar run line").
 
 **Edges with bands.** A band is one node to an edge. For a folded edge `(f, t)`, with `B(x)`
 the band of `x`:
@@ -539,8 +542,7 @@ one SVG layer for the arcs. There is no canvas library.
 | `TERMINAL_PITCH` | 10 | distance between two arc terminals on one lamp |
 | `PILL_HEIGHT` / `PILL_GAP` | 32 / 6 | |
 | `PILL_STAGGER_MS` | 30 | delay between pills landing |
-| `PLATFORM_ROW` | 24 | height of the caption row; only a banded timeline has one |
-| `CAPTION_X` | 12 | a caption's left edge from its station's left edge |
+| `SPINE_X` | 12 | the column spine's x, left of the member lamps' column |
 | `TAIL` / `STUB` | 4 / 6 | the main line's tail before a band with no `pred`, its stub after one with no `join` |
 
 `ARC_BASE` must leave room after the 8px corner radius for a downward run long enough to
@@ -549,16 +551,15 @@ vanished.
 
 **The rows.** `timelineLayout(arcs, bands)` lays the picture out from the top down and is
 pure, so `timelineHeight(model)` can be had without rendering: the run card animates its
-frame between two of these values. There are `R` track rows, 1 without bands and otherwise
-the largest track count of any band, at least 2. For each track from the top down the layout
-leaves that track's **air** — 6px for the top row when that air holds no lanes, 0 for the
-others when theirs holds none, else `8 + 26 − 12 + 14 × (lanes − 1)` counted over the arcs of
-that air alone — and then a 24px row with the rail down its middle. The main line is
-therefore the bottom row. After the rows comes the platform row, 24px, only when there is a
-band; then 8px, the tallest pill column, and 8px for the scrollbar. The whole rail shifts
-right by an **inset** of 12px when a band starts at station 0, so that the fork has somewhere
-to stand. Without a band `R` is 1, there is no platform row, and the arithmetic is the old
-arc air + 24 + 8 + pills + 8 to the pixel.
+frame between two of these values. With bands there are no track rows: one arc air above the
+main line — 6px when that air holds no lanes, else `8 + 26 − 12 + 14 × (lanes − 1)` — then
+the 24px main-line row. A band column hangs below the main line, its members stacking
+head-over-pills in declared order, and the card clears the tallest column (heads plus every
+member's pills); serial stations' pills hang under the main line as before. Then 8px for the
+scrollbar. The whole rail shifts right by an **inset** of 12px when a band starts at station
+0, so that the spine has somewhere to stand. Without a band the arithmetic is the old arc air
++ 24 + 8 + pills + 8 to the pixel; with bands the platform row is gone — every head stands on
+or directly below its own lamp — and the air above the main line is always the top air.
 
 ### The station head
 
@@ -643,8 +644,8 @@ here — so the motion belongs to the lamp; anything travelling the edge reads a
 on its way between two phases, which is the one thing it does not mean. The edge is given
 light instead: the lamp's own colour, brightest where it meets the lamp and fading toward
 where control came from, as if the lamp lit the way it came in. On a rail that light is the
-gradient above; on an arc, on a band's fork and merge curves, and on the spine's curves, it
-is one `wf-lit` path laid over the base path (`MarchLight`, `WorkflowMarchLight.tsx`): 1.5px,
+gradient above; on an arc and on a band's exit bracket it is one `wf-lit` path laid over the
+base path (`MarchLight`, `WorkflowMarchLight.tsx`): 1.5px,
 round caps, stroked with a `userSpaceOnUse` linear gradient from the path's first point to
 its last, warning at zero opacity at the first point and full warning from 80% on. The
 gradient runs along x, which is what these paths do but for two short risers.
@@ -671,56 +672,46 @@ Motion is allowed here and nowhere else on an edge. A march edge must not move b
 motion along it reads as "control on its way between two phases", which a march edge never
 means; a flowing stream means exactly that — items are travelling from one stage to the
 next right now — so its chevrons move, and only they do. Why chevrons: the ledge's stubs,
-the sidebar's twin segment and the leaders already use doubled and dotted lines; a chevron is
+the sidebar's twin segment already use doubled and dotted lines; a chevron is
 the one mark that says direction without an arrowhead and reads in monochrome at 1px. Three,
 not a row along the whole rail: the rail stays a rail and the chevrons stay a label.
 
 ### Bands on the card
 
-Without a band nothing above changes. With one, the rails move into the SVG layer beside the
-arcs, because a fork and a merge are curves and a border cannot draw them.
+Without a band nothing above changes. With one, the band renders as a **column**: its members
+stack vertically in declared order, each member a head directly above its own pills, exactly
+the anatomy of a station outside a band. The first member's head stands on the main-line row;
+the rest hang below it. A band occupies one station slot — columns advance in x like single
+stations, `STATION_PITCH` apart — so the platform row and the dotted leaders are retired: no
+head is ever separated from its lamp.
 
-The main line is the bottom row, directly above the platform row, and branch tracks stack
-above it. Lamps stay DOM spans — the status classes, the halo and the beat live in CSS
-— absolutely positioned on their own track's row at their station's left edge + 17. The
-station heads move to the platform row at their station's left edge + `CAPTION_X`, 156px
-wide, keeping their name, their metadata and their `<button>`-or-`<span>` semantics. A branch
-phase gets a **leader** joining its lamp to its caption: 1px, dotted 1 on 2 with round caps,
-in the trace colour, from 7px below the lamp to 10px above the caption row's centre line. A
-main-line phase has none, its caption already standing under its lamp. Leaders and lamps fold
-with their station.
+The **spine** joins the members: a 1px `foreground-subtlest` vertical at `SPINE_X` (12px left
+of the column's station edge, where `MARK_X` puts the lamps), from the first member's lamp row
+down to the last member's row. Each member's lamp meets the spine with an 8px horizontal stub.
+The spine never marches — it says "these run together", not "control went this way" — and its
+ink is `strong` when any member is visited, else `faint`. The model still emits the fork,
+merge and twin rails; the card draws the plain and stream ones and lets the spine stand for
+the rest.
 
-A band forks at `forkX`, 16px before its first station's left edge, or at 4px when the band
-starts at station 0. Branch track `t` leaves the main line 8px earlier for each track above
-the first, rises to its own row through two 8px quarter-rounds, and runs on to 8px before its
-first lamp. A band merges at `mergeX`, 10px before the join's left edge, or 6px past the last
-station's slot when there is no join; branch track `t` turns down 8px earlier for each track
-below the top one and lands back on the main line, the mirror of the fork. Without a `pred`
-the main line grows a 4px `TAIL` before the fork point; without a `join` a 6px `STUB` after
-the merge point. The model has no rail for the branch curves of such a band, so they are
-drawn from the tracks' `entry` and `exit` ink.
-
-A rail inside one track is a straight segment from lamp + 8 to lamp − 8 on that track's row;
-a stream rail on a track is that segment with the chevron gap in it.
-The main row's rails run through the fork and the merge points, so the main line reads as one
-straight line; a plain rail whose two ends lie in different bands is that line's piece
-between the first band's merge point and the second's fork point. A marching rail is lit
+Control enters and leaves on the main line. The rail from `pred` runs straight into the first
+member's lamp on the main-line row, a plain rail and `march`-eligible like any rail. The exit
+leaves the last member's lamp: a short horizontal stub to the column's right edge, one 8px
+quarter-round up to the main-line row, and the plain rail on to `join` — the column as a whole
+rejoins, one compact bracket where the fork and merge curves used to stand. Without a `pred`
+the main line grows a 4px `TAIL` before the column; without a `join` a 6px `STUB` after the
+bracket, on the main-line row. A rail whose two ends lie in different bands is the main-row
+piece between the first band's exit bracket and the second's entry. A marching rail is lit
 along its own path by the same component the arcs use.
 
-An arc crosses at its lane's height in its air, but takes off from its source's own row and
-lands on its target's own row. A source inside a band takes off from the merge point on the
-main line, 3px above it; a target inside a band is landed on at the fork point on the main
-line, 4px above it. A station takes off 7px above its lamp's row and is landed on 9px above
-it. A band-level arc therefore passes the branch rows on its way up and down, in the columns
-those rows leave empty. An arc leaving a band rises along the merge column itself, so its
-riser overlaps the top track's merge vertical; that is the reading intended, the loop leaving
-from where the strands met. A lamp's terminals still take slots (see "Rails and arcs"); the fork
-and merge points take none, and the arcs re-rooted there do not count toward the slots of the
-station whose index they carry. A fork is a point and not a row of lamps: only landings meet
-it and only takeoffs leave a merge, so risers sharing one of those columns never stand over an
-arrowhead.
+An arc crosses at its lane's height in the single air above the main line, taking off from its
+source's own row and landing on its target's own row — for a band endpoint the model re-roots
+to the band's first or last station, and the card draws that re-rooted arc at the entry or the
+exit bracket, 3px above the row for a takeoff and 4px for a landing. A station outside a band
+takes off 7px above its lamp's row and is landed on 9px above it. The single air is enough:
+nothing flies below the main line, so no arc ever crosses a column. A lamp's terminals still
+take slots (see "Rails and arcs"); the spine and the brackets take none.
 
-A collapsed card keeps the tracks and the platform row and drops only the pills.
+A collapsed card keeps the columns and drops only the pills.
 
 ### The pill
 
@@ -2100,10 +2091,13 @@ fields ride the event like the names.
   a false chain `A → B → writer` — the picture the parallel-phases work removed — and a plain
   rail between two stages claims the second ran after the first. Stream edges give the same
   line for every pipeline and leave independent futures a band.
-- **Keeping the band and joining its stages with diagonal stream connectors.** Honest about
-  concurrency, but it keeps every cost of a band of single-station strands: one row per stage,
-  most of it empty line, the forks and merges bunched at the card's edges, the ledge folding
-  branch tracks, and the diagonals crossing the leaders.
+- **Keeping the band's horizontal track rows, and joining its stages with diagonal stream
+  connectors.** The diagonals were honest about concurrency but kept every cost of a band of
+  single-station strands: one row per stage, most of it empty line, the forks and merges
+  bunched at the card's edges, and the diagonals crossing the leaders. The horizontal band
+  itself was retired on 2026-12-02 for the same costs — the card now renders a band in one
+  station slot, as a column ("Bands on the card") — and the ledge folding branch tracks went
+  with it.
 - **Moving dashes instead of chevrons on a stream rail.** Reads as motion from afar, but it is
   the look the march edge retired, and at rest a dashed rail is indistinguishable from the
   leaders and the sidebar's twin segment.
@@ -2149,9 +2143,10 @@ fields ride the event like the names.
   lamp. The terminal slots are the landing spread the card already had, given to takeoffs too.
 - **A siding for a parallel phase** (the second phase on a short twin rail beside the first)
   and **span bars** (a Gantt row per phase, length by duration): the siding says "beside"
-  without saying where control rejoins, and bars need a clock the projection does not have. A
-  fork and a merge say both, in the vocabulary the timeline already speaks. The siding
-  survives only on the ledge and in the sidebar, where a fork does not fit in 6px.
+  without saying where control rejoins, and bars need a clock the projection does not have.
+  The column's spine says both — members stack beside each other and the entry and exit stubs
+  say where control rejoins (2026-12-02: the column replaced the fork-and-merge tracks). The
+  siding survives on the ledge and in the sidebar, where a spine does not fit in 6px.
 - **Drawing the `A → B` "next" edge inside a band**: the fork already says control passed
   through both, and an arrow between two parallel phases reads as "B runs after A", which is
   the one thing it does not mean.

@@ -52,6 +52,7 @@ export function serializeDeclarativeWorkflow(definition: DeclarativeWorkflow): s
     if (step.backend !== undefined) row.backend = step.backend;
     if (step.parallelWithPrevious !== undefined)
       row.parallelWithPrevious = step.parallelWithPrevious;
+    if (step.timeoutMinutes !== undefined) row.timeoutMinutes = step.timeoutMinutes;
     row.prompt = step.prompt;
     if (step.skills !== undefined) row.skills = step.skills;
     if (step.model !== undefined) row.model = step.model;
@@ -71,6 +72,26 @@ const PREVIOUS_RESULT_SEPARATOR = "\n\n上一步结果：\n";
 const PREVIOUS_GROUP_SEPARATOR = "\n\n上一组结果：\n";
 
 type DeclarativeStep = DeclarativeWorkflow["steps"][number];
+
+/**
+ * 步骤时间预算的注入文本（声明式 `timeoutMinutes`）：固定措辞进编译产物，是脚本哈希的
+ * 一部分，同一数字必须逐字节相同。语义见 docs/declarative-workflows.md「执行语义」。
+ */
+function stepBudgetSuffix(minutes: number): string {
+  return (
+    `\n\n本步骤时间预算：${minutes} 分钟。` +
+    "若本步需要等待外部过程（评审会话、长命令等），等待上限即本预算：预算内持续跟进直到完成；" +
+    "到预算上限仍未完成时，如实报告当前状态与未完成原因后交卷；" +
+    "不得在预算内提前交卷，也不得超出预算无限等待。"
+  );
+}
+
+/** 该步实际发给子代理的 ask 文本：声明了 timeoutMinutes 时把预算契约追加到 prompt 尾部。 */
+function stepAskText(step: DeclarativeStep): string {
+  return step.timeoutMinutes === undefined
+    ? step.prompt
+    : step.prompt + stepBudgetSuffix(step.timeoutMinutes);
+}
 
 interface StepGroup {
   steps: { step: DeclarativeStep; index: number }[];
@@ -164,7 +185,7 @@ export function compileDeclarativeWorkflow(
         } else if (step.model !== undefined) {
           personaFields.push(`model: ${JSON.stringify(step.model)}`);
         }
-        const prompt = `${JSON.stringify(step.prompt)}${suffix}`;
+        const prompt = `${JSON.stringify(stepAskText(step))}${suffix}`;
         return [
           `const lane${n} = async () => {`,
           `  phase(${JSON.stringify(displayName)});`,
@@ -220,7 +241,7 @@ export function compileDeclarativeWorkflow(
         `const step${n} = agent(${JSON.stringify(displayName)}, { ${personaFields.join(", ")} });`,
       );
       lines.push(
-        `const ${resultName(index)} = await step${n}.ask(${skillPrefix}${JSON.stringify(step.prompt)}${suffix});`,
+        `const ${resultName(index)} = await step${n}.ask(${skillPrefix}${JSON.stringify(stepAskText(step))}${suffix});`,
       );
     }
   });

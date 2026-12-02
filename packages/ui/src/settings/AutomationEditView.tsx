@@ -98,7 +98,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import { ScrollArea } from "@/components/ui/scroll-area.js";
+import { ScrollNumberColumn, TimeOfDayPicker } from "@/draft-schedule/contract.js";
 import { cn } from "@/components/lib/utils.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import { resolveLocalizedAutomationCreateTitle } from "@/settings/automationEditLocalizedTitle.js";
@@ -229,134 +229,6 @@ function CustomRepeatSelectIndicator() {
 
 function CustomRepeatCalendarIcon({ className }: { className?: string }) {
   return <CalendarDays className={className} strokeWidth={2} />;
-}
-
-/**
- * 时间选择的单列滚动列表（小时或分钟），选中项打开时自动滚动到可见位置。
- * 时间选项属于常用交互控件，不应沿用仅用于徽标和紧凑标签的最小字号 token。
- * 已选时间属于菜单选中态，不是主操作按钮；使用菜单 hover 语义避免 Light 主题下出现突兀黑块。
- */
-function TimeUnitColumn({
-  count,
-  selected,
-  onSelect,
-}: {
-  count: number;
-  selected: number;
-  onSelect: (value: number) => void;
-}) {
-  const selectedRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "center" });
-  }, []);
-  return (
-    <ScrollArea className="h-52 w-14 shrink-0">
-      <div className="flex flex-col gap-0.5 p-1">
-        {Array.from({ length: count }, (_, value) => value).map((value) => (
-          <button
-            key={value}
-            ref={value === selected ? selectedRef : undefined}
-            type="button"
-            onClick={() => onSelect(value)}
-            className={cn(
-              "rounded-md px-2 py-1 text-center text-ui-base tabular-nums transition-colors",
-              value === selected
-                ? "bg-menu-hover text-foreground"
-                : "text-foreground-subtle hover:bg-menu-hover hover:text-foreground",
-            )}
-          >
-            {pad2(value)}
-          </button>
-        ))}
-      </div>
-    </ScrollArea>
-  );
-}
-
-/**
- * HH:MM 时间选择器：一个 pill 触发器 + 弹层内小时/分钟两列滚动选择。
- * 时间选择触发器属于常用交互控件，应使用正文基准字号 text-ui-base。
- */
-function TimeOfDayPicker({
-  hour,
-  minute,
-  onChange,
-  ariaLabel,
-}: {
-  hour: number;
-  minute: number;
-  onChange: (hour: number, minute: number) => void;
-  ariaLabel?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={ariaLabel}
-          className="inline-flex h-auto items-center gap-1 rounded-full bg-hover py-px pl-2 pr-1.5 text-ui-base leading-5 tabular-nums text-foreground transition-colors hover:bg-selected focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-input-border-focused"
-        >
-          {pad2(hour)}:{pad2(minute)}
-          <span className="shrink-0 text-foreground-subtle">
-            <AutomationChevronDownIcon />
-          </span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="bottom"
-        sideOffset={4}
-        className="w-29 flex-row gap-0 p-0"
-      >
-        <TimeUnitColumn count={24} selected={hour} onSelect={(value) => onChange(value, minute)} />
-        <div className="w-px shrink-0 bg-border" />
-        <TimeUnitColumn count={60} selected={minute} onSelect={(value) => onChange(hour, value)} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** 月/日单列滚动列表（1-based 值），样式对齐 TimeUnitColumn。 */
-function ScrollNumberColumn({
-  values,
-  selected,
-  onSelect,
-  buttonTestIdPrefix,
-}: {
-  values: number[];
-  selected: number;
-  onSelect: (value: number) => void;
-  /** 提供时每个数字按钮带 `${prefix}-${value}` 的 data-testid（e2e 用）。 */
-  buttonTestIdPrefix?: string;
-}) {
-  const selectedRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "center" });
-  }, []);
-  return (
-    <ScrollArea className="h-52 w-14 shrink-0">
-      <div className="flex flex-col gap-0.5 p-1">
-        {values.map((value) => (
-          <button
-            key={value}
-            ref={value === selected ? selectedRef : undefined}
-            type="button"
-            data-testid={buttonTestIdPrefix ? testId(buttonTestIdPrefix, String(value)) : undefined}
-            onClick={() => onSelect(value)}
-            className={cn(
-              "rounded-md px-2 py-1 text-center text-ui-sm tabular-nums transition-colors",
-              value === selected
-                ? "bg-primary text-primary-foreground"
-                : "text-foreground-subtle hover:bg-surface-hover",
-            )}
-          >
-            {pad2(value)}
-          </button>
-        ))}
-      </div>
-    </ScrollArea>
-  );
 }
 
 /** 某月天数（用闰年 2024 作参照，使 2 月可选到 29）；month 为 1-12。 */

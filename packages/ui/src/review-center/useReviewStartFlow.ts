@@ -1,6 +1,6 @@
-// 发起 CR / 编辑 CR / 评审链接 的编排（docs/git/code-review-menu-design.md §8.3、NAV-02）。
-// 弹层状态与三条发起路径（MR / 本地 / 项目联合）+ 外部链接路径都在这里，
-// 页面只拿状态渲染弹层。CrConfig 继承链在此解析（MR → 仓库 → 项目 → 内置默认）。
+// 发起 CR / 编辑 CR / 评审链接 的编排（docs/git/code-review-menu-design.md §8.3、NAV-02、§3.1b/§3.1c v7）。
+// 弹层状态与三条发起路径（MR / 本地 / worktree）+ 外部链接路径都在这里，
+// 页面只拿状态渲染弹层。CrConfig 继承链在此解析（MR → 仓库 → 内置默认；worktree 走源仓库）。
 import { useCallback, useMemo, useRef, useState } from "react";
 import { parseReviewUrl, pullRequestRepoKey } from "@zcode/shared";
 import type { ReviewLaunchRequest } from "@/git-action-menu/index.js";
@@ -33,8 +33,8 @@ export interface ReviewStartDialogState {
   canFix: boolean;
   /** §7.4 第 2 步：无本地克隆但可克隆编排（Desktop + PR 服务在场）——「自己处理」可点，先克隆再修。 */
   canClone?: boolean;
-  joint?: boolean;
-  jointProject?: { hostId: string; projectId: string };
+  /** v7 §3.1b：worktree 发起时 base 可改（缺省 = 对象快照的合并目标）。 */
+  worktreeBaseRef?: string;
   obj: ReviewObject | null;
   configScope: CrConfigScope | null;
   configChain: Array<{ key: string; scope: CrConfigScope }>;
@@ -100,86 +100,89 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     [crConfigs],
   );
 
-  const openStartDialogFor = useCallback(
-    (
-      obj: ReviewObject,
-      options?: { joint?: boolean; jointProject?: { hostId: string; projectId: string } },
-    ) => {
-      const chain: Array<{ key: string; scope: CrConfigScope }> = [];
-      let targetLabel: string;
-      let hasMr = false;
-      let canFix = false;
-      let configScope: CrConfigScope;
-      if (obj.kind === "pull-request") {
-        hasMr = true;
-        canFix = Boolean(obj.workspacePath);
-        targetLabel = `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`;
-        // §7.4：仓库身份（repoIdentity）在场时配置继承键优先 remote-repo——合并卡
-        // （本地命中克隆）换检出目录配置不丢；本地路径级配置作继承链后备。
-        if (obj.repoIdentity) {
-          configScope = { kind: "remote-repo", identity: obj.repoIdentity };
-          chain.push({
-            key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
-            scope: configScope,
-          });
-          if (obj.repoRoot) {
-            chain.push({ key: `repo:${obj.repoRoot}`, scope: { kind: "repo", repoRoot: obj.repoRoot } });
-          }
-        } else if (obj.repoRoot) {
-          // 纯本地 MR：配置链落所属仓库（§8.3 继承顺序 MR → 仓库 → 项目 → 默认）。
-          configScope = { kind: "repo", repoRoot: obj.repoRoot };
-          chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
-        } else {
-          configScope = {
-            kind: "remote-repo",
-            identity: obj.repoIdentity ?? {
-              host: obj.ref.host,
-              owner: obj.ref.owner,
-              repo: obj.ref.repo,
-            },
-          };
-          chain.push({
-            key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
-            scope: configScope,
-          });
+  const openStartDialogFor = useCallback((obj: ReviewObject) => {
+    const chain: Array<{ key: string; scope: CrConfigScope }> = [];
+    let targetLabel: string;
+    let hasMr = false;
+    let canFix = false;
+    let configScope: CrConfigScope;
+    let worktreeBaseRef: string | undefined;
+    if (obj.kind === "pull-request") {
+      hasMr = true;
+      canFix = Boolean(obj.workspacePath);
+      targetLabel = `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`;
+      // §7.4：仓库身份（repoIdentity）在场时配置继承键优先 remote-repo——合并卡
+      // （本地命中克隆）换检出目录配置不丢；本地路径级配置作继承链后备。
+      if (obj.repoIdentity) {
+        configScope = { kind: "remote-repo", identity: obj.repoIdentity };
+        chain.push({
+          key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
+          scope: configScope,
+        });
+        if (obj.repoRoot) {
+          chain.push({ key: `repo:${obj.repoRoot}`, scope: { kind: "repo", repoRoot: obj.repoRoot } });
         }
-      } else if (obj.kind === "local") {
-        canFix = true;
-        targetLabel = options?.joint ? "联合 CR" : `${obj.name} 本地变更`;
+      } else if (obj.repoRoot) {
+        // 纯本地 MR：配置链落所属仓库（§8.3 继承顺序 MR → 仓库 → 默认）。
         configScope = { kind: "repo", repoRoot: obj.repoRoot };
         chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
       } else {
-        targetLabel = obj.name;
-        configScope = { kind: "repo", repoRoot: obj.path };
-        chain.push({ key: `repo:${obj.path}`, scope: configScope });
+        configScope = {
+          kind: "remote-repo",
+          identity: obj.repoIdentity ?? {
+            host: obj.ref.host,
+            owner: obj.ref.owner,
+            repo: obj.ref.repo,
+          },
+        };
+        chain.push({
+          key: crConfigEntryKey({ scope: configScope, config: { workflow: "" } }),
+          scope: configScope,
+        });
       }
-      const existing = recordsForObject(records, obj);
-      // 会话策略透明（SESS-01）：已有记录说明重新评审新开、问题状态保留。
-      sessionHintRef.current = existing
-        ? "已有评审记录；重新评审将新开会话，发现项与修复状态已结构化保留。同版本追问请进入原会话继续。"
-        : "将新开评审会话（后续同版本追问可续用）。";
-      setStartDialog({
-        open: true,
-        mode: "start",
-        targetLabel,
-        ...(obj.kind === "pull-request" ? { targetSubtitle: obj.summary.title } : {}),
-        hasMr,
-        canFix,
-        // §7.4：无本地克隆的远程 MR，Desktop + PR 服务在场时开放克隆编排（第 2 步）。
-        ...(obj.kind === "pull-request" && !canFix && pullRequestService && canCloneMr
-          ? { canClone: true }
-          : {}),
-        ...(options?.joint ? { joint: true } : {}),
-        ...(options?.jointProject ? { jointProject: options.jointProject } : {}),
-        obj,
-        configScope,
-        configChain: chain,
-        ...(existing[0]?.handlingMode ? { defaultHandling: existing[0].handlingMode } : {}),
-      });
-      initialConfigRef.current = crConfigChainFor(chain);
-    },
-    [records, crConfigChainFor, pullRequestService, canCloneMr],
-  );
+    } else if (obj.kind === "local") {
+      canFix = true;
+      targetLabel = `${obj.name} 本地变更`;
+      configScope = { kind: "repo", repoRoot: obj.repoRoot };
+      chain.push({ key: `repo:${obj.repoRoot}`, scope: configScope });
+    } else if (obj.kind === "worktree") {
+      // v7 §3.1b：worktree CR = 分支 vs 合并目标；修复 cwd = worktree 本身。
+      canFix = true;
+      targetLabel = `${obj.name} worktree（${obj.branch ?? ""} → ${obj.baseRef}）`;
+      // 配置继承源仓库（spec §10.6）：不为 worktree 单设作用域，检出目录换了配置不丢。
+      const inheritRoot = obj.sourceRepoRoot ?? obj.worktreePath;
+      configScope = { kind: "repo", repoRoot: inheritRoot };
+      chain.push({ key: `repo:${inheritRoot}`, scope: configScope });
+      worktreeBaseRef = obj.baseRef;
+    } else {
+      targetLabel = obj.name;
+      configScope = { kind: "repo", repoRoot: obj.path };
+      chain.push({ key: `repo:${obj.path}`, scope: configScope });
+    }
+    const existing = recordsForObject(records, obj);
+    // 会话策略透明（SESS-01）：已有记录说明重新评审新开、问题状态保留。
+    sessionHintRef.current = existing
+      ? "已有评审记录；重新评审将新开会话，发现项与修复状态已结构化保留。同版本追问请进入原会话继续。"
+      : "将新开评审会话（后续同版本追问可续用）。";
+    setStartDialog({
+      open: true,
+      mode: "start",
+      targetLabel,
+      ...(obj.kind === "pull-request" ? { targetSubtitle: obj.summary.title } : {}),
+      hasMr,
+      canFix,
+      // §7.4：无本地克隆的远程 MR，Desktop + PR 服务在场时开放克隆编排（第 2 步）。
+      ...(obj.kind === "pull-request" && !canFix && pullRequestService && canCloneMr
+        ? { canClone: true }
+        : {}),
+      ...(worktreeBaseRef !== undefined ? { worktreeBaseRef } : {}),
+      obj,
+      configScope,
+      configChain: chain,
+      ...(existing[0]?.handlingMode ? { defaultHandling: existing[0].handlingMode } : {}),
+    });
+    initialConfigRef.current = crConfigChainFor(chain);
+  }, [records, crConfigChainFor, pullRequestService, canCloneMr]);
 
   const openConfigDialog = useCallback(
     (scope: CrConfigScope, label: string) => {
@@ -266,15 +269,15 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
       }
       setStartDialog(null);
       let request: ReviewLaunchRequest | null = null;
-      if (dialog.joint && dialog.jointProject) {
-        // 联合 CR：项目作用域 + 变更范围，问题按 repoRoot 分散回各目录详情（PROJ-03）。
+      if (dialog.obj?.kind === "worktree") {
+        // v7 §3.1b：worktree CR = 分支 vs base（弹窗可改 base，缺省对象快照）；
+        // 无 MR 不发表（publishMode 不传），修复 cwd 由 Host 侧 scope.worktreePath 决定。
         request = {
           scope: {
-            kind: "project",
-            hostId: dialog.jointProject.hostId,
-            projectId: dialog.jointProject.projectId,
+            kind: "worktree",
+            worktreePath: dialog.obj.worktreePath,
+            baseRef: result.worktreeBaseRef ?? dialog.obj.baseRef,
           },
-          sourceId: result.sourceId === "branch-comparison" ? "branch-comparison" : "unstaged",
           handlingMode: result.handlingMode,
           ...(result.config ? { crConfig: result.config } : {}),
         };
@@ -329,7 +332,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
       if (launched.ok) {
         showToast(toastLaunched);
         await refresh();
-        if (dialog.obj && !dialog.joint) await openObject(dialog.obj);
+        if (dialog.obj) await openObject(dialog.obj);
       } else if (launched.code === "review_no_changes") {
         setNotice("没有可评审的变更（零变更不空跑）");
       } else {

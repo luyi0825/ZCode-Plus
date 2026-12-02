@@ -338,6 +338,7 @@ export function listSavedWorkflows(options: {
             ...(step.parallelWithPrevious === undefined
               ? {}
               : { parallelWithPrevious: step.parallelWithPrevious }),
+            ...(step.timeoutMinutes === undefined ? {} : { timeoutMinutes: step.timeoutMinutes }),
           })),
         });
         continue;

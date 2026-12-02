@@ -24,9 +24,8 @@ import {
 } from "./reviewCenterModel.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
-import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
-import { countPatchLines } from "./contract.js";
 import { ReviewLocalDiffPane } from "./ReviewLocalDiffPane.js";
+import { ReviewMrDiffPane, type ReviewMrDiffPublishHandler } from "./ReviewMrDiffPane.js";
 
 const PAGE_SIZE = 20;
 
@@ -40,6 +39,8 @@ interface ReviewObjectDetailProps {
   comments: PullRequestComment[];
   commentFixes: Record<string, GitCommentFix>;
   mrFiles: PullRequestFileSnapshot[] | null;
+  /** MR diff 行级评论直达发布（§8.1）；缺省（会话记录详情等）时评论按钮不可用。 */
+  onPublishDiffComment?: ReviewMrDiffPublishHandler;
   loadingRemote: boolean;
   canFix: boolean;
   /** 编辑中的 MR 评论草稿（findingId → text），未保存前不落库。 */
@@ -70,6 +71,7 @@ export function ReviewObjectDetail({
   comments,
   commentFixes,
   mrFiles,
+  onPublishDiffComment,
   loadingRemote,
   canFix,
   commentDrafts,
@@ -97,16 +99,11 @@ export function ReviewObjectDetail({
   const [replyFor, setReplyFor] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
 
-  // MR 变更行数（§3.1）：统一从已加载的 patch 统计（与评审计划同一口径）——GitLab 列表
-  // 接口不提供行数（summary 0 占位），详情侧由 patch 补全；mrFiles 未加载（null）不显示。
-  const mrLineStats = useMemo(
-    () => (mrFiles ? countPatchLines(mrFiles) : null),
-    [mrFiles],
-  );
-
   const hasMr = obj.kind === "pull-request";
-  // 本地对象的「代码变更」整块交给 Git 面板视图；其它页签仍走带内边距的滚动容器。
-  const isLocalDiffTab = tab === "diff" && obj.kind === "local";
+  // 本地 / worktree 对象的「代码变更」整块交给 Git 面板视图（worktree 是真实检出目录，
+  // §3.1b：面板切「分支差异」即分支 vs base）；其它页签仍走带内边距的滚动容器。
+  const isLocalDiffTab =
+    tab === "diff" && (obj.kind === "local" || obj.kind === "worktree");
   const { title, subtitle } = reviewObjectTitle(obj);
   const fCounts = useMemo(() => countFindings(findings), [findings]);
   const cCounts = useMemo(() => countComments(comments, commentFixes), [comments, commentFixes]);
@@ -203,7 +200,13 @@ export function ReviewObjectDetail({
           <span className="truncate text-ui-xs text-foreground-subtle">{subtitle}</span>
         ) : null}
         <span className="ml-auto flex-none rounded-full bg-background-secondary px-2 py-0.5 text-ui-xs text-foreground-subtle">
-          {obj.kind === "pull-request" ? "MR" : obj.kind === "local" ? "本地" : "非仓库"}
+          {obj.kind === "pull-request"
+            ? "MR"
+            : obj.kind === "local"
+              ? "本地"
+              : obj.kind === "worktree"
+                ? "worktree"
+                : "非仓库"}
         </span>
       </div>
 
@@ -319,48 +322,19 @@ export function ReviewObjectDetail({
       <div className={cn("min-h-0 flex-1", isLocalDiffTab ? "flex" : "overflow-y-auto px-4 py-3")}>
         {isLocalDiffTab ? (
           <div className="h-full min-h-0 w-full">
-            <ReviewLocalDiffPane workspacePath={obj.workspacePath} />
+            <ReviewLocalDiffPane
+              workspacePath={obj.kind === "worktree" ? obj.worktreePath : obj.workspacePath}
+            />
           </div>
         ) : null}
-        {tab === "diff" && obj.kind !== "local" ? (
+        {tab === "diff" && obj.kind !== "local" && obj.kind !== "worktree" ? (
           obj.kind === "not-repo" ? (
             <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
               非 git 目录：结构与其他目录一致，但没有 diff 可评审，也没有 CR / MR 能力。
             </div>
           ) : mrFiles && mrFiles.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle">
-                <span>MR diff（平台侧 patch）· {mrFiles.length} 个文件</span>
-                {mrLineStats && (mrLineStats.additions > 0 || mrLineStats.deletions > 0) ? (
-                  <>
-                    <CommitFileAdditions count={mrLineStats.additions} />
-                    <CommitFileDeletions count={mrLineStats.deletions} />
-                  </>
-                ) : null}
-              </div>
-              {mrFiles.map((file) => (
-                <div
-                  key={`${file.path}-${file.status}`}
-                  className="rounded-lg border border-border/60 p-2.5"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-ui-base text-foreground">{file.path}</span>
-                    <span className="rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">
-                      {file.status}
-                    </span>
-                  </div>
-                  {file.patch ? (
-                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre rounded bg-background-secondary p-2 font-mono text-ui-xs">
-                      {file.patch}
-                    </pre>
-                  ) : (
-                    <div className="mt-1 text-ui-xs text-foreground-subtlest">
-                      二进制 / 超大文件，无 patch（评论只能文件级）
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+            // MR patch 折叠列表 + 行级评论（§8.1）；渲染复用 DiffViewer，不在本文件自绘。
+            <ReviewMrDiffPane files={mrFiles} onPublishComment={onPublishDiffComment} />
           ) : (
             <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
               {loadingRemote ? "读取 MR diff…" : "无变更内容"}
@@ -699,8 +673,10 @@ export function ReviewObjectDetail({
             ) : (
               <div className="flex items-center gap-2 border-t border-border/60 pt-2.5">
                 <span className="text-ui-xs text-foreground-subtle">
-                  {obj.kind === "local"
-                    ? "本地变更未关联 MR · 不发表评论"
+                  {obj.kind === "local" || obj.kind === "worktree"
+                    ? obj.kind === "local"
+                      ? "本地变更未关联 MR · 不发表评论"
+                      : "worktree 分支评审 · 不发表评论，问题清零后合并"
                     : "自己处理 · 修复只落本地工作区"}
                 </span>
                 <span className="flex-1" />
