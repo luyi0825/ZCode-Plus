@@ -11,7 +11,9 @@ import tailwindcss from "@tailwindcss/vite";
 import { chromium } from "playwright-core";
 
 const root = fileURLToPath(new URL("../../../../../../", import.meta.url));
-const entry = join(root, "composer-status-fixture.tsx");
+// vite 会把 Windows 反斜杠路径规范化为正斜杠模块 id；entry 保持同形，否则 load 的严格
+// 相等在本机（win32）漏配，虚拟模块回退 fs 加载而 404，整页空挂、全组用例超时。
+const entry = join(root, "composer-status-fixture.tsx").replaceAll("\\", "/");
 const artifacts = join(root, "packages/desktop/.e2e-artifacts/composer-status-capsules-browser");
 const fixture = `
 import { useState } from "react";
@@ -122,7 +124,8 @@ before(async () => {
           if (id === "/composer-status-fixture.tsx") return entry;
         },
         load(id) {
-          if (id === entry) return fixture;
+          // 双保险：无论 id 以哪种分隔符形态到达（resolveId 原样 vs vite 规范化后），都命中夹具。
+          if (id === entry || id.replaceAll("\\", "/") === entry) return fixture;
         },
         configureServer(vite) {
           vite.middlewares.use(async (req, res, next) => {
