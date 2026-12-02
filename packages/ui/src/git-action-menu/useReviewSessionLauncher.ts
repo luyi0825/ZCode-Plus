@@ -44,9 +44,9 @@ export type ReviewLaunchResult =
   | { ok: true; sessionId: string }
   | { ok: false; code: string; message?: string };
 
-/** 评审发起请求（§4.1、§8.3）：作用域 × 变更来源（或 MR ref）× 处理方式 × 本次配置。 */
+/** 评审发起请求（§4.1、§8.3；v7 §3.1b/§3.1c）：作用域 × 变更来源（或 MR ref）× 处理方式 × 本次配置。 */
 export interface ReviewLaunchRequest {
-  /** repo / project 作用域走本地评审计划；external-repo 作用域 = 远程仓库 MR（S4）。 */
+  /** repo / worktree 作用域走本地评审计划；external-repo 作用域 = 远程仓库 MR（S4）。 */
   scope: ReviewScope | { kind: "external-repo"; repoRoot: string; workspacePath: string };
   /** 与 GitDiffTextSourceId 同域；MR 来源时省略，二者互斥。 */
   sourceId?: "unstaged" | "staged" | "branch-comparison";
@@ -63,6 +63,11 @@ export interface ReviewLaunchRequest {
    * Host 只放行该目录的 cwd，常规仓库工作区不传（保持会话 cwd = 发起工作区的既有行为）。
    */
   sessionCwd?: string;
+  /**
+   * v7 §3.1c 分账：会话内 Git 中心发起时传宿主会话 id（origin=session 登记进记录，
+   * 归会话 tab）；审查中心菜单发起不传（origin=review-center 挂对象）。
+   */
+  originSessionId?: string;
 }
 
 /** 外部 MR 链接评审（S3）：免 clone，只读，登记到发起 workspace 的评审历史。 */
@@ -306,6 +311,9 @@ export function useReviewSessionLauncher(
       handlingMode: "fix" | "pub";
       publishMode?: "confirm" | "auto";
       crConfig?: CrConfig;
+      /** v7 §3.1c：origin=session 的宿主会话 id；缺省 = 对象归属。 */
+      origin?: "session" | "review-center";
+      originSessionId?: string;
     }): Promise<void> => {
       if (!reviewHistoryService) {
         return;
@@ -318,6 +326,10 @@ export function useReviewSessionLauncher(
           target: input.target,
           repos: input.repos,
           ...(input.reviewedCommitSha ? { reviewedCommitSha: input.reviewedCommitSha } : {}),
+          ...(input.origin !== undefined ? { origin: input.origin } : {}),
+          ...(input.originSessionId !== undefined
+            ? { originSessionId: input.originSessionId }
+            : {}),
         });
         await reviewHistoryService.updateReviewRecordMeta({
           workspacePath,
@@ -402,7 +414,7 @@ export function useReviewSessionLauncher(
           recordSubtitle = "远程仓库 MR 评审（免 clone）";
           reviewedCommitSha = ref.headSha;
         } else {
-          // 本地计划解析（S1/S2）：单项失败只标 failed，不中断整批（SCOPE-10）。
+          // 本地计划解析（S1/S2/S6）：单项失败只标 failed，不中断整批（SCOPE-10）。
           const localScope: ReviewScope = request.scope;
           plan = await reviewScopeService.resolve({
             scope: localScope,
@@ -415,10 +427,14 @@ export function useReviewSessionLauncher(
           }
           recordTitle = request.pullRequestRef
             ? `${request.pullRequestRef.owner}/${request.pullRequestRef.repo} #${request.pullRequestRef.number}`
-            : localScope.kind === "project"
-              ? "项目联合评审"
+            : localScope.kind === "worktree"
+              ? `worktree 评审（${localScope.worktreePath}）`
               : "本地变更评审";
-          recordSubtitle = request.pullRequestRef ? "MR 评审" : undefined;
+          recordSubtitle = request.pullRequestRef
+            ? "MR 评审"
+            : localScope.kind === "worktree"
+              ? `分支 vs ${localScope.baseRef}（合并前质量门）`
+              : undefined;
           // MR 来源的 commit 一致性校验锚点 = MR head（§9.3 校验一）。
           reviewedCommitSha = request.pullRequestRef?.headSha;
         }
@@ -426,9 +442,13 @@ export function useReviewSessionLauncher(
         // 组装评审输入：技能指向 + 纯事实块（提示词单源在插件 SKILL.md，§12），
         // CrConfig 的技能 / 自定义提示词随后追加（§8.3）。
         const inputText = appendCrConfigToInput(buildReviewSessionInput(plan), request.crConfig);
-        // cwd：仅受管评审目录（sessionCwd，克隆产物 reviews/ 落点）显式下发（§7.4 白名单）；
+        // cwd：受管评审目录显式下发（§7.4 白名单）——克隆产物（reviews/ 落点）与受管
+        // worktree（v7 §3.1b：worktree CR 的 agent 在 worktree 内只读 diff / 修复）；
         // 常规仓库工作区保持既有行为——会话 cwd = 发起工作区，agent 经绝对路径访问目标仓库。
-        const created = await createReviewSession(inputText, request.crConfig, request.sessionCwd);
+        const sessionCwd =
+          request.sessionCwd ??
+          (request.scope.kind === "worktree" ? request.scope.worktreePath : undefined);
+        const created = await createReviewSession(inputText, request.crConfig, sessionCwd);
         if (!created.ok) {
           return created;
         }
@@ -456,6 +476,10 @@ export function useReviewSessionLauncher(
           handlingMode: request.handlingMode,
           ...(request.publishMode ? { publishMode: request.publishMode } : {}),
           ...(request.crConfig ? { crConfig: request.crConfig } : {}),
+          // v7 §3.1c：会话内发起带宿主会话 id（origin=session）；菜单发起不传（对象归属）。
+          ...(request.originSessionId
+            ? { origin: "session" as const, originSessionId: request.originSessionId }
+            : {}),
         });
         return created;
       } catch (thrown) {

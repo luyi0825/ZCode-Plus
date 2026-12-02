@@ -130,6 +130,37 @@ describe("declarative codec", () => {
       ).ok,
     ).toBe(false);
   });
+
+  it("accepts timeoutMinutes in range and rejects out-of-range values", () => {
+    expect(
+      parseDeclarativeWorkflow(
+        "description: x\nsteps:\n  - prompt: p\n    timeoutMinutes: 130\n",
+      ).ok,
+    ).toBe(true);
+    for (const bad of ["0", "-5", "1.5", "1441", "abc", '"130"']) {
+      expect(
+        parseDeclarativeWorkflow(
+          `description: x\nsteps:\n  - prompt: p\n    timeoutMinutes: ${bad}\n`,
+        ).ok,
+      ).toBe(false);
+    }
+  });
+
+  it("round-trips timeoutMinutes between parallelWithPrevious and prompt", () => {
+    const definition: DeclarativeWorkflow = {
+      description: "d",
+      steps: [{ name: "评审", prompt: "评审改动。", timeoutMinutes: 130 }],
+    };
+    const text = serializeDeclarativeWorkflow(definition);
+    const parsed = parseDeclarativeWorkflow(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.definition).toEqual(definition);
+    expect(serializeDeclarativeWorkflow(parsed.definition)).toBe(text);
+    // 键序钉住：timeoutMinutes 在 parallelWithPrevious 之后、prompt 之前。
+    expect(text.indexOf("timeoutMinutes")).toBeGreaterThan(text.indexOf("评审"));
+    expect(text.indexOf("timeoutMinutes")).toBeLessThan(text.indexOf("prompt"));
+  });
 });
 
 describe("declarative compiler", () => {
@@ -209,6 +240,40 @@ describe("declarative compiler", () => {
     const analysis = analyzeScript(script);
     expect(analysis.diagnostics).toEqual([]);
     expect(analysis.ok).toBe(true);
+  });
+
+  it("injects the step budget contract into the ask text when timeoutMinutes is set", () => {
+    const definition: DeclarativeWorkflow = {
+      description: "d",
+      steps: [{ name: "评审", prompt: "评审改动。", timeoutMinutes: 130 }],
+    };
+    const script = compileDeclarativeWorkflow(definition, new Map());
+    expect(script).toContain("本步骤时间预算：130 分钟");
+    expect(script).toContain("不得在预算内提前交卷");
+    expect(script).toContain("评审改动。\\n\\n本步骤时间预算");
+    expect(analyzeScript(script).ok).toBe(true);
+    // 并行 lane 分支同样注入，且只注入声明了预算的步骤。
+    const parallel: DeclarativeWorkflow = {
+      description: "d",
+      steps: [
+        { name: "a", prompt: "a。", timeoutMinutes: 10 },
+        { name: "b", prompt: "b。", parallelWithPrevious: true },
+      ],
+    };
+    const parallelScript = compileDeclarativeWorkflow(parallel, new Map());
+    expect(parallelScript).toContain("本步骤时间预算：10 分钟");
+    expect(parallelScript).not.toContain("本步骤时间预算：130");
+    expect(analyzeScript(parallelScript).ok).toBe(true);
+  });
+
+  it("does not inject budget text when timeoutMinutes is absent", () => {
+    const bodies = new Map([
+      ["review-skill", "review body"],
+      ["style-skill", "style body"],
+    ]);
+    const script = compileDeclarativeWorkflow(DEFINITION, bodies);
+    expect(script).not.toContain("本步骤时间预算");
+    expect(analyzeScript(script).ok).toBe(true);
   });
 
   it("throws when a named skill body is missing", () => {

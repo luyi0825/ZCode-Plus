@@ -47,6 +47,7 @@ import {
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import { DraftScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
 import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
+import { ScheduleFeedbackContext } from "@/draft-schedule/contract.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
@@ -1938,108 +1939,132 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     ],
   );
   useManagedWorktreeSettlements(handleWorktreeSettlement);
-  // 定时执行反馈胶囊指针 + 首帧投影（docs/ui/draft-composer-scheduled-task.md）：
-  // 会话级 UI state，不持久化；展示内容以胶囊回源为准，调度事实仍归 AutomationRepo。
-  const [scheduledFeedback, setScheduledFeedback] = useState<ZCodeAutomation | null>(null);
-  const handleDraftScheduled = useCallback((automation: ZCodeAutomation) => {
-    setScheduledFeedback(automation);
+  // 定时执行反馈胶囊指针 + 首帧投影（draft-composer-scheduled-task.md / session-scheduled-send.md）：
+  // 会话级 UI state，不持久化；surface 标注归属（"draft" 或会话 id），展示内容以胶囊回源为准，
+  // 调度事实仍归 AutomationRepo。会话侧经 ScheduleFeedbackContext 消费，不逐层穿 props。
+  const [scheduledFeedback, setScheduledFeedback] = useState<{
+    automation: ZCodeAutomation;
+    surface: string;
+  } | null>(null);
+  const handleScheduleFeedback = useCallback((automation: ZCodeAutomation, surface: string) => {
+    setScheduledFeedback({ automation, surface });
   }, []);
+  const handleDraftScheduled = useCallback(
+    (automation: ZCodeAutomation) => handleScheduleFeedback(automation, "draft"),
+    [handleScheduleFeedback],
+  );
   const handleDismissScheduledFeedback = useCallback(() => {
     setScheduledFeedback(null);
   }, []);
+  const scheduleFeedbackApi = useMemo(
+    () => ({
+      pointer: scheduledFeedback,
+      schedule: handleScheduleFeedback,
+      dismiss: handleDismissScheduledFeedback,
+    }),
+    [scheduledFeedback, handleScheduleFeedback, handleDismissScheduledFeedback],
+  );
   const draftComposerHeader = useMemo(
     () => (
       <>
-        <ProjectComposerMenu
-          showEditProject
-          workspacePath={workspaceAbsPath}
-          workspaceIdentity={workspaceIdentity}
-          compactForRemoteControl={isWebRemoteControlShell}
-          onCreateTask={handleCreateTaskInChat}
-          onSelectConversationWorkspace={handleSelectConversationWorkspace}
-          allowRemoteWorkspace={allowRemoteWorkspace}
-          onOpenRemoteWorkspace={onOpenRemoteWorkspace}
-          onConnectRemote={onConnectRemote}
-          onCancelRemote={onCancelRemoteProject}
-        >
-          {isOfficeMode && !isWebRemoteControlShell ? (
-            <WorkspacePluginPreview
-              onOpen={handleOpenPluginStore}
-              onSelectPlugin={handleSelectComposerPlugin}
+        {/* 头部行：workspace/分支菜单 + 时钟入口 + worktree 复选框（ml-auto 贴最右），保持单行。 */}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-0">
+          <ProjectComposerMenu
+            showEditProject
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            compactForRemoteControl={isWebRemoteControlShell}
+            onCreateTask={handleCreateTaskInChat}
+            onSelectConversationWorkspace={handleSelectConversationWorkspace}
+            allowRemoteWorkspace={allowRemoteWorkspace}
+            onOpenRemoteWorkspace={onOpenRemoteWorkspace}
+            onConnectRemote={onConnectRemote}
+            onCancelRemote={onCancelRemoteProject}
+          >
+            {isOfficeMode && !isWebRemoteControlShell ? (
+              <WorkspacePluginPreview
+                onOpen={handleOpenPluginStore}
+                onSelectPlugin={handleSelectComposerPlugin}
+                workspacePath={workspaceAbsPath}
+                workspaceIdentity={workspaceIdentity}
+                remoteSessionId={workspaceRemoteSessionId ?? undefined}
+              />
+            ) : !isOfficeMode &&
+              activeWorkspacePurpose === "project" &&
+              draftWorktree &&
+              draftProjectId ? (
+              // worktree 模式：分支只决定新 worktree 的起点，不切换主目录（§3.2）。
+              <WorktreeBranchPicker
+                projectId={draftProjectId}
+                selectedRef={draftWorktree.ref}
+                // Bug 原因：这里曾用 branchName ?? "HEAD"，GitBranchSwitcher 用 resolveGitBranchTriggerLabel；
+                // 游离 HEAD 时一个显示"HEAD"、一个显示"游离 HEAD"，勾选 worktree 时胶囊文字和宽度跳变（WT-34）。
+                currentBranchLabel={resolveGitBranchTriggerLabel({
+                  headRefType: gitState.summary.headRefType,
+                  currentBranchName: gitState.summary.branchName ?? null,
+                  detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
+                  fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
+                })}
+                onSelect={draftWorktreeCallbacks.onSelect}
+                // Bug 原因：两个分支胶囊的外层间距不同（px-1 pt-2 与 px-0 pt-0），勾选 worktree 时
+                // composer 头部变高 4px、复选框右移 8px，看起来抖动。两者使用同一外层间距。
+                className="px-0 pt-0"
+              />
+            ) : !isOfficeMode && activeWorkspacePurpose === "project" ? (
+              <GitBranchSwitcher
+                workspacePath={workspaceAbsPath}
+                gitSummary={gitState.summary}
+                dirtyFileCount={gitDirtyFileCount}
+                onRefreshGit={handleRefreshGit}
+                compactForRemoteControl={isWebRemoteControlShell}
+                className="px-0 pt-0"
+                popoverClassName="w-72"
+                branchListClassName="max-h-48"
+                // Bugfix（旧注释保真）：输入框区域在底部，Radix 碰撞避让会把分支菜单翻到下方。
+                // 这里锁定上方弹出，避免菜单遮挡输入区并保持操作方向稳定。
+                avoidPopoverCollisions={false}
+              />
+            ) : null}
+          </ProjectComposerMenu>
+          {/* 定时执行一次入口（docs/ui/draft-composer-scheduled-task.md）：仅桌面本地草稿态；
+              server/Web 与手机远控没有调度器，不提供入口。 */}
+          {isDesktop && !isWebRemoteControlShell ? (
+            <DraftScheduleButton
               workspacePath={workspaceAbsPath}
               workspaceIdentity={workspaceIdentity}
-              remoteSessionId={workspaceRemoteSessionId ?? undefined}
-            />
-          ) : !isOfficeMode &&
-            activeWorkspacePurpose === "project" &&
-            draftWorktree &&
-            draftProjectId ? (
-            // worktree 模式：分支只决定新 worktree 的起点，不切换主目录（§3.2）。
-            <WorktreeBranchPicker
               projectId={draftProjectId}
-              selectedRef={draftWorktree.ref}
-              // Bug 原因：这里曾用 branchName ?? "HEAD"，GitBranchSwitcher 用 resolveGitBranchTriggerLabel；
-              // 游离 HEAD 时一个显示"HEAD"、一个显示"游离 HEAD"，勾选 worktree 时胶囊文字和宽度跳变（WT-34）。
-              currentBranchLabel={resolveGitBranchTriggerLabel({
-                headRefType: gitState.summary.headRefType,
-                currentBranchName: gitState.summary.branchName ?? null,
-                detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
-                fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
-              })}
-              onSelect={draftWorktreeCallbacks.onSelect}
-              // Bug 原因：两个分支胶囊的外层间距不同（px-1 pt-2 与 px-0 pt-0），勾选 worktree 时
-              // composer 头部变高 4px、复选框右移 8px，看起来抖动。两者使用同一外层间距。
-              className="px-0 pt-0"
-            />
-          ) : !isOfficeMode && activeWorkspacePurpose === "project" ? (
-            <GitBranchSwitcher
-              workspacePath={workspaceAbsPath}
-              gitSummary={gitState.summary}
-              dirtyFileCount={gitDirtyFileCount}
-              onRefreshGit={handleRefreshGit}
-              compactForRemoteControl={isWebRemoteControlShell}
-              className="px-0 pt-0"
-              popoverClassName="w-72"
-              branchListClassName="max-h-48"
-              // Bugfix（旧注释保真）：输入框区域在底部，Radix 碰撞避让会把分支菜单翻到下方。
-              // 这里锁定上方弹出，避免菜单遮挡输入区并保持操作方向稳定。
-              avoidPopoverCollisions={false}
+              onScheduled={handleDraftScheduled}
             />
           ) : null}
-        </ProjectComposerMenu>
-        {/* 定时执行一次入口（docs/ui/draft-composer-scheduled-task.md）：仅桌面本地草稿态；
-            server/Web 与手机远控没有调度器，不提供入口。 */}
-        {isDesktop && !isWebRemoteControlShell ? (
-          <DraftScheduleButton
-            workspacePath={workspaceAbsPath}
-            workspaceIdentity={workspaceIdentity}
-            projectId={draftProjectId}
-            onScheduled={handleDraftScheduled}
-          />
-        ) : null}
-        {/* 排期后反馈胶囊：持续展示执行时间/状态，toast 消失后仍可见（spec 验收 7-10）。 */}
-        {isDesktop && !isWebRemoteControlShell && scheduledFeedback ? (
-          <DraftScheduleFeedbackCapsule
-            // Bug 原因：胶囊内 record 用 useState(automation) 初始化，新排期覆盖旧胶囊时
-            // 若不重挂载，会在新 automationId 下沿用旧任务的时间/状态首帧（回源失败时持续误导）。
-            // key 绑定 automationId，覆盖即重挂载，首帧投影与指针始终一致。
-            key={scheduledFeedback.automationId}
-            automation={scheduledFeedback}
-            workspacePath={workspaceAbsPath}
-            workspaceIdentity={workspaceIdentity}
-            onOpenAutomations={handleOpenAutomations}
-            onDismiss={handleDismissScheduledFeedback}
-          />
-        ) : null}
-        {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
-            ml-auto 吃掉中间剩余空间。高度跟随其他胶囊的 h-7，避免三个 hover 容器高度不一致。 */}
-        {worktreeEligible && worktreeSupport.visible ? (
-          <WorktreeToggle
-            className="ml-auto"
-            checked={Boolean(draftWorktree)}
-            disabled={!worktreeSupport.available}
-            onCheckedChange={draftWorktreeCallbacks.onCheckedChange}
-          />
+          {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
+              ml-auto 吃掉中间剩余空间。高度跟随其他胶囊的 h-7，避免三个 hover 容器高度不一致。 */}
+          {worktreeEligible && worktreeSupport.visible ? (
+            <WorktreeToggle
+              className="ml-auto"
+              checked={Boolean(draftWorktree)}
+              disabled={!worktreeSupport.available}
+              onCheckedChange={draftWorktreeCallbacks.onCheckedChange}
+            />
+          ) : null}
+        </div>
+        {/* 排期后反馈胶囊独占一行（头部行下方）：胶囊含「取消/查看/关闭」后过宽，与头部同排会把
+            worktree 复选框按 flex-wrap 挤换行（用户实测）；持续展示执行时间/状态，toast 消失后
+            仍可见（spec 验收 7-10）。 */}
+        {isDesktop && !isWebRemoteControlShell && scheduledFeedback?.surface === "draft" ? (
+          <div className="mt-1 flex w-full min-w-0 items-center">
+            <DraftScheduleFeedbackCapsule
+              // Bug 原因：胶囊内 record 用 useState(automation) 初始化，新排期覆盖旧胶囊时
+              // 若不重挂载，会在新 automationId 下沿用旧任务的时间/状态首帧（回源失败时持续误导）。
+              // key 绑定 automationId，覆盖即重挂载，首帧投影与指针始终一致。
+              key={scheduledFeedback.automation.automationId}
+              automation={scheduledFeedback.automation}
+              workspacePath={workspaceAbsPath}
+              workspaceIdentity={workspaceIdentity}
+              variant="task"
+              onOpenAutomations={handleOpenAutomations}
+              onDismiss={handleDismissScheduledFeedback}
+            />
+          </div>
         ) : null}
       </>
     ),
@@ -3362,7 +3387,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       isWindowsDesktop={isWindowsDesktop}
       headerTestId={TID_APP_HEADER}
     >
-      {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+      {/* 排期反馈胶囊指针通道：会话侧 SessionPane/ConversationComposer 经 context 消费
+          （session-scheduled-send.md），避免沿 pane 链逐层穿 props。 */}
+      <ScheduleFeedbackContext.Provider value={scheduleFeedbackApi}>
+        {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+      </ScheduleFeedbackContext.Provider>
     </DesktopWindowFrame>
   );
 });

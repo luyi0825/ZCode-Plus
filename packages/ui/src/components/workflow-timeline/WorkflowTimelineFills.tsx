@@ -13,7 +13,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { TimelineFill } from "./timeline-holes.js";
 import { framePath, legendGaps, type TimelineFrame } from "./timeline-frames.js";
-import { HEAD_ROW, MARK_X, stationX } from "./timeline-geometry.js";
+import { HEAD_ROW, MARK_X } from "./timeline-geometry.js";
 
 /** 补全接进 run 之后框自己画一遍、头染警示色的时长（docs/dynamic-workflow/presentation.md「The stroke」）。 */
 export const FILL_FRESH_MS = 2_000;
@@ -155,9 +155,9 @@ export function WorkflowTimelineFills({
   frames,
   fresh,
   height,
-  inset,
   onOpenFill,
   width,
+  x,
 }: {
   fills: readonly TimelineFill[];
   /** 每次补全一个框（有头的与无阶段的都在，`timelineFrames`）。 */
@@ -167,7 +167,8 @@ export function WorkflowTimelineFills({
   fresh: ReadonlySet<string>;
   height: number;
   width: number;
-  inset: number;
+  /** 每站的左缘 x（列式布局，带成员共享一列）。 */
+  x: readonly number[];
   onOpenFill?: (fill: TimelineFill) => void;
 }) {
   const { intl, locale } = useZCodeIntl();
@@ -179,7 +180,7 @@ export function WorkflowTimelineFills({
     if (row === undefined) headRows.set(fill.from, [fill]);
     else row.push(fill);
   }
-  const rowLeft = (from: number): number => stationX(from, inset) + MARK_X - 6;
+  const rowLeft = (from: number): number => (x[from] ?? 0) + MARK_X - 6;
   const { refFor, widths } = useRowWidths([...headRows.keys()].join(","));
   if (frames.length === 0 && fills.length === 0) return null;
   const gaps = legendGaps(

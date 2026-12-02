@@ -184,4 +184,101 @@ describe("createReviewHistoryService", () => {
     drafts = await service.listDrafts({ workspacePath: WORKSPACE });
     expect(drafts).toHaveLength(0);
   });
+
+  // v7 §3.1c 分账：origin 登记时写死，缺省读取按 review-center（存量兼容）。
+  it("records origin and originSessionId at registration; missing fields read as review-center", async () => {
+    await service.registerReview({
+      ...singleRepoRegister("sess-origin-1"),
+      origin: "session",
+      originSessionId: "host-session-9",
+    });
+    await service.registerReview(singleRepoRegister("sess-origin-2"));
+
+    const reviews = await service.listReviews({ workspacePath: WORKSPACE });
+    const withOrigin = reviews.find((review) => review.reviewId === "sess-origin-1");
+    const withoutOrigin = reviews.find((review) => review.reviewId === "sess-origin-2");
+    expect(withOrigin?.origin).toBe("session");
+    expect(withOrigin?.originSessionId).toBe("host-session-9");
+    expect(withoutOrigin?.origin).toBeUndefined();
+  });
+
+  // v7 §3.1d 生命周期联动：worktree 删除 / 宿主会话归档删除清理记录（ORIG/LIFE 场景）。
+  it("deletes session-origin records by originSessionId but keeps review-center records", async () => {
+    await service.registerReview({
+      ...singleRepoRegister("sess-clean-1"),
+      origin: "session",
+      originSessionId: "host-session-a",
+    });
+    await service.registerReview({
+      ...singleRepoRegister("sess-clean-2"),
+      origin: "session",
+      originSessionId: "host-session-b",
+    });
+    await service.registerReview(singleRepoRegister("sess-clean-3"));
+
+    const removed = await service.deleteReviewsByOriginSession({
+      workspacePath: WORKSPACE,
+      originSessionId: "host-session-a",
+    });
+    expect(removed).toBe(1);
+
+    const remaining = await service.listReviews({ workspacePath: WORKSPACE });
+    expect(remaining.map((review) => review.reviewId).sort()).toEqual([
+      "sess-clean-2",
+      "sess-clean-3",
+    ]);
+  });
+
+  it("deletes worktree-scoped records by worktreePath and leaves other scopes intact", async () => {
+    const worktreeRegister = (sessionId: string): ReviewRegisterRequest => ({
+      workspacePath: WORKSPACE,
+      sessionId,
+      target: {
+        scope: { kind: "worktree", worktreePath: "C:/wt/3f2a/repo", baseRef: "main" },
+        source: { kind: "diff", sourceId: "branch-comparison" },
+      },
+      repos: [
+        { repoRoot: "C:/wt/3f2a/repo", workspacePath: "C:/wt/3f2a/repo", workspaceInRepoPath: "" },
+      ],
+    });
+    await service.registerReview(worktreeRegister("sess-wt-1"));
+    await service.registerReview({
+      ...worktreeRegister("sess-wt-2"),
+      target: {
+        scope: { kind: "worktree", worktreePath: "C:/wt/77aa/repo", baseRef: "main" },
+        source: { kind: "diff", sourceId: "branch-comparison" },
+      },
+    });
+    await service.registerReview(singleRepoRegister("sess-wt-3"));
+
+    const removed = await service.deleteReviewsByWorktree({
+      workspacePath: WORKSPACE,
+      worktreePath: "C:/wt/3f2a/repo",
+    });
+    expect(removed).toBe(1);
+
+    const remaining = await service.listReviews({ workspacePath: WORKSPACE });
+    expect(remaining.map((review) => review.reviewId).sort()).toEqual([
+      "sess-wt-2",
+      "sess-wt-3",
+    ]);
+  });
+
+  // v7 §3.1：分组与标星同源落盘（repo-groups.json）。
+  it("persists repo groups and stars", async () => {
+    await service.setRepoGroup({ repoKey: "local:D:/repo-a", group: "服务" });
+    await service.setRepoGroup({ repoKey: "remote:gitlab:h.acme.com:g/x", group: "前端" });
+    await service.setRepoStarred({ repoKey: "local:D:/repo-a", starred: true });
+    // 未指定组名不入列表：setRepoGroup 自带建组，无需独立 addGroup。
+    let store = await service.listRepoGroups();
+    expect(store.groups).toEqual(["服务", "前端"]);
+    expect(store.assignment["local:D:/repo-a"]).toBe("服务");
+    expect(store.starred["local:D:/repo-a"]).toBe(true);
+
+    // 移出分组（null）：assignment 清除，组保留（空组由用户显式管理）。
+    await service.setRepoGroup({ repoKey: "local:D:/repo-a", group: null });
+    store = await service.listRepoGroups();
+    expect(store.assignment["local:D:/repo-a"]).toBeUndefined();
+    expect(store.groups).toContain("服务");
+  });
 });

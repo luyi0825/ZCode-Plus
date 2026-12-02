@@ -192,6 +192,16 @@ interface CreateZCodeTaskServiceAdapterOptions {
   taskIndexSyncer: ZCodeTaskIndexSyncer;
   settingService?: Pick<ISettingService, "get">;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
+  /**
+   * v7（docs/git/code-review-menu-design.md §3.1d）：任务归档 / 删除后联动清理
+   * origin=session 的评审记录（会话发起的 CR 跟随宿主会话生命周期）。
+   * 窄函数注入，清理失败只 warn（归档 / 删除本身已成功，不回滚）。
+   */
+  deleteReviewsByOriginSession?: (target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+  }) => Promise<number>;
 }
 
 interface TaskTarget {
@@ -1463,6 +1473,34 @@ export function createZCodeTaskServiceAdapter(
       taskId: params.taskId,
       patch,
     });
+  }
+
+  /**
+   * v7 §3.1d：宿主会话归档 / 删除后联动清理 origin=session 的评审记录
+   * （会话发起的 CR 跟随宿主生命周期）。清理失败只 warn——归档 / 删除已成功不回滚。
+   */
+  async function cleanupSessionReviews(params: TaskTarget, reason: "archive" | "delete") {
+    if (!options.deleteReviewsByOriginSession) return;
+    try {
+      const removed = await options.deleteReviewsByOriginSession({
+        workspacePath: params.workspacePath,
+        ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+        sessionId: params.taskId,
+      });
+      if (removed > 0) {
+        logger.info(undefined, "[TaskLifecycle] 会话评审记录联动清理", {
+          taskId: params.taskId,
+          reason,
+          removed,
+        });
+      }
+    } catch (error) {
+      logger.warn(undefined, "[TaskLifecycle] 会话评审记录联动清理失败", {
+        taskId: params.taskId,
+        reason,
+        error,
+      });
+    }
   }
 
   function updateTaskApiRetryFromStreamEvent(params: TaskTarget, event: ZCodeStreamEvent): void {
@@ -3033,6 +3071,7 @@ export function createZCodeTaskServiceAdapter(
       });
       if (result.status === "deleted") {
         await taskIndexRepo.completePermanentDeletion(params, result.sessionIds);
+        await cleanupSessionReviews(params, "delete");
         emitWorkspaceTaskListChanged(params, undefined, "task_deleted");
       } else if (result.status === "blocked") await taskIndexRepo.releasePermanentDeletion(params);
       return result;
@@ -3043,6 +3082,7 @@ export function createZCodeTaskServiceAdapter(
         { ...params, sessionId: params.taskId },
         { type: "delete" },
       );
+      await cleanupSessionReviews(params, "delete");
     },
 
     async deleteArchivedTask(params): Promise<boolean> {
@@ -3052,6 +3092,7 @@ export function createZCodeTaskServiceAdapter(
         { ...params, sessionId: params.taskId },
         { type: "delete" },
       );
+      await cleanupSessionReviews(params, "delete");
       emitWorkspaceTaskListChanged(params, meta, "task_deleted");
       return true;
     },
@@ -3082,6 +3123,7 @@ export function createZCodeTaskServiceAdapter(
             { ...target, sessionId: taskId },
             { type: "delete" },
           );
+          await cleanupSessionReviews(target, "delete");
           result.deletedTaskIds.push(taskId);
         } catch (error) {
           result.failedTaskIds.push(taskId);
@@ -3149,6 +3191,8 @@ export function createZCodeTaskServiceAdapter(
     async archiveTask(params): Promise<ZCodeTaskMeta> {
       const meta = await updateIndexedTaskState(params, { archived: true });
       emitWorkspaceTaskListChanged(params, meta, "task_archived");
+      // v7 §3.1d：归档联动清理（用户裁定「归档、删除都清理」；不可逆——恢复归档不找回记录）。
+      await cleanupSessionReviews(params, "archive");
       return meta;
     },
 

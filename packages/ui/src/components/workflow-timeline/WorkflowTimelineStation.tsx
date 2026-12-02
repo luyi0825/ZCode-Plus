@@ -2,13 +2,11 @@ import type { ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
 import type { TimelineRail, TimelineStation } from "./timeline-model.js";
 import {
-  CAPTION_X,
-  PLATFORM_ROW,
+  MARK_X,
   RAIL_ROW,
   STATION_PITCH,
   STATION_WIDTH,
   TAIL_STUB,
-  stationX,
   type TimelineLayout,
 } from "./timeline-geometry.js";
 import { railKey } from "./timeline-ledge.js";
@@ -248,52 +246,114 @@ export function WorkflowStationRow({
 }
 
 /**
- * 站台行：有带时站头一律搬到轨道下面
- * 这一行，灯留在自己的轨道上，分支轨道的站由一条点状引线接回名字——主线的站不需要，它的灯就在
- * 名字正上方。草稿永远没有带，所以这里不必管笔。
+ * 列式布局的站（docs/dynamic-workflow/presentation.md「Bands on the card」）：每站一行
+ * （灯 + 站头），绝对定位到自己的 (x, headY)——带成员上下堆叠、共享一列，站头与灯不再分离，
+ * 所以站台行与点状引线退役。主线行上相邻两站之间照旧画 DOM 轨道段（plain / stream）；带成员
+ * 之间不画横轨——脊柱在 SVG 层把它们接起来（`WorkflowBandSpines`）。草稿永远没有带，这里
+ * 不必管笔。
  */
-export function WorkflowStationPlatform({
+export function WorkflowStationColumns({
   folded,
+  fresh,
   fullNames,
   layout,
   onSelectStation,
+  rails,
   slide,
   stations,
   titleOf,
-}: RowProps & { layout: TimelineLayout }) {
+}: RowProps & {
+  layout: TimelineLayout;
+  /** 相邻两站之间的轨道段，按 `railKey` 查。 */
+  rails: ReadonlyMap<string, TimelineRail>;
+  /** 刚接进 run 的补全所写的站：灯落地（`wf-land`）。 */
+  fresh?: ReadonlySet<string>;
+}) {
+  const { headY, railY, x } = layout;
+  const mainRowRails: ReactNode[] = [];
+  for (let i = 0; i + 1 < stations.length; i += 1) {
+    // 只有相邻两站都在主线上时才画 DOM 轨道段；带成员之间（行不同）与汇出括号（SVG）除外。
+    if (headY[i] !== railY || headY[i + 1] !== railY) continue;
+    const rail = rails.get(railKey(i, i + 1));
+    const stream = rail?.kind === "stream";
+    const left = x[i]! + MARK_X + 8;
+    const width = x[i + 1]! + MARK_X - 8 - left;
+    mainRowRails.push(
+      <span
+        aria-hidden
+        className={cn(
+          "wf-ink absolute h-0 rounded-full border-t border-foreground-subtlest",
+          stream ? "wf-rail-stream min-w-[42px]" : "",
+          rail === undefined && "invisible",
+          rail?.dashed && "border-dashed",
+          !stream && rail?.ink === "march" && "wf-rail-march",
+        )}
+        data-rail-dashed={rail?.dashed ? "true" : undefined}
+        data-rail-from={i}
+        data-rail-ink={rail?.ink ?? "none"}
+        data-rail-kind={rail?.kind}
+        data-rail-to={i + 1}
+        data-testid="workflow-timeline-rail"
+        key={`rail:${i}`}
+        style={{ left, top: railY - 0.5, width }}
+      >
+        {stream && rail !== undefined ? (
+          <StreamChevronsBox ink={rail.ink} style={{ left: "50%", top: -0.5 }} />
+        ) : null}
+      </span>,
+    );
+  }
   return (
     <>
-      {stations.map((station, i) => (
-        <div
-          className={cn(
-            "absolute flex h-6 min-w-0 items-center",
-            station.ghost && "wf-ghost",
-            slideClass(i, slide),
-          )}
-          data-fill={station.fill}
-          data-station-folded={folded.has(i) ? "true" : undefined}
-          data-station-hole={station.hole?.state}
-          data-station-status={station.status ?? "pending"}
-          data-station-track={station.track}
-          data-testid="workflow-timeline-station"
-          key={station.id}
-          style={{
-            ...slideStyle(i, slide),
-            left: stationX(i, layout.inset) + CAPTION_X,
-            top: layout.capY - PLATFORM_ROW / 2,
-            width: STATION_WIDTH - CAPTION_X,
-          }}
-        >
-          <StationHead
-            caret={null}
-            foldClass={cn("wf-foldable", folded.has(i) && "wf-folded")}
-            name={fullNames[i]!}
-            station={station}
-            title={titleOf(station)}
-            {...(onSelectStation === undefined ? {} : { onSelect: () => onSelectStation(station) })}
-          />
-        </div>
-      ))}
+      {mainRowRails}
+      {stations.map((station, i) => {
+        const landing = station.fill !== undefined && fresh?.has(station.fill) === true;
+        return (
+          <div
+            className={cn(
+              "absolute flex h-6 min-w-0 items-center",
+              station.ghost && "wf-ghost",
+              slideClass(i, slide),
+            )}
+            data-fill={station.fill}
+            data-station-folded={folded.has(i) ? "true" : undefined}
+            data-station-ghost={station.ghost ? "true" : undefined}
+            data-station-hole={station.hole?.state}
+            data-station-status={station.status ?? "pending"}
+            data-testid="workflow-timeline-station"
+            key={station.id}
+            style={{
+              ...slideStyle(i, slide),
+              left: x[i],
+              top: (headY[i] ?? railY) - RAIL_ROW / 2,
+              width: STATION_WIDTH,
+            }}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                stationLampClass(station.status, station.hole),
+                "mx-3",
+                cn("wf-foldable", folded.has(i) && "wf-folded"),
+                landing && "wf-land",
+              )}
+              data-lamp={
+                station.hole !== undefined && station.hole.state !== "filled"
+                  ? `hole-${station.hole.state}`
+                  : (station.status ?? "pending")
+              }
+            />
+            <StationHead
+              caret={null}
+              foldClass={cn("wf-foldable", folded.has(i) && "wf-folded")}
+              name={fullNames[i]!}
+              station={station}
+              title={titleOf(station)}
+              {...(onSelectStation === undefined ? {} : { onSelect: () => onSelectStation(station) })}
+            />
+          </div>
+        );
+      })}
     </>
   );
 }

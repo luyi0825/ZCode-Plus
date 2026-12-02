@@ -7,11 +7,21 @@ import {
   TID_AUTOMATIONS_OPEN,
   TID_CONFIRM_DIALOG_CONFIRM,
   TID_DRAFT_SCHEDULE_BUTTON,
+  TID_DRAFT_SCHEDULE_CHIP,
   TID_DRAFT_SCHEDULE_CONFIRM,
-  TID_DRAFT_SCHEDULE_DATETIME_INPUT,
+  TID_DRAFT_SCHEDULE_DATE_BUTTON,
+  TID_DRAFT_SCHEDULE_DAY_OPTION,
   TID_DRAFT_SCHEDULE_FEEDBACK,
+  TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL,
   TID_DRAFT_SCHEDULE_FEEDBACK_DISMISS,
   TID_DRAFT_SCHEDULE_FEEDBACK_VIEW,
+  TID_DRAFT_SCHEDULE_HOUR_OPTION,
+  TID_DRAFT_SCHEDULE_MINUTE_OPTION,
+  TID_DRAFT_SCHEDULE_MONTH_OPTION,
+  TID_DRAFT_SCHEDULE_TIME_BUTTON,
+  TID_DRAFT_SCHEDULE_YEAR_OPTION,
+  TID_SESSION_SCHEDULE_BUTTON,
+  TID_SESSION_SCHEDULE_FEEDBACK,
   TID_TASK_NEW_BUTTON,
   TID_V4_COMPOSER_INPUT,
 } from "@zcode/shared/test-ids";
@@ -21,7 +31,6 @@ import {
   clickTestIdByWebDriver,
   DEFAULT_WORKSPACE,
   hoverTestIdByWebDriver,
-  setInputValueByTestIdDom,
   waitForTestIdByDom,
 } from "#e2e/helpers/desktop-app";
 import { sel } from "#e2e/helpers/selectors";
@@ -36,13 +45,30 @@ import { startDraftFromProject } from "#e2e/helpers/project-sidebar";
  * automations/schedule 既有用例覆盖，这里不等待 20s 轮询调度器。
  */
 
-/** 与 draftScheduleTime.formatDateTimeLocalValue 相同的 datetime-local value 格式。 */
-function formatLocalDateTimeLocalValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
-  );
+/**
+ * 弹层内经应用内滚动列选目标时刻（现在 + hoursAhead 小时，分钟 +1 避免落在过去）。
+ * 时刻选择已改为应用内 pill + 年/月/日、时/分滚动列（session-scheduled-send.md），
+ * 不再是原生 datetime-local 的 setValue；滚动列选项 testid 为 `${TID}-${原始数值}`。
+ */
+async function pickScheduleTargetInPopover(hoursAhead: number): Promise<void> {
+  const target = new Date(Date.now() + hoursAhead * 60 * 60 * 1000);
+  target.setMinutes(target.getMinutes() + 1, 0, 0);
+  await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_YEAR_OPTION}-${target.getFullYear()}`, {
+    timeoutMsg: "日期弹层年列不可点击",
+  });
+  await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_MONTH_OPTION}-${target.getMonth() + 1}`, {
+    timeoutMsg: "日期弹层月列不可点击",
+  });
+  await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_DAY_OPTION}-${target.getDate()}`, {
+    timeoutMsg: "日期弹层日列不可点击",
+  });
+  await clickTestIdByDom(TID_DRAFT_SCHEDULE_TIME_BUTTON, { timeoutMsg: "时间 pill 不可点击" });
+  await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_HOUR_OPTION}-${target.getHours()}`, {
+    timeoutMsg: "时间弹层时列不可点击",
+  });
+  await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_MINUTE_OPTION}-${target.getMinutes()}`, {
+    timeoutMsg: "时间弹层分列不可点击",
+  });
 }
 
 describe("新建任务定时执行一次 E2E", () => {
@@ -81,15 +107,10 @@ describe("新建任务定时执行一次 E2E", () => {
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_BUTTON, {
       timeoutMsg: "定时执行入口不可点击",
     });
-    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATETIME_INPUT, {
+    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATE_BUTTON, {
       timeoutMsg: "定时执行弹层没有出现",
     });
-    const target = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    await setInputValueByTestIdDom(
-      TID_DRAFT_SCHEDULE_DATETIME_INPUT,
-      formatLocalDateTimeLocalValue(target),
-      { timeoutMsg: "目标时刻输入框不可写入" },
-    );
+    await pickScheduleTargetInPopover(2);
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_CONFIRM, {
       timeoutMsg: "确认排期按钮不可点击",
     });
@@ -141,14 +162,10 @@ describe("新建任务定时执行一次 E2E", () => {
       timeoutMsg: "定时执行入口没有启用",
     });
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_BUTTON, { timeoutMsg: "定时执行入口不可点击" });
-    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATETIME_INPUT, {
+    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATE_BUTTON, {
       timeoutMsg: "定时执行弹层没有出现",
     });
-    await setInputValueByTestIdDom(
-      TID_DRAFT_SCHEDULE_DATETIME_INPUT,
-      formatLocalDateTimeLocalValue(new Date(Date.now() + 2 * 60 * 60 * 1000)),
-      { timeoutMsg: "目标时刻输入框不可写入" },
-    );
+    await pickScheduleTargetInPopover(2);
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_CONFIRM, { timeoutMsg: "确认排期按钮不可点击" });
     await waitForTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK, {
       timeoutMsg: "排期成功后没有出现反馈胶囊",
@@ -158,6 +175,28 @@ describe("新建任务定时执行一次 E2E", () => {
       { timeout: 10000, timeoutMsg: "反馈胶囊没有展示执行时间" },
     );
     expect(await readFeedbackLifecycle()).toBe("active");
+
+    // 1b) 布局回归（session-scheduled-send.md 验收 13）：胶囊独占一行（头部行下方），
+    // 不与头部时钟按钮同排——同排会把 worktree 复选框按 flex-wrap 挤换行（用户实测）。
+    await browser.waitUntil(
+      async () => {
+        const rows = await browser.execute(
+          ({ capsuleTid, triggerTid }) => {
+            const rect = (tid: string) =>
+              document
+                .querySelector<HTMLElement>(`[data-testid="${tid}"]`)
+                ?.getBoundingClientRect();
+            const capsule = rect(capsuleTid);
+            const trigger = rect(triggerTid);
+            if (!capsule || !trigger) return null;
+            return { capsuleTop: capsule.top, triggerTop: trigger.top };
+          },
+          { capsuleTid: TID_DRAFT_SCHEDULE_FEEDBACK, triggerTid: TID_DRAFT_SCHEDULE_BUTTON },
+        );
+        return rows !== null && rows.capsuleTop - rows.triggerTop > 10;
+      },
+      { timeout: 10000, timeoutMsg: "反馈胶囊没有独占一行（仍与头部同排）" },
+    );
 
     // 2) 「查看」进入自动化主视图并可见对应卡片。
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK_VIEW, {
@@ -224,14 +263,10 @@ describe("新建任务定时执行一次 E2E", () => {
       timeoutMsg: "第二次排期入口没有启用",
     });
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_BUTTON, { timeoutMsg: "定时执行入口不可点击" });
-    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATETIME_INPUT, {
+    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_DATE_BUTTON, {
       timeoutMsg: "定时执行弹层没有出现",
     });
-    await setInputValueByTestIdDom(
-      TID_DRAFT_SCHEDULE_DATETIME_INPUT,
-      formatLocalDateTimeLocalValue(new Date(Date.now() + 2 * 60 * 60 * 1000)),
-      { timeoutMsg: "目标时刻输入框不可写入" },
-    );
+    await pickScheduleTargetInPopover(2);
     await clickTestIdByDom(TID_DRAFT_SCHEDULE_CONFIRM, { timeoutMsg: "确认排期按钮不可点击" });
     await waitForTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK, {
       timeoutMsg: "第二次排期后没有出现反馈胶囊",
@@ -248,6 +283,136 @@ describe("新建任务定时执行一次 E2E", () => {
     await browser.waitUntil(
       async () => (await automationCardTitles()).some((text) => text.includes(secondPrompt)),
       { timeout: 15000, timeoutMsg: "关闭胶囊不应删除任务，但列表没有第二张卡片" },
+    );
+  });
+
+  it("快捷 chip 排期带分型徽标，胶囊取消即删除记录", async function () {
+    this.timeout(150000);
+
+    await startDraftFromProject(DEFAULT_WORKSPACE);
+    await prepareConversationE2E();
+
+    const promptText = `E2E_DRAFT_CHIP_${Date.now()}`;
+    await $(sel(TID_V4_COMPOSER_INPUT)).click();
+    await browser.keys(promptText);
+    await browser.waitUntil(async () => $(sel(TID_DRAFT_SCHEDULE_BUTTON)).isEnabled(), {
+      timeout: 10000,
+      timeoutMsg: "定时执行入口没有启用",
+    });
+
+    // 1) 快捷 chips：点「5 分钟后」再确认，走相对延迟创建路径（session-scheduled-send.md）。
+    await clickTestIdByDom(TID_DRAFT_SCHEDULE_BUTTON, { timeoutMsg: "定时执行入口不可点击" });
+    await waitForTestIdByDom(`${TID_DRAFT_SCHEDULE_CHIP}-in-5-min`, {
+      timeoutMsg: "定时弹层没有快捷 chips",
+    });
+    await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_CHIP}-in-5-min`, {
+      timeoutMsg: "「5 分钟后」chip 不可点击",
+    });
+    await clickTestIdByDom(TID_DRAFT_SCHEDULE_CONFIRM, { timeoutMsg: "确认排期按钮不可点击" });
+    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK, {
+      timeoutMsg: "快捷排期后没有出现反馈胶囊",
+    });
+
+    // 2) 列表卡片带「会话排期」分型徽标（tier=session-delayed）。
+    await clickTestIdByDom(TID_AUTOMATIONS_OPEN, { timeoutMsg: "侧栏没有定时任务入口" });
+    await waitForTestIdByDom(TID_AUTOMATIONS_LIST, { timeoutMsg: "没有进入定时任务列表" });
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          ({ cardTid, tierTid, prompt }) => {
+            const cards = Array.from(
+              document.querySelectorAll<HTMLElement>("[data-testid]"),
+            ).filter((item) => item.dataset.testid === cardTid);
+            return cards.some(
+              (card) =>
+                (card.textContent ?? "").includes(prompt) &&
+                Array.from(card.querySelectorAll<HTMLElement>("[data-testid]")).some(
+                  (badge) => badge.dataset.testid === tierTid,
+                ),
+            );
+          },
+          {
+            cardTid: TID_AUTOMATION_CARD,
+            tierTid: `${TID_AUTOMATION_CARD}-session-tier`,
+            prompt: promptText,
+          },
+        ),
+      { timeout: 15000, timeoutMsg: `会话排期卡片没有分型徽标：${promptText}` },
+    );
+
+    // 3) 回草稿点胶囊「取消」：直接删除该一次性记录，胶囊消失且列表不再有卡片。
+    await clickTestIdByDom(TID_TASK_NEW_BUTTON, { timeoutMsg: "侧栏新建任务按钮不可点击" });
+    await waitForTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK, {
+      timeoutMsg: "回到草稿后反馈胶囊消失",
+    });
+    await clickTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL, {
+      timeoutMsg: "反馈胶囊没有取消入口",
+    });
+    await browser.waitUntil(async () => !(await $(sel(TID_DRAFT_SCHEDULE_FEEDBACK)).isExisting()), {
+      timeout: 10000,
+      timeoutMsg: "取消排期后反馈胶囊没有消失",
+    });
+    await clickTestIdByDom(TID_AUTOMATIONS_OPEN, { timeoutMsg: "侧栏没有定时任务入口" });
+    await waitForTestIdByDom(TID_AUTOMATIONS_LIST, { timeoutMsg: "没有进入定时任务列表" });
+    await browser.waitUntil(
+      async () => !(await automationCardTitles()).some((text) => text.includes(promptText)),
+      { timeout: 15000, timeoutMsg: "取消排期后列表卡片仍然存在" },
+    );
+  });
+
+  it("会话内定时发送后 composer 上方出现持久胶囊，且不泄漏到草稿页", async function () {
+    this.timeout(180000);
+
+    await startDraftFromProject(DEFAULT_WORKSPACE);
+    await prepareConversationE2E();
+
+    // 1) 发送首条消息进入会话态：草稿时钟入口退场，会话时钟入口出现。
+    const sessionStartText = `E2E_SESSION_SCHEDULE_START_${Date.now()}`;
+    await $(sel(TID_V4_COMPOSER_INPUT)).click();
+    await browser.keys(sessionStartText);
+    await browser.keys("Enter");
+    await browser.waitUntil(
+      async () => await $(sel(TID_SESSION_SCHEDULE_BUTTON)).isExisting(),
+      { timeout: 30000, timeoutMsg: "发送首条消息后没有进入会话态（没有会话定时入口）" },
+    );
+
+    // 2) 会话内定时发送：走「5 分钟后」chip，确认后 composer 上方出现持久胶囊（此前只有
+    //    toast，切走即丢——session-scheduled-send.md 补齐的可见性缺口）。
+    const scheduledText = `E2E_SESSION_SCHEDULE_${Date.now()}`;
+    await $(sel(TID_V4_COMPOSER_INPUT)).click();
+    await browser.keys(scheduledText);
+    await clickTestIdByDom(TID_SESSION_SCHEDULE_BUTTON, { timeoutMsg: "会话定时入口不可点击" });
+    await waitForTestIdByDom(`${TID_DRAFT_SCHEDULE_CHIP}-in-5-min`, {
+      timeoutMsg: "会话定时弹层没有快捷 chips",
+    });
+    await clickTestIdByDom(`${TID_DRAFT_SCHEDULE_CHIP}-in-5-min`, {
+      timeoutMsg: "会话弹层「5 分钟后」chip 不可点击",
+    });
+    await clickTestIdByDom(TID_DRAFT_SCHEDULE_CONFIRM, { timeoutMsg: "确认定时发送不可点击" });
+    await waitForTestIdByDom(TID_SESSION_SCHEDULE_FEEDBACK, {
+      timeoutMsg: "定时发送后没有在会话 composer 上方出现排期胶囊",
+    });
+    await browser.waitUntil(
+      async () => /\d{1,2}:\d{2}/.test(await readTestIdText(TID_SESSION_SCHEDULE_FEEDBACK)),
+      { timeout: 10000, timeoutMsg: "会话排期胶囊没有展示发送时刻" },
+    );
+
+    // 3) 点胶囊「取消」（复用取消 testid）：删除记录，胶囊消失。
+    await clickTestIdByDom(TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL, {
+      timeoutMsg: "会话排期胶囊没有取消入口",
+    });
+    await browser.waitUntil(
+      async () => !(await $(sel(TID_SESSION_SCHEDULE_FEEDBACK)).isExisting()),
+      { timeout: 10000, timeoutMsg: "取消后会话排期胶囊没有消失" },
+    );
+
+    // 4) 回草稿页：会话胶囊不越界显示（surface 归属会话），草稿胶囊也不存在（未排期）。
+    await clickTestIdByDom(TID_TASK_NEW_BUTTON, { timeoutMsg: "侧栏新建任务按钮不可点击" });
+    await browser.waitUntil(
+      async () =>
+        (await $(sel(TID_SESSION_SCHEDULE_FEEDBACK)).isExisting()) === false &&
+        (await $(sel(TID_DRAFT_SCHEDULE_FEEDBACK)).isExisting()) === false,
+      { timeout: 10000, timeoutMsg: "草稿页出现了不属于它的排期胶囊" },
     );
   });
 });

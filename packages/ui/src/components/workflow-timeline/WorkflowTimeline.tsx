@@ -23,7 +23,6 @@ import {
   RAIL_ROW,
   STATION_PITCH,
   STATION_WIDTH,
-  stationX,
   timelineLayout,
   timelineWidth,
 } from "./timeline-geometry.js";
@@ -35,8 +34,8 @@ import {
 } from "./WorkflowTimelineFills.js";
 import type { TimelineFill } from "./timeline-holes.js";
 import { timelineFrames } from "./timeline-frames.js";
-import { WorkflowStationPlatform, WorkflowStationRow } from "./WorkflowTimelineStation.js";
-import { WorkflowTimelineLamps, WorkflowTimelineTracks } from "./WorkflowTimelineTracks.js";
+import { WorkflowStationColumns, WorkflowStationRow } from "./WorkflowTimelineStation.js";
+import { WorkflowBandSpines } from "./WorkflowTimelineTracks.js";
 import {
   NO_FOLD,
   flightAfterScroll,
@@ -88,8 +87,15 @@ function stationHeight(station: TimelineStation): number {
  * 悬停 4px）——它贴着底缘叠在留白上，不改高度。
  */
 export function timelineHeight(model: WorkflowTimelineModel): number {
-  const rows = timelineLayout(model.arcs, model.bands, hasFillHeads(model));
-  return rows.pillsTop + Math.max(0, ...model.stations.map(stationHeight)) + 8;
+  const heights = model.stations.map(stationHeight);
+  const layout = timelineLayout(
+    model.arcs,
+    model.bands,
+    model.stations.length,
+    heights,
+    hasFillHeads(model),
+  );
+  return layout.contentHeight + 8;
 }
 
 /** 有补全的时间线才有头那一行（docs/dynamic-workflow/presentation.md「Holes on the timeline」）。 */
@@ -166,16 +172,24 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
   // 留白在末站之后多 40px；指针或键盘焦点落在哪个**头**上（`data-fill-head`，无阶段补全的笔标也是）由根节点
   // 委托得出，那一个框据此画出。站与药丸不点亮任何东西——修复原因见 timeline-frames.ts。
   const fills = (model.fills ?? []).filter((fill) => fill.to < n);
-  const layout = timelineLayout(model.arcs, model.bands, fills.length > 0);
-  const { banded, inset, pillsTop } = layout;
-  const top = layout.rowY[0]! - RAIL_ROW / 2;
-  const width = timelineWidth(n, inset, model.tailStub !== undefined);
+  const heights = stations.map(stationHeight);
+  const layout = timelineLayout(
+    model.arcs,
+    model.bands,
+    stations.length,
+    heights,
+    fills.length > 0,
+  );
+  const { banded } = layout;
+  const xRef = useRef(layout.x);
+  xRef.current = layout.x;
+  const top = layout.railY - RAIL_ROW / 2;
+  const width = timelineWidth(layout.columnCount, layout.inset, model.tailStub !== undefined);
   const height = timelineHeight(draft ? { ...model, stations } : model);
   const frames = timelineFrames({
     columnHeight: (i) => stationHeight(stations[i]!),
     fills,
     height,
-    inset,
     layout,
     parents: model.holeParents ?? {},
     stations,
@@ -207,12 +221,12 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
   }, [viewport.scrollLeft]);
   const overflow = viewport.clientWidth > 0 && viewport.scrollWidth > viewport.clientWidth;
   const fold = overflow
-    ? foldStations(n, viewport.scrollLeft, viewport.clientWidth, flight?.index, inset)
+    ? foldStations(n, viewport.scrollLeft, viewport.clientWidth, flight?.index, layout.x)
     : NO_FOLD;
   const folded = useMemo(() => new Set([...fold.left, ...fold.right]), [fold]);
   // 遮罩分两带：轨道带在檐旁渐隐，药丸带只在视口真正的边界渐隐。
   const mask = overflow
-    ? timelineMaskStyle(fold, pillsTop - 8, {
+    ? timelineMaskStyle(fold, layout.railY + RAIL_ROW / 2, {
         left: viewport.scrollLeft > 0,
         right: viewport.scrollLeft < viewport.scrollWidth - viewport.clientWidth - 1,
       })
@@ -226,8 +240,8 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
   // 檐上的灯：镜头把那一站带回正中（与运行站的镜头同一条规则）。
   const selectFolded = useCallback(
     (index: number) =>
-      scrollTo(stationCameraLeft(index, scrollRef.current?.clientWidth ?? 0, inset)),
-    [inset, scrollTo],
+      scrollTo(stationCameraLeft(index, scrollRef.current?.clientWidth ?? 0, xRef.current)),
+    [scrollTo],
   );
   // 焦点在站头或檐上的灯时，← → 各滚一站。
   const onKeyDown = useCallback(
@@ -245,21 +259,22 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
 
   // 镜头：宽过容器时把焦点站滚进视野；用户自己滚过就不再抢（只在焦点站变化时重锚）。
   // run 里焦点是正在运行的站（居中）；草稿里焦点跟着笔走——最新揭示的站贴着右缘。
-  // 草稿的落点是 index·PITCH + STATION_WIDTH − clientWidth：不能多加一个站距（会 24px 过冲，只有靠浏览器夹紧才落对）。
+  // 草稿的落点是列 x + STATION_WIDTH − clientWidth：不能多加一个站距（会 24px 过冲，只有靠浏览器夹紧才落对）。
   const focusIndex = draft ? (n > 0 ? n - 1 : undefined) : model.runningIndex;
   useEffect(() => {
     const element = scrollRef.current;
     if (element === null || focusIndex === undefined) return;
     if (element.scrollWidth <= element.clientWidth) return;
+    const focusX = xRef.current[focusIndex] ?? 0;
     const left = draft
-      ? Math.max(0, stationX(focusIndex, inset) + STATION_WIDTH - element.clientWidth)
-      : stationCameraLeft(focusIndex, element.clientWidth, inset);
+      ? Math.max(0, focusX + STATION_WIDTH - element.clientWidth)
+      : stationCameraLeft(focusIndex, element.clientWidth, xRef.current);
     // 起飞：目标按可滚范围夹紧；已在目标上就不算飞。
     const target = Math.min(left, element.scrollWidth - element.clientWidth);
     const from = element.scrollLeft;
     setFlight(Math.abs(from - target) <= 1 ? undefined : { from, index: focusIndex, target });
     element.scrollTo({ behavior: prefersReducedMotion() ? "auto" : "smooth", left });
-  }, [draft, focusIndex, inset]);
+  }, [draft, focusIndex]);
 
   if (n === 0) return null;
 
@@ -351,8 +366,8 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
               frames={frames}
               fresh={fresh}
               height={height}
-              inset={inset}
               width={width}
+              x={layout.x}
               {...(onOpenFill === undefined ? {} : { onOpenFill })}
             />
             <WorkflowTimelineArcs
@@ -361,13 +376,11 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
               height={height}
               layout={layout}
               markerId={markerId}
-              stations={model.stations}
               width={width}
             >
-              {/* 有带时轨道也进这一层 SVG：分叉与汇合是曲线，DOM 的 border 画不出来。 */}
+              {/* 有带时脊柱与汇出括号也进这一层 SVG：回升的括号是曲线，border 画不出来。 */}
               {banded ? (
-                <WorkflowTimelineTracks
-                  folded={folded}
+                <WorkflowBandSpines
                   layout={layout}
                   model={{ bands: model.bands, rails, stations }}
                 />
@@ -375,20 +388,12 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
             </WorkflowTimelineArcs>
 
             {banded ? (
-              <WorkflowTimelineLamps
-                draft={draft}
+              <WorkflowStationColumns
                 folded={folded}
-                layout={layout}
-                stations={stations}
-                {...(slide === undefined ? {} : { slide })}
-              />
-            ) : null}
-
-            {banded ? (
-              <WorkflowStationPlatform
-                folded={folded}
+                fresh={fresh}
                 fullNames={fullNames}
                 layout={layout}
+                rails={railByPair}
                 stations={stations}
                 titleOf={stationTitle}
                 {...(slide === undefined ? {} : { slide })}
@@ -430,8 +435,8 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
                   style={{
                     ...slideStyle(i, slide),
                     gap: PILL_GAP,
-                    left: stationX(i, inset),
-                    top: pillsTop,
+                    left: layout.x[i],
+                    top: layout.pillsTop[i],
                     width: STATION_WIDTH,
                   }}
                 >
@@ -458,7 +463,7 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
         <WorkflowLedge
           indexes={fold.left}
           side="left"
-          stubWidth={ledgeStubWidth(fold, "left", viewport.scrollLeft, viewport.clientWidth, inset)}
+          stubWidth={ledgeStubWidth(fold, "left", viewport.scrollLeft, viewport.clientWidth, layout)}
           {...ledgeProps}
         />
         <WorkflowLedge
@@ -469,7 +474,7 @@ export const WorkflowTimeline = memo(function WorkflowTimeline({
             "right",
             viewport.scrollLeft,
             viewport.clientWidth,
-            inset,
+            layout,
           )}
           {...ledgeProps}
         />

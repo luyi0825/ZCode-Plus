@@ -51,7 +51,7 @@ export const COMMENT_FIX_STATE_LABEL: Record<GitCommentFix["fixState"], string> 
   fixed: "已修复",
 };
 
-/** 评审对象（工作台导航的实体）：本地变更 / MR / 非 git 目录（§3.1）。 */
+/** 评审对象（工作台导航的实体）：本地变更 / MR / worktree 分支 / 非 git 目录（§3.1）。 */
 export type ReviewObject =
   | {
       kind: "local";
@@ -71,6 +71,19 @@ export type ReviewObject =
       /** 远程仓库身份（免 clone 链路的 host env / --repo 依据）。 */
       repoIdentity?: PullRequestRepoIdentity;
     }
+  | {
+      /** v7 §3.1b：受管 worktree = 分支工作现场，CR = 分支 vs 合并目标。 */
+      kind: "worktree";
+      /** worktree 根 = 对象身份键 + 修复会话 cwd（独立工作树）。 */
+      worktreePath: string;
+      /** 合并目标分支快照（发起时定，防漂移；重新评审 = 新记录）。 */
+      baseRef: string;
+      name: string;
+      /** 检出的分支名（展示用）。 */
+      branch?: string;
+      /** 源仓库根（CrConfig 继承解析用，spec §10.6：worktree 继承源仓库配置）。 */
+      sourceRepoRoot?: string;
+    }
   | { kind: "not-repo"; path: string; name: string };
 
 /** 对象身份键：详情加载已有状态与问题归属的匹配依据（§3.1 工作台加载已有状态）。 */
@@ -81,11 +94,14 @@ export function reviewObjectKey(obj: ReviewObject): string {
   if (obj.kind === "pull-request") {
     return `pr:${obj.ref.host}:${obj.ref.owner}/${obj.ref.repo}#${obj.ref.number}`;
   }
+  if (obj.kind === "worktree") {
+    return `worktree:${obj.worktreePath}`;
+  }
   return `notrepo:${obj.path}`;
 }
 
 /**
- * 记录是否属于对象：MR 对象按 ref 精确匹配；本地对象按 repoRoot + diff 来源匹配。
+ * 记录是否属于对象：MR 对象按 ref 精确匹配；本地 / worktree 对象按 scope 归属键匹配。
  * 跨记录聚合：同一对象的多次评审（重新评审新开会话）问题合并展示（§3.1）。
  */
 export function recordBelongsToObject(record: ReviewRecord, obj: ReviewObject): boolean {
@@ -102,6 +118,12 @@ export function recordBelongsToObject(record: ReviewRecord, obj: ReviewObject): 
       ref.number === obj.ref.number
     );
   }
+  if (obj.kind === "worktree") {
+    // v7 §3.1b：worktree 记录按 worktreePath 命中（baseRef 快照随记录走，展示用旧口径）。
+    return (
+      target.scope.kind === "worktree" && target.scope.worktreePath === obj.worktreePath
+    );
+  }
   // 本地 / 非 git 目录：scope 的 repoRoot 命中即归属（diff 子来源不细分，问题都挂在仓库上）。
   const scopeRepoRoot =
     target.scope.kind === "repo"
@@ -115,9 +137,14 @@ export function recordBelongsToObject(record: ReviewRecord, obj: ReviewObject): 
   return false;
 }
 
-/** 对象下的全部记录（含历史重新评审），按创建时间倒序。 */
+/**
+ * 对象下的全部记录（含历史重新评审），按创建时间倒序。
+ * v7 §3.1c 分账：origin=session 的记录归会话 tab，不进对象视图——两边集合不相交，
+ * 一条记录一个归属。
+ */
 export function recordsForObject(records: ReviewRecord[], obj: ReviewObject): ReviewRecord[] {
   return records
+    .filter((record) => record.origin !== "session")
     .filter((record) => recordBelongsToObject(record, obj))
     .sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -251,7 +278,8 @@ export function defaultFixPlan(finding: ReviewFinding): string {
 }
 
 /**
- * CR 配置继承解析（§8.3）：MR/目录 → 所属仓库 → 所属项目 → 内置默认。
+ * CR 配置继承解析（§8.3）：MR/目录 → 所属仓库 → 内置默认（v7 起无项目级，§10.6）。
+ * worktree 发起走源仓库的 repo 作用域（继承链构造处传入 sourceRepoRoot）。
  * entries 是 Host 全量配置列表；UI 按继承链取第一个命中的字段级合并结果。
  */
 export function resolveCrConfig(
@@ -278,14 +306,11 @@ export function resolveCrConfig(
   return merged;
 }
 
-/** 与 crConfigStore 的存储键同一形状（UI 侧重建，避免引入 node 依赖）。 */
+/** 与 crConfigStore 的存储键同一形状（UI 侧重建，避免引入 node 依赖）；v7 起无 project 键。 */
 export function crConfigEntryKey(entry: CrConfigEntry): string {
   const { scope } = entry;
   if (scope.kind === "repo") {
     return `repo:${scope.repoRoot}`;
-  }
-  if (scope.kind === "project") {
-    return `project:${scope.hostId}:${scope.projectId}`;
   }
   return `remote:${scope.identity.host}:${scope.identity.hostname ?? ""}:${scope.identity.owner}/${scope.identity.repo}`;
 }
@@ -327,6 +352,58 @@ export interface PullRequestLocationShape {
   replyTargetId?: string;
 }
 
+/** 仓库组的 MR 对象：本地仓库带 cwd / repoRoot，远程仓库带 identity。 */
+export function mrObjectOf(
+  group: {
+    kind: "local" | "remote";
+    name: string;
+    workspacePath?: string;
+    repoRoot?: string;
+    identity?: PullRequestRepoIdentity;
+  },
+  summary: PullRequestSummary,
+): ReviewObject {
+  const isLocal = group.kind === "local" && group.workspacePath;
+  return {
+    kind: "pull-request",
+    ref: summary.ref,
+    summary,
+    ...(isLocal
+      ? {
+          workspacePath: group.workspacePath,
+          ...(group.repoRoot ? { repoRoot: group.repoRoot } : {}),
+        }
+      : {}),
+    ...(group.identity ? { repoIdentity: group.identity } : {}),
+  };
+}
+
+/** 外部评审记录 → PR 对象（身份键解析远程仓库；无 ref 的记录不可打开，不猜）。 */
+export function externalRecordObject(record: ReviewRecord): ReviewObject | null {
+  if (record.target.source.kind !== "pull-request") return null;
+  const ref = record.target.source.ref;
+  const identity =
+    record.target.scope.kind === "external-repo"
+      ? (repoIdentityFromRepoRoot(record.target.scope.repoRoot) ?? undefined)
+      : undefined;
+  return {
+    kind: "pull-request",
+    ref,
+    summary: {
+      ref,
+      title: record.subtitle ?? record.title ?? `#${ref.number}`,
+      state: "open",
+      author: "",
+      isDraft: false,
+      updatedAt: record.createdAt,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+    },
+    ...(identity ? { repoIdentity: identity } : {}),
+  };
+}
+
 /** 远程注册表条目的身份键匹配。 */
 export function registeredRepoKey(repo: PullRequestRepoIdentity): string {
   return pullRequestRepoKey(repo);
@@ -341,6 +418,12 @@ export function reviewObjectTitle(obj: ReviewObject): { title: string; subtitle?
     return {
       title: `${obj.ref.owner}/${obj.ref.repo} #${obj.ref.number}`,
       subtitle: obj.summary.title,
+    };
+  }
+  if (obj.kind === "worktree") {
+    return {
+      title: `${obj.name} worktree`,
+      subtitle: `${obj.branch ? `${obj.branch} → ` : ""}${obj.baseRef}（合并前质量门，无 MR 评论）`,
     };
   }
   return { title: obj.name, subtitle: "非 git 目录：无 diff / CR / MR 能力" };

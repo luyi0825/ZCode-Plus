@@ -5,8 +5,13 @@ import type {
   CrConfigSetRequest,
   GitCommentFix,
   RegisteredRepo,
+  RepoGroupSetRequest,
+  RepoGroupsStore,
   RepoRegistryAddRequest,
   RepoRegistryRemoveRequest,
+  RepoStarredSetRequest,
+  ReviewsDeleteByOriginSessionRequest,
+  ReviewsDeleteByWorktreeRequest,
   ReviewCommentDraft,
   ReviewDraftDeleteRequest,
   ReviewDraftSaveRequest,
@@ -24,7 +29,7 @@ import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /**
- * 评审历史与评论草稿服务的浏览器安全契约（docs/git/code-review-menu-design.md §6.5、§6.7、§10.3）。
+ * 评审历史与评论草稿服务的浏览器安全契约（docs/git/code-review-menu-design.md §6.5、§6.7、§10.3、§3.1d/§10.6 v7）。
  * descriptor 与类型单独放这里：`reviewHistory.ts` 的实现引用 node:fs，
  * 不能随 services 浏览器入口进入 renderer bundle。
  */
@@ -48,7 +53,7 @@ export interface IReviewHistoryService {
   saveDraft(params: ReviewDraftSaveRequest): Promise<ReviewCommentDraft>;
   /** 发布成功后由 UI 调用删除草稿（§6.5 生命周期）。 */
   deleteDraft(params: ReviewDraftDeleteRequest): Promise<void>;
-  /** 仓库 / 项目级 CR 配置（§10.3）：全量列表由 UI 按继承顺序解析。 */
+  /** 仓库级 CR 配置（§10.3）：全量列表由 UI 按继承顺序解析（v7 起无项目级）。 */
   listCrConfigs(): Promise<CrConfigEntry[]>;
   setCrConfig(params: CrConfigSetRequest): Promise<void>;
   /** 远程仓库注册表（S4，§7.1）。 */
@@ -58,6 +63,17 @@ export interface IReviewHistoryService {
   /** Git 评论本地修复层（§10.5）：按 MR 拉全量，UI 按 discussionId 关联。 */
   listCommentFixes(params: CommentFixListRequest): Promise<Record<string, GitCommentFix>>;
   upsertCommentFix(params: CommentFixUpsertRequest): Promise<void>;
+  /** 仓库分组与标星（v7 §3.1 / §10.6）：全局本机偏好，键 = 按仓库左列卡的 key。 */
+  listRepoGroups(): Promise<RepoGroupsStore>;
+  setRepoGroup(params: RepoGroupSetRequest): Promise<void>;
+  removeRepoGroup(params: { group: string }): Promise<void>;
+  setRepoStarred(params: RepoStarredSetRequest): Promise<void>;
+  /**
+   * 记录生命周期联动清理（v7 §3.1d）：动作编排层（worktree 删除 / 会话归档删除）调用。
+   * 返回删除条数供提示；不删会话本体。清理不可逆（归档恢复不找回记录）。
+   */
+  deleteReviewsByWorktree(params: ReviewsDeleteByWorktreeRequest): Promise<number>;
+  deleteReviewsByOriginSession(params: ReviewsDeleteByOriginSessionRequest): Promise<number>;
 }
 
 export const IReviewHistoryService = createServiceDescriptor<IReviewHistoryService>(

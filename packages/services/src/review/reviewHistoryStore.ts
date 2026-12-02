@@ -107,6 +107,9 @@ const reviewRecordSchema = z.object({
   handlingMode: z.enum(["fix", "pub"]).optional(),
   publishMode: z.enum(["confirm", "auto"]).optional(),
   runConfig: crConfigSchema.optional(),
+  // v7 增量（§3.1c 分账）：发起来源与宿主会话；缺省按 review-center（存量兼容）。
+  origin: z.enum(["session", "review-center"]).optional(),
+  originSessionId: z.string().optional(),
 });
 
 const reviewHistoryFileSchema = z.object({
@@ -202,7 +205,53 @@ export async function readReviewRecords(
     ...(record.handlingMode !== undefined ? { handlingMode: record.handlingMode } : {}),
     ...(record.publishMode !== undefined ? { publishMode: record.publishMode } : {}),
     ...(record.runConfig !== undefined ? { runConfig: record.runConfig } : {}),
+    ...(record.origin !== undefined ? { origin: record.origin } : {}),
+    ...(record.originSessionId !== undefined ? { originSessionId: record.originSessionId } : {}),
   }));
+}
+
+/**
+ * v7 §3.1d worktree 删除联动清理：遍历全部 workspace 的 history.json 按 worktreePath 删除
+ * scope.kind=worktree 的记录。worktree CR 可能从任意打开的 workspace 审查中心发起（记录挂
+ * 发起 workspace），删除方拿不到发起 workspace 列表，按「所有 workspace GC」口径清理；
+ * 单文件读-改-写走既有 withReviewHistory 串行锁。目录形态（<hash>）不解析回 workspace。
+ */
+export async function deleteReviewsByWorktreeEverywhere(worktreePath: string): Promise<number> {
+  const reviewsRoot = join(getDataBaseDir(), "reviews");
+  let entries: string[];
+  try {
+    entries = await readdir(reviewsRoot);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const entry of entries) {
+    // 逐 workspace 尝试（目录名 = workspace hash）；非目录 / 无 history.json / 解析失败
+    // 都在 catch 里跳过——清理是尽力而为的生命周期联动，不因个别文件中断。
+    const historyFile = join(reviewsRoot, entry, "history.json");
+    try {
+      await withAtomicFileLock(historyFile, async () => {
+        const raw = await readFile(historyFile, "utf-8");
+        const file = reviewHistoryFileSchema.parse(JSON.parse(raw));
+        const kept = file.reviews.filter((record) => {
+          // target = { scope, source }：归属键在内层 scope（与 deleteReviewsByWorktree 同构）。
+          const scope = (record.target as { scope?: { kind?: string; worktreePath?: string } })
+            .scope;
+          const hit = scope?.kind === "worktree" && scope.worktreePath === worktreePath;
+          if (hit) removed += 1;
+          return !hit;
+        });
+        await atomicWriteText(
+          historyFile,
+          JSON.stringify({ version: 1, reviews: kept } satisfies ReviewHistoryFile, null, 2),
+          { useFileLock: false },
+        );
+      });
+    } catch {
+      continue;
+    }
+  }
+  return removed;
 }
 
 export function newDraftId(): string {

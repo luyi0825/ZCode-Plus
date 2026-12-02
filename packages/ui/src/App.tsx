@@ -75,6 +75,8 @@ import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js"
 import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import { useMarketingTaskCompletionRefresh } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 import { useOffPeakTaskNotifications } from "@/hooks/useOffPeakTaskNotifications.js";
+import { useAutomationTaskNotifications } from "@/hooks/useAutomationTaskNotifications.js";
+import { MissedScheduleFeedback } from "@/draft-schedule/contract.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
 import type {
   ChatSearchResultHighlightRequest,
@@ -315,6 +317,20 @@ export function App({
     offPeakTaskService: services.offPeakTaskService,
     platform,
     enabled: Boolean(notificationEnabled && isDesktop),
+    formatMessage: intl.formatMessage,
+  });
+  // 会话排期（tier=session-delayed 一次性）执行完成/失败桌面通知（session-scheduled-send.md）：
+  // B 层长期自动化不通知（管理页已有 run 历史）；scope 用当前生效 workspace identity。
+  useAutomationTaskNotifications({
+    listAutomations: services.zcodeAgentService
+      ? () =>
+          services.zcodeAgentService.listAutomations({
+            workspacePath: workspaceAbsPath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          })
+      : null,
+    platform,
+    enabled: Boolean(notificationEnabled && isDesktop && workspaceRpcReady),
     formatMessage: intl.formatMessage,
   });
   const lastHandledDraftSidePaneCloseRef = useRef({
@@ -1332,6 +1348,12 @@ export function App({
           onOpenLogs={handleOpenExtensionLogs}
           onStartDraft={handleStartExtensionDraft}
         >
+          {/* 离线错过（misfire）补发/丢弃提示：仅桌面（无调度器链路不检测）。 */}
+          <MissedScheduleFeedback
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            enabled={Boolean(isDesktop)}
+          />
           <WorkspaceShellLayout
             services={services}
             workspaceReadOnlyReason={workspaceReadOnlyReason}

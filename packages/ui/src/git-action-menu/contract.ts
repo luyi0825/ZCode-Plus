@@ -13,12 +13,12 @@ import type { ReviewScope } from "@zcode/shared";
 /** 主按钮动作：有可提交变更走 commit，否则可推送走 push，两者皆无时主按钮禁用。 */
 export type GitActionMenuPrimaryActionId = "commit" | "push";
 
-/** 选择器的默认作用域入口；「发起代码评审」落 repo，「评审整个项目…」落 project。 */
-export type ReviewTargetScopeKind = "repo" | "project";
+/** 选择器的作用域入口；v7 起 project 作用域废止（「按项目」视图移除），会话内发起收敛为 repo。 */
+export type ReviewTargetScopeKind = "repo";
 
 /** 评审对象选择器的输出：作用域 × 变更来源（§4.1）；发起请求形状见 useReviewSessionLauncher。 */
 export interface ReviewTargetSelection {
-  /** repo 作用域带发起 workspace 的路径；project 作用域带项目坐标。 */
+  /** repo 作用域带发起 workspace 的路径（repoRoot 由服务端探测，§6.3 要点 1）。 */
   scope: ReviewScope;
   /** 与 GitDiffTextSourceId 同域；PR 来源等评审计划层支持后再扩展。 */
   sourceId: "unstaged" | "staged" | "branch-comparison";

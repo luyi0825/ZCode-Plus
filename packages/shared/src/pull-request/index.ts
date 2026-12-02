@@ -127,10 +127,16 @@ export function reviewSeverityOf(priority: 0 | 1 | 2 | 3): ReviewSeverity {
   return SEVERITY_BY_PRIORITY[priority];
 }
 
-/** 评审覆盖哪些仓库（§5.1）。 */
+/**
+ * 评审覆盖哪些仓库（§5.1）。
+ * v7（docs/git/code-review-menu-design.md §3.1b）：worktree 形态 = 受管 worktree 分支合并前 CR，
+ * worktreePath 为 worktree 根（独立工作树，repos 归属键与修复 cwd 同源），baseRef 为发起时
+ * 快照的合并目标分支（防漂移：此后主 checkout 切分支不影响本记录的 diff 口径）。
+ * project 形态 v7 移除（联合 CR 废止）：存量记录读取时按未知 kind 跳过展示，不迁移。
+ */
 export type ReviewScope =
   | { kind: "repo"; repoRoot: string; workspacePath: string }
-  | { kind: "project"; hostId: string; projectId: string };
+  | { kind: "worktree"; worktreePath: string; baseRef: string };
 
 /** 跟什么比（§5.1）；PR 来源只允许仓库级作用域。 */
 export type ReviewSource =
@@ -287,6 +293,14 @@ export interface ReviewRecord {
   publishMode?: "confirm" | "auto";
   /** 本次评审实际使用的 CR 配置快照（§10.3）：含发起时的临时修改，仅展示与追溯。 */
   runConfig?: CrConfig;
+  /**
+   * 发起来源（v7 §3.1c 分账）：session = 会话内 Git 中心发起（归会话 tab），
+   * review-center = 审查中心菜单发起或无会话上下文 fallback（挂对象）。
+   * 缺省读取按 "review-center"（存量记录兼容）；登记时写死，读取不推断。
+   */
+  origin?: "session" | "review-center";
+  /** origin=session 时必填：发起时的宿主会话 id（会话 tab 分组与清理联动键，§3.1d）。 */
+  originSessionId?: string;
 }
 
 /** UI 上报的发现项输入；findingId 由 Host 登记时生成（§6.7）。 */
@@ -320,6 +334,10 @@ export interface ReviewRegisterRequest {
   /** 评审计划的仓库集合（归属校验 + 修复定位）。 */
   repos: ReviewRecordRepoEntry[];
   reviewedCommitSha?: string;
+  /** 发起来源分账（v7 §3.1c）：会话内发起传 "session" + originSessionId；菜单发起可省。 */
+  origin?: "session" | "review-center";
+  /** origin=session 时必填：宿主会话 id。 */
+  originSessionId?: string;
 }
 
 export interface ReviewFindingsRegisterRequest {
@@ -520,10 +538,13 @@ export interface CrConfig {
   thinking?: string;
 }
 
-/** CrConfig 归属键：仓库（本地 repoRoot）/ 项目 / 远程仓库 三类（§10.3）。 */
+/**
+ * CrConfig 归属键：仓库（本地 repoRoot）/ 远程仓库（§10.3）。
+ * v7 移除 project kind（「按项目」视图废止，§3.1）：存量 cr-config.json 的 project 条目
+ * 读取时按未知 kind 跳过、自然失效，不迁移。worktree 发起的继承在编排层解析源仓库 repoRoot。
+ */
 export type CrConfigScope =
   | { kind: "repo"; repoRoot: string }
-  | { kind: "project"; hostId: string; projectId: string }
   | { kind: "remote-repo"; identity: PullRequestRepoIdentity };
 
 export interface CrConfigListRequest {
@@ -558,6 +579,50 @@ export interface RepoRegistryAddRequest {
 
 export interface RepoRegistryRemoveRequest {
   repo: PullRequestRepoIdentity;
+}
+
+// ── 仓库分组与标星（v7 §3.1 / §10.6）：本机 `<dataBaseDir>/reviews/repo-groups.json` ──
+
+/**
+ * 仓库分组与标星的本机偏好（v7）：键沿用按仓库左列卡的 key
+ * （`local:<repoRoot>` / `remote:<host>:<hostname>:<owner>/<repo>`）。
+ * 全局本机存储（同 repos.json，不按 workspace 隔离）；标星从页面内存态迁入（刷新不丢）；
+ * MR 标星仍是页面会话内存态。
+ */
+export interface RepoGroupsStore {
+  /** 组名列表（有序）；空 = 无自定义分组。 */
+  groups: string[];
+  /** 仓库键 → 组名；未出现 = 未分组。 */
+  assignment: Record<string, string>;
+  /** 仓库键 → 标星。 */
+  starred: Record<string, boolean>;
+}
+
+export interface RepoGroupSetRequest {
+  repoKey: string;
+  /** null = 移出分组。 */
+  group: string | null;
+}
+
+export interface RepoStarredSetRequest {
+  repoKey: string;
+  starred: boolean;
+}
+
+// ── 记录生命周期联动清理（v7 §3.1d）：动作编排层调用，不删会话本体 ──
+
+export interface ReviewsDeleteByWorktreeRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  /** 受管 worktree 根；scope.kind=worktree 且 worktreePath 命中的记录全删。 */
+  worktreePath: string;
+}
+
+export interface ReviewsDeleteByOriginSessionRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  /** 宿主会话 id；origin=session 且 originSessionId 命中的记录全删（归档 / 删除联动）。 */
+  originSessionId: string;
 }
 
 // ── 评审记录 / 发现项增量更新（Host 本机状态机与留痕字段）──

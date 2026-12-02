@@ -228,6 +228,10 @@ import {
 } from "@/lib/conversationSelectionReference.js";
 import { deleteConversationAnnotationWithUndo } from "@/selection-comment/index.js";
 import { V4ComposerCuaEntry } from "@/v4/composer/V4ComposerCuaEntry.js";
+import { SessionScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
+import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
+import { useScheduleFeedback } from "@/draft-schedule/contract.js";
+import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
 import { V4ComposerAcpModelSelect, V4ComposerAcpThoughtSelect, useAcpAgentModels } from "@/acp-composer-model/index.js";
 import type { ModelConfigSelectGuide } from "@/ModelConfigSelect.js";
@@ -475,6 +479,10 @@ export interface ConversationComposerProps {
   ownsKeyboardShortcut?: (event: KeyboardEvent) => boolean;
   /** 当前 composer 是否运行在手机 Web 远控壳中。 */
   isWebRemoteControl?: boolean;
+  /** 桌面环境标记：定时发送入口仅桌面渲染（无调度器的 server/Web 不提供）。 */
+  isDesktop?: boolean;
+  /** 桌面 shell 的自动化主视图入口；会话定时胶囊「查看」复用（session-scheduled-send.md）。 */
+  onOpenAutomationsMain?: OpenAutomationsMain;
   workspacePath: string;
   workspaceIdentity?: string;
   /** 受管 worktree 任务的会话 cwd；Hook 待审核入口据此让设置页按 worktree 发现（D23）。 */
@@ -614,6 +622,7 @@ function ConversationComposerImpl({
   skillCatalogSessionId = sessionId,
   pluginUiSessionId = sessionId,
   draftMode = false,
+  onOpenAutomationsMain,
   draftConfig,
   composerDraft,
   composerDraftScopeToken,
@@ -642,6 +651,7 @@ function ConversationComposerImpl({
   autoFocusEnabled = true,
   ownsKeyboardShortcut,
   isWebRemoteControl = false,
+  isDesktop = false,
   workspacePath,
   workspaceIdentity,
   worktreeCwd,
@@ -905,8 +915,24 @@ function ConversationComposerImpl({
         updateText("");
         updateComposerContent({ text: "" });
       },
+      // 排期配置快照（session-scheduled-send.md）：模型选型与草稿提交模式与发送按钮同源
+      // （draftConfig 优先，回退 snapshot——prewarm projection 迟到时不能落成空模型）。
+      getScheduleConfig: () => ({
+        modelSelection: draftMode
+          ? (draftConfig?.modelSelection ?? snapshot?.config.modelSelection)
+          : snapshot?.config.modelSelection,
+        mode: draftConfig?.mode,
+      }),
     }),
-    [textPresence.trimmed, updateText, updateComposerContent],
+    [
+      textPresence.trimmed,
+      updateText,
+      updateComposerContent,
+      draftMode,
+      draftConfig?.modelSelection,
+      draftConfig?.mode,
+      snapshot?.config.modelSelection,
+    ],
   );
 
   const initialization = snapshot?.runtimeInitialization;
@@ -2868,6 +2894,28 @@ function ConversationComposerImpl({
     // 不能只依赖 composer 的 disabled。
     disabled: disabled || canStop,
   });
+  // 会话定时发送的持久胶囊（session-scheduled-send.md）：指针归 shell（surface=会话 id），
+  // 只在本会话 composer 上方渲染；草稿态胶囊由 shell 头部行独立一行渲染，互不越界。
+  const scheduleFeedbackApi = useScheduleFeedback();
+  const scheduleFeedbackPointer = scheduleFeedbackApi?.pointer ?? null;
+  const sessionScheduleFeedbackAutomation =
+    !draftMode &&
+    sessionId !== null &&
+    isDesktop &&
+    scheduleFeedbackPointer?.surface === sessionId
+      ? scheduleFeedbackPointer.automation
+      : null;
+  const scheduleFeedbackBanner = sessionScheduleFeedbackAutomation ? (
+    <DraftScheduleFeedbackCapsule
+      key={sessionScheduleFeedbackAutomation.automationId}
+      automation={sessionScheduleFeedbackAutomation}
+      workspacePath={workspacePath}
+      workspaceIdentity={workspaceIdentity}
+      variant="session"
+      onOpenAutomations={() => onOpenAutomationsMain?.()}
+      onDismiss={() => scheduleFeedbackApi?.dismiss()}
+    />
+  ) : null;
   const submitControlNode = useMemo(
     () => (
       <div className="flex min-w-0 items-center gap-1">
@@ -2888,6 +2936,31 @@ function ConversationComposerImpl({
               workspaceIdentity={workspaceIdentity}
               sessionId={pluginUiSessionId ?? null}
             />
+            {/* 定时发送入口（session-scheduled-send.md tier=A）：仅桌面进行中会话；
+                到点经既有绑定投递送回本会话，busy 输入走 CommandInbox admission。 */}
+            {!draftMode && sessionId && isDesktop && !isWebRemoteControl ? (
+              <SessionScheduleButton
+                sessionId={sessionId}
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                getPrompt={() => textRef.current}
+                clearPrompt={() => {
+                  inputApiRef.current?.clear();
+                  updateText("");
+                  updateComposerContent({ text: "" });
+                }}
+                getScheduleConfig={() => ({
+                  modelSelection: snapshot?.config.modelSelection,
+                  mode: snapshot?.config.mode,
+                })}
+                onScheduled={
+                  scheduleFeedbackApi && sessionId
+                    ? (automation) => scheduleFeedbackApi.schedule(automation, sessionId)
+                    : undefined
+                }
+                disabled={disabled || runtimeBlocked}
+              />
+            ) : null}
             {draftMode && draftAgentBackendId && onSelectAgentBackendModel ? (
               <V4ComposerAcpModelSelect
                 workspacePath={workspacePath}
@@ -3013,6 +3086,7 @@ function ConversationComposerImpl({
     ),
     [
       canSend,
+      scheduleFeedbackApi,
       activeConfigPicker,
       composerPhase,
       voiceInput.available,
@@ -3047,6 +3121,12 @@ function ConversationComposerImpl({
       highspeedPresented,
       highspeedSweepActive,
       isWebRemoteControl,
+      isDesktop,
+      sessionId,
+      updateText,
+      updateComposerContent,
+      snapshot?.config.modelSelection,
+      snapshot?.config.mode,
       mode,
       handleSelectModelTrace,
       modelSelectionReload,
@@ -3273,6 +3353,11 @@ function ConversationComposerImpl({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {/* 会话定时发送持久胶囊（session-scheduled-send.md）：surface=本会话 id 才归属本 pane；
+          flex 容器让 pill 收缩到内容宽度，避免被列容器拉成整行横条。 */}
+      {scheduleFeedbackBanner ? (
+        <div className="flex w-full min-w-0 items-center">{scheduleFeedbackBanner}</div>
       ) : null}
       {/* 与横幅实际渲染条件一致，仅隐藏入口，不清除任务状态。 */}
       {!visibleError && initialization?.status !== "failed" ? (

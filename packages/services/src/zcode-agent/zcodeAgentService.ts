@@ -30,6 +30,7 @@ import {
 } from "@zcode/shared/conversation-telemetry";
 import { resolveWorkspaceTelemetryDetail, type RendererTelemetryEventPayload } from "@zcode/shared";
 import { isAuxiliarySessionKind } from "@zcode/shared";
+import { resolveManagedWorktreeRoot } from "@zcode/shared/managed-worktree";
 import { createAppControlReverseRpc } from "#src/app-control/index.js";
 import type { AppControlService } from "#src/app-control/contract.js";
 import { SessionControlError } from "@zcode/session-control/contracts";
@@ -1329,6 +1330,8 @@ function toProtocolAutomation(automation: ZCodeAutomation) {
     modelSelection: automation.modelSelection,
     mode: automation.mode,
     targetTaskId: automation.targetTaskId,
+    // 展示分型透传（session-scheduled-send.md）；缺省=automation，旧 CLI 端按可选兼容。
+    tier: automation.tier,
     enabled: automation.enabled,
     lifecycleStatus: automation.lifecycleStatus,
     nextRunAt: automation.nextRunAt,
@@ -1436,16 +1439,21 @@ function isHostWorktreeCommand(params: ZCodeAgentConversationCommandParams): boo
 }
 
 /**
- * 评审克隆目录的 cwd 受控放行（docs/git/code-review-menu-design.md §7.4，2026-11-30）：
- * createSession.cwd 仍是 Host-only 字段（防 renderer 伪造任意工作目录），唯一例外是落在
- * Host 管理的 `<dataBaseDir>/reviews` 下——那是 clonePullRequestWorkspace 的落点，评审 /
- * 修复会话以此目录为执行 cwd；renderer 只能引用这个受管目录，伪造不了其他路径。
+ * 评审会话执行 cwd 的受控放行（docs/git/code-review-menu-design.md §7.4，2026-11-30；
+ * v7 §3.1b 增受管 worktree）：createSession.cwd 仍是 Host-only 字段（防 renderer 伪造
+ * 任意工作目录），例外仅两类受管目录——`<dataBaseDir>/reviews`（clonePullRequestWorkspace
+ * 落点）与 `<dataBaseDir>/…/worktrees`（受管 worktree 根，worktree CR 会话的执行 cwd）；
+ * renderer 只能引用受管目录，伪造不了其他路径。
  * 导出仅为工程测试（放行边界是安全逻辑，前缀伪造 / 越界路径必须钉死）。
  */
 export function isManagedReviewCwd(cwd: string): boolean {
-  const reviewRoot = resolve(getDataBaseDir(), "reviews");
+  const dataBaseDir = getDataBaseDir();
   const resolvedCwd = resolve(cwd);
-  return resolvedCwd.startsWith(reviewRoot + sep);
+  const reviewRoot = resolve(dataBaseDir, "reviews");
+  const worktreeRoot = resolve(resolveManagedWorktreeRoot(dataBaseDir));
+  return (
+    resolvedCwd.startsWith(reviewRoot + sep) || resolvedCwd.startsWith(worktreeRoot + sep)
+  );
 }
 
 function assertNoHostOnlyWorktreeFields(envelope: CommandEnvelope): void {
@@ -6231,6 +6239,9 @@ export function createZCodeAgentService(
         mode: params.mode as ZCodeTaskMode | undefined,
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
+        tier: params.tier,
+        // 会话延迟发送：绑定当前会话，到点经既有 targetTaskId 投递链路送回。
+        targetTaskId: params.targetTaskId,
         recurring: params.recurring ?? true,
         maxRuns: params.maxRuns,
         endAt: params.endAt,
@@ -6252,6 +6263,7 @@ export function createZCodeAgentService(
           endAt: params.endAt,
           scheduleRule: params.scheduleRule,
           scheduleEditedByUser: params.scheduleEditedByUser,
+          tier: params.tier,
         },
         // 归属校验：写操作必须限定在调用方当前 workspace，禁止跨 workspace 越权。
         {

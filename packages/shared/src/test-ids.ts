@@ -856,15 +856,38 @@ export const TID_PLUGIN_STORE_BROWSE = "plugin-store-browse";
 export const TID_AUTOMATIONS_OPEN = "automations-open";
 /** 新建任务草稿顶栏的「定时执行一次」入口按钮（docs/ui/draft-composer-scheduled-task.md） */
 export const TID_DRAFT_SCHEDULE_BUTTON = "draft-schedule-button";
-/** 草稿定时执行弹层：目标时刻输入与确认排期按钮 */
-export const TID_DRAFT_SCHEDULE_DATETIME_INPUT = "draft-schedule-datetime-input";
+/** 草稿定时执行弹层：确认排期按钮 */
 export const TID_DRAFT_SCHEDULE_CONFIRM = "draft-schedule-confirm";
+/** 弹层应用内时刻选择（滚动列习语，禁原生 datetime 控件）：日期/时间 pill 触发器与各列选项 */
+export const TID_DRAFT_SCHEDULE_DATE_BUTTON = "draft-schedule-date-button";
+export const TID_DRAFT_SCHEDULE_TIME_BUTTON = "draft-schedule-time-button";
+export const TID_DRAFT_SCHEDULE_YEAR_OPTION = "draft-schedule-year-option";
+export const TID_DRAFT_SCHEDULE_MONTH_OPTION = "draft-schedule-month-option";
+export const TID_DRAFT_SCHEDULE_DAY_OPTION = "draft-schedule-day-option";
+export const TID_DRAFT_SCHEDULE_HOUR_OPTION = "draft-schedule-hour-option";
+export const TID_DRAFT_SCHEDULE_MINUTE_OPTION = "draft-schedule-minute-option";
 /** 草稿定时执行反馈胶囊：排期成功后持续展示执行时间/状态（docs/ui/draft-composer-scheduled-task.md） */
 export const TID_DRAFT_SCHEDULE_FEEDBACK = "draft-schedule-feedback";
 /** 反馈胶囊「查看」：跳转自动化主视图 */
 export const TID_DRAFT_SCHEDULE_FEEDBACK_VIEW = "draft-schedule-feedback-view";
 /** 反馈胶囊「关闭」：仅隐藏胶囊，不删除任务 */
 export const TID_DRAFT_SCHEDULE_FEEDBACK_DISMISS = "draft-schedule-feedback-dismiss";
+/** 会话延迟发送快捷 chips（「5 分钟后」「1 小时后」「明早 9:00」，docs/ui/session-scheduled-send.md） */
+export const TID_DRAFT_SCHEDULE_CHIP = "draft-schedule-chip";
+/** 草稿定时弹层「存为自动化…」次级入口：展开周期配置 */
+export const TID_DRAFT_SCHEDULE_AUTOMATION_ENTRY = "draft-schedule-automation-entry";
+/** 进行中会话 composer 的定时发送入口按钮（与草稿态 TID_DRAFT_SCHEDULE_BUTTON 区分） */
+export const TID_SESSION_SCHEDULE_BUTTON = "session-schedule-button";
+/** 反馈胶囊「取消排期」：直接删除该一次性记录（区别于「关闭」仅隐藏） */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL = "draft-schedule-feedback-cancel";
+/** 进行中会话 composer 上方的定时发送反馈胶囊（surface=会话 id，与草稿胶囊区分） */
+export const TID_SESSION_SCHEDULE_FEEDBACK = "session-schedule-feedback";
+/** 离线错过（misfire）补发/丢弃弹窗及其两个动作（session-scheduled-send.md） */
+export const TID_MISSED_SCHEDULE_DIALOG = "missed-schedule-dialog";
+export const TID_MISSED_SCHEDULE_RESEND = "missed-schedule-resend";
+export const TID_MISSED_SCHEDULE_DISCARD = "missed-schedule-discard";
+/** 列表一次性条目「转为自动化」：补周期规则并迁移到自动化分组 */
+export const TID_SCHEDULE_UPGRADE = "schedule-upgrade";
 export const TID_AUTOMATIONS_LIST = "automations-list";
 /** 定时 / 闲时列表共用的状态筛选胶囊行（全部 / 进行中 / 已完成 / 失败） */
 export const TID_AUTOMATIONS_STATUS_FILTER = "automations-status-filter";

@@ -51,7 +51,6 @@ import {
   canUseGitActionMenu,
   canPushGitBranch,
   resolveGitActionMenuPrimaryAction,
-  resolveLocalProjectForWorkspace,
   filterCommitPreviewFilesByCurrentSession,
   getCurrentSessionFilePaths,
   ReviewTargetDialog,
@@ -86,6 +85,11 @@ interface GitActionMenuHostProps {
   gitSummary: GitRepositorySummary;
   activeTaskChangeSummary?: ZCodeTaskChangeSummary | null;
   commitMessageConversationContext?: GitCommitMessageConversationContext | null;
+  /**
+   * v7 §3.1c 分账：会话状态行场景传当前会话 id——Git 中心发起的评审记 origin=session
+   * （归会话 tab）；无会话上下文的宿主不传（对象归属）。
+   */
+  sessionId?: string | null;
   onRefreshGit: () => void;
   /** 触发器与页面内容；对话框状态由宿主持有，不随触发器卸载。 */
   children: ReactNode;
@@ -852,6 +856,7 @@ function useGitActionMenuController({
   gitSummary,
   activeTaskChangeSummary = null,
   commitMessageConversationContext = null,
+  sessionId = null,
   onRefreshGit,
 }: Omit<GitActionMenuHostProps, "children">) {
   const {
@@ -883,41 +888,6 @@ function useGitActionMenuController({
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [reviewDialogInitialScope, setReviewDialogInitialScope] =
     useState<ReviewTargetScopeKind>("repo");
-  // 当前 workspace 所属本地项目；解析失败 / 远程 workspace 记 null，「评审整个项目…」置灰。
-  const [reviewProject, setReviewProject] = useState<{
-    hostId: string;
-    projectId: string;
-    name: string;
-  } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const resolveReviewProject = async () => {
-      if (!projectService) {
-        setReviewProject(null);
-        return;
-      }
-      try {
-        const projects = await projectService.readProjects();
-        if (cancelled) {
-          return;
-        }
-        setReviewProject(resolveLocalProjectForWorkspace(projects, workspacePath));
-      } catch (error: unknown) {
-        logger.warn("[GitActionMenu] 解析 workspace 所属项目失败", {
-          workspacePath,
-          error: getErrorMessage(error),
-        });
-        if (!cancelled) {
-          setReviewProject(null);
-        }
-      }
-    };
-    void resolveReviewProject();
-    return () => {
-      cancelled = true;
-    };
-  }, [projectService, workspacePath]);
 
   const reviewLauncher = useReviewSessionLauncher({
     reviewScopeService,
@@ -932,7 +902,13 @@ function useGitActionMenuController({
   const handleReviewConfirm = useCallback(
     async (request: ReviewTargetSelection) => {
       // Git 中心入口只有 diff 来源，主路径默认本地修复（§8.3 默认规则；MR 行内发起在审查中心）。
-      const result = await reviewLauncher.launch({ ...request, handlingMode: "fix" });
+      // v7 §3.1c 分账：会话内发起带宿主会话 id（origin=session，归会话 tab）；
+      // 无会话上下文的宿主不传（对象归属 fallback）。
+      const result = await reviewLauncher.launch({
+        ...request,
+        handlingMode: "fix",
+        ...(sessionId ? { originSessionId: sessionId } : {}),
+      });
       if (result.ok) {
         toast(intl.formatMessage({ id: "git.actionMenu.review.toast.launched" }));
         return;
@@ -954,7 +930,7 @@ function useGitActionMenuController({
         ),
       );
     },
-    [intl, reviewLauncher, workspacePath],
+    [intl, reviewLauncher, sessionId, workspacePath],
   );
 
   const openReviewDialog = useCallback((scopeKind: ReviewTargetScopeKind) => {
@@ -1430,7 +1406,6 @@ function useGitActionMenuController({
     reviewLauncherPending: reviewLauncher.pending,
     reviewPluginEnabled,
     reviewScopeService,
-    reviewProject,
     openPushDialog,
     openReviewDialog,
     handlePrimaryAction,
@@ -1493,7 +1468,6 @@ export function GitActionMenuHost({ children, ...rest }: GitActionMenuHostProps)
     pushError,
     reviewDialogOpen,
     reviewDialogInitialScope,
-    reviewProject,
     reviewScopeService,
     openPushDialog,
     refreshCommitDialogAfterBranchChange,
@@ -1566,7 +1540,7 @@ export function GitActionMenuHost({ children, ...rest }: GitActionMenuHostProps)
         open={reviewDialogOpen}
         initialScopeKind={reviewDialogInitialScope}
         workspacePath={workspacePath}
-        project={reviewProject}
+        project={null}
         reviewScopeService={reviewScopeService}
         onConfirm={(request) => {
           void handleReviewConfirm(request);
@@ -1609,7 +1583,6 @@ export function GitActionMenu({
     reviewLauncherPending,
     reviewPluginEnabled,
     reviewScopeService,
-    reviewProject,
     openPushDialog,
     openReviewDialog,
     handlePrimaryAction,
@@ -1708,13 +1681,6 @@ export function GitActionMenu({
               >
                 <ScanSearchIcon className="size-4" />
                 {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={reviewLauncherPending || !reviewScopeService || !reviewProject}
-                onSelect={() => openReviewDialog("project")}
-              >
-                <ScanSearchIcon className="size-4" />
-                {intl.formatMessage({ id: "git.actionMenu.center.reviewProject" })}
               </DropdownMenuItem>
             </>
           ) : null}

@@ -1754,6 +1754,8 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
       workspaceIdentity={workspaceIdentity}
       gitSummary={gitSummary}
       activeTaskChangeSummary={props.activeTaskChangeSummary ?? null}
+      // v7 §3.1c 分账：会话状态行的 Git 中心发起评审时带当前会话 id（origin=session 归会话 tab）。
+      sessionId={rootSessionId ?? parentSessionId ?? null}
       onRefreshGit={onRefreshGit}
     >
       {statusCapsuleList}

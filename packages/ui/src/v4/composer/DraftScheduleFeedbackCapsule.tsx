@@ -1,12 +1,15 @@
 import type { ZCodeAutomation } from "@zcode/shared";
 import {
   TID_DRAFT_SCHEDULE_FEEDBACK,
+  TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL,
   TID_DRAFT_SCHEDULE_FEEDBACK_DISMISS,
   TID_DRAFT_SCHEDULE_FEEDBACK_VIEW,
+  TID_SESSION_SCHEDULE_FEEDBACK,
 } from "@zcode/shared/test-ids";
 import { CalendarClock, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { toast as showToast } from "@/components/ui/toast.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatScheduleTargetTime } from "@/v4/composer/draftScheduleTime.js";
@@ -15,27 +18,33 @@ import { formatScheduleTargetTime } from "@/v4/composer/draftScheduleTime.js";
 const REFRESH_INTERVAL_MS = 30_000;
 
 /**
- * 草稿定时执行反馈胶囊（docs/ui/draft-composer-scheduled-task.md）：排期成功后在顶栏
- * 持续展示「将于 {time} 执行」，跟随权威回源展示 paused/completed/failed；「查看」跳转
- * 自动化主视图，「关闭」仅隐藏胶囊。shell 只持有指针与创建响应首帧投影，展示内容以
- * listAutomations 回源为准，不缓存调度状态（调度事实唯一所有者 AutomationRepo）。
+ * 排期反馈胶囊（draft-composer-scheduled-task.md / session-scheduled-send.md）：排期成功后
+ * 持续展示目标时刻，跟随权威回源展示 paused/completed/failed；非终态提供「取消」（直接删除
+ * 该一次性记录），「查看」跳自动化主视图，「关闭」仅隐藏胶囊。shell 只持有指针（含 surface
+ * 标签）与创建响应首帧投影，展示内容以 listAutomations 回源为准，不缓存调度状态（调度事实
+ * 唯一所有者 AutomationRepo）。variant 分型文案：task=到点新建任务（执行），session=到点
+ * 送回本会话（发送）。
  */
 export function DraftScheduleFeedbackCapsule({
   automation,
   workspacePath,
   workspaceIdentity,
+  variant = "task",
   onOpenAutomations,
   onDismiss,
 }: {
   automation: ZCodeAutomation;
   workspacePath: string;
   workspaceIdentity?: string;
+  /** 文案与 testid 分型：task=草稿定时执行；session=会话定时发送（surface=会话 id）。 */
+  variant?: "task" | "session";
   onOpenAutomations(): void;
   onDismiss(): void;
 }) {
   const { intl, locale } = useZCodeIntl();
   const { zcodeAgentService } = useServices();
   const [record, setRecord] = useState<ZCodeAutomation>(automation);
+  const [cancelling, setCancelling] = useState(false);
 
   const automationId = automation.automationId;
   const lifecycleStatus = record.lifecycleStatus;
@@ -103,31 +112,96 @@ export function DraftScheduleFeedbackCapsule({
   ]);
 
   const time = record.nextRunAt ?? automation.nextRunAt;
+  const terminal = lifecycleStatus === "completed" || lifecycleStatus === "failed";
+  // 「取消排期」= 直接删除该一次性记录（spec：胶囊直控，不跳列表）；「关闭」仅隐藏。
+  const handleCancel = async () => {
+    if (!zcodeAgentService || cancelling) return;
+    setCancelling(true);
+    try {
+      await zcodeAgentService.deleteAutomation({
+        automationId,
+        workspacePath: recordWorkspacePath,
+        ...(recordWorkspaceIdentity ? { workspaceIdentity: recordWorkspaceIdentity } : {}),
+      });
+      showToast(
+        intl.formatMessage({ id: "automations.draftSchedule.feedback.cancelledToast" }),
+      );
+      onDismiss();
+    } catch {
+      // 删除失败保留胶囊与记录，让用户看到仍生效的排期；重试入口就是按钮本身。
+      showToast(intl.formatMessage({ id: "automations.draftSchedule.feedback.cancelFailed" }));
+    } finally {
+      setCancelling(false);
+    }
+  };
   let statusMessage: string;
   if (lifecycleStatus === "paused") {
     statusMessage = intl.formatMessage({ id: "automations.draftSchedule.feedback.paused" });
   } else if (lifecycleStatus === "completed") {
-    statusMessage = intl.formatMessage({ id: "automations.draftSchedule.feedback.completed" });
+    statusMessage = intl.formatMessage({
+      id:
+        variant === "session"
+          ? "automations.draftSchedule.feedback.sessionCompleted"
+          : "automations.draftSchedule.feedback.completed",
+    });
   } else if (lifecycleStatus === "failed") {
-    statusMessage = intl.formatMessage({ id: "automations.draftSchedule.feedback.failed" });
+    statusMessage = intl.formatMessage({
+      id:
+        variant === "session"
+          ? "automations.draftSchedule.feedback.sessionFailed"
+          : "automations.draftSchedule.feedback.failed",
+    });
   } else if (time !== undefined) {
     statusMessage = intl.formatMessage(
-      { id: "automations.draftSchedule.feedback.pending" },
+      {
+        id:
+          variant === "session"
+            ? "automations.draftSchedule.feedback.sessionPending"
+            : "automations.draftSchedule.feedback.pending",
+      },
       { time: formatScheduleTargetTime(new Date(time), locale) },
     );
   } else {
     // active 但首帧与回源都缺 nextRunAt 的瞬时态：不渲染误导内容，等下一轮回源。
     return null;
   }
+  // 待执行/待发送内容首行预览（回源 record.prompt，首帧投影兜底）；多行取首行，空则不渲染，
+  // 超长由 CSS 截断（session-scheduled-send.md 验收 12 的「排了什么」可见性）。
+  const promptText = record.prompt ?? automation.prompt;
+  const previewLine = promptText.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
 
   return (
     <div
-      data-testid={TID_DRAFT_SCHEDULE_FEEDBACK}
+      data-testid={variant === "session" ? TID_SESSION_SCHEDULE_FEEDBACK : TID_DRAFT_SCHEDULE_FEEDBACK}
       data-lifecycle={lifecycleStatus}
-      className="flex h-7 shrink-0 items-center gap-1 rounded-full border border-border bg-surface pl-2.5 pr-1 text-ui-sm text-foreground-subtle"
+      className="flex h-7 max-w-full shrink-0 items-center gap-1 rounded-full border border-border bg-surface pl-2.5 pr-1 text-ui-sm text-foreground-subtle"
     >
       <CalendarClock aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="min-w-0 max-w-48 truncate tabular-nums">{statusMessage}</span>
+      <span className="min-w-0 shrink truncate tabular-nums">{statusMessage}</span>
+      {previewLine ? (
+        <>
+          <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border" />
+          <span className="min-w-0 truncate">
+            {intl.formatMessage(
+              { id: "automations.draftSchedule.feedback.previewQuoted" },
+              { text: previewLine },
+            )}
+          </span>
+        </>
+      ) : null}
+      {!terminal ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="shrink-0 text-foreground-subtle"
+          disabled={cancelling}
+          data-testid={TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL}
+          onClick={() => void handleCancel()}
+        >
+          {intl.formatMessage({ id: "automations.draftSchedule.feedback.cancel" })}
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

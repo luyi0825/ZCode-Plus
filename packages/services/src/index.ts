@@ -71,6 +71,8 @@ export type { ReviewScopePreview } from "./review/reviewScope.js";
 // 评审历史与 PR 协作的 descriptor 保持 browser-safe：node:fs / gh CLI 实现只在 node 入口。
 export { IReviewHistoryService } from "./review/reviewHistoryDescriptor.js";
 export { IPullRequestService } from "./pull-request/pullRequest.js";
+// PR 行级锚点校验（§6.1 / §6.6）纯函数：diff 评论发布前落位校验用，browser-safe。
+export { isLineAnchorable, parseAnchorableLines } from "./pull-request/anchorableLines.js";
 // 评审会话输入组装（§6.4 / §12）纯函数：UI 发起评审时拼 firstInput。
 // 提示词文案单源在插件 SKILL.md；这里只有技能指向 + 事实块，无提示词常量。
 export {

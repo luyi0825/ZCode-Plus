@@ -137,6 +137,22 @@ const definitions = [
       BEGIN SELECT RAISE(ABORT, 'task.permanently-deleted'); END;
     `),
   },
+  {
+    // 定时任务展示分型 tier（session-scheduled-send.md）：TEXT 可空，缺省按 automation 归组；
+    // 与 0004 同理走独立迁移，不写入上游冻结 schema/列清单（0001 checksum 不可变）。
+    id: "0008_automation_tier",
+    touchedTables: ["automations"],
+    checksumInput: ["automation-tier-v1"],
+    apply: (db: DatabaseSync) => {
+      if (
+        !db
+          .prepare("PRAGMA table_info(automations)")
+          .all()
+          .some((entry) => entry.name === "tier")
+      )
+        db.exec("ALTER TABLE automations ADD COLUMN tier TEXT");
+    },
+  },
 ] as const;
 
 export type TasksDatabaseMigrationScope = "base" | "controller-remote" | "source-server";

@@ -1,14 +1,13 @@
-// 审查中心列表与轻弹窗（docs/git/code-review-menu-design.md §3.1）。
-// 纯展示组件：仓库卡 / 仓库对象页（本地来源 + MR 列表行内发起）/ 项目目录页 /
+// 审查中心列表与轻弹窗（docs/git/code-review-menu-design.md §3.1，v7 三 tab）。
+// 纯展示组件：仓库卡 / 仓库对象页（本地来源 + MR 列表行内发起 CR）/
 // 发布确认与评审链接弹窗。数据与动作全部由页面注入，这里不发请求、不持业务状态。
 import { parseReviewUrl } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
 import type { PullRequestSummary, ReviewRecord } from "./contract.js";
-import { countFindings, isFindingOpen } from "./reviewCenterModel.js";
+import { isFindingOpen } from "./reviewCenterModel.js";
 import type { ReviewRepoGroup } from "./useReviewCenter.js";
-import type { ReviewProjectGroup } from "./useProjectRepoGroups.js";
 
 /** 页面级一次性提示条（发起失败 / 配置已保存等结果反馈），关闭由父层清空状态。 */
 export function NoticeBar({ message, onClose }: { message: string; onClose: () => void }) {
@@ -26,12 +25,15 @@ export function NoticeBar({ message, onClose }: { message: string; onClose: () =
   );
 }
 
-/** 仓库卡（左列）：标星 / 编辑 CR / 远程仓库移除。 */
+/** 仓库卡（左列）：标星 / 分组 / 编辑 CR / 远程仓库移除。 */
 export function RepoCard({
   group,
   selected,
   starred,
   runningCount,
+  groups,
+  currentGroup,
+  onSetGroup,
   onStar,
   onSelect,
   onEditConfig,
@@ -42,6 +44,10 @@ export function RepoCard({
   starred: boolean;
   /** §7.4 进度可见：归属该仓库卡的运行中评审数（useRunningReviewSessionIds，事件驱动）。 */
   runningCount?: number;
+  /** v7 手动分组：组名列表与当前归属；缺省时不渲染分组控件。 */
+  groups?: string[];
+  currentGroup?: string | null;
+  onSetGroup?: (group: string | null) => void;
   onStar: () => void;
   onSelect: () => void;
   onEditConfig: () => void;
@@ -87,6 +93,33 @@ export function RepoCard({
           <span className="flex-none rounded bg-background-secondary px-1.5 text-[10px] text-blue-500">
             评审中 {runningCount}
           </span>
+        ) : null}
+        {groups && onSetGroup ? (
+          // v7 分组（§3.1）：原生 select 足够（组名短、无层级）；「+ 新建组…」走 prompt。
+          <select
+            className="h-5 flex-none max-w-24 rounded border border-border bg-background px-1 text-[10px] text-foreground-subtle outline-none"
+            value={currentGroup ?? ""}
+            aria-label="仓库分组"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onChange={(event) => {
+              event.stopPropagation();
+              if (event.target.value === "__new__") {
+                const name = window.prompt("新建分组名：");
+                onSetGroup(name?.trim() ? name.trim() : null);
+                return;
+              }
+              onSetGroup(event.target.value || null);
+            }}
+          >
+            <option value="">未分组</option>
+            {groups.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+            <option value="__new__">+ 新建组…</option>
+          </select>
         ) : null}
         <button
           type="button"
@@ -355,139 +388,6 @@ export function RepoDetail({
           );
         })
       )}
-    </div>
-  );
-}
-
-/** 项目目录页（§3.1 一级直达）：项目问题汇总条 + 目录卡（行内发起 CR + 点卡直达详情）。 */
-export function ProjectDetail({
-  group,
-  records,
-  onOpenDir,
-  onStartDir,
-  onStartJoint,
-}: {
-  group: ReviewProjectGroup;
-  records: ReviewRecord[];
-  onOpenDir: (dir: ReviewProjectGroup["dirs"][number]) => void;
-  onStartDir: (dir: ReviewProjectGroup["dirs"][number]) => void;
-  onStartJoint: () => void;
-}) {
-  const repoDirs = group.dirs.filter((dir) => dir.isRepository && dir.repoRoot);
-  const roots = new Set(repoDirs.map((dir) => dir.repoRoot!));
-  const allFindings = records
-    .filter((record) =>
-      record.target.scope.kind === "repo" ? roots.has(record.target.scope.repoRoot) : false,
-    )
-    .flatMap((record) => record.findings);
-  const counts = countFindings(allFindings);
-  const changedCount = repoDirs.filter((dir) => dir.isDirty).length;
-
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-sm font-medium text-foreground">{group.name} · 目录</h2>
-        <span className="rounded-full bg-background-secondary px-2 py-0.5 text-ui-xs text-foreground-subtle">
-          项目
-        </span>
-        <span className="text-ui-xs text-foreground-subtlest">
-          {repoDirs.length} 个 git 仓库 · 目录对象页与「按仓库」结构一致，非 git 目录少 Git 功能
-        </span>
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border px-3 py-2 text-ui-xs">
-        <span className="font-medium text-foreground">项目问题</span>
-        <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-          待修复 {counts.open}
-        </span>
-        {counts.fixing > 0 ? (
-          <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-            修复中 {counts.fixing}
-          </span>
-        ) : null}
-        <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-          待确认 {counts.recheck}
-        </span>
-        <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-          已解决 {counts.fixed}
-        </span>
-        {counts.published > 0 ? (
-          <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-            已发布 {counts.published}
-          </span>
-        ) : null}
-        {counts.closed > 0 ? (
-          <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-            已关闭 {counts.closed}
-          </span>
-        ) : null}
-        <span className="text-foreground-subtlest">
-          共 {counts.total} · 未解决 {counts.unresolved}
-        </span>
-      </div>
-
-      {group.dirs.map((dir) => {
-        const dirFindings = records
-          .filter((record) =>
-            record.target.scope.kind === "repo"
-              ? record.target.scope.repoRoot === dir.repoRoot
-              : false,
-          )
-          .flatMap((record) => record.findings);
-        const dirCounts = countFindings(dirFindings);
-        return (
-          <div
-            key={dir.rootPath}
-            role="button"
-            tabIndex={0}
-            className="mb-1.5 flex cursor-pointer flex-wrap items-center gap-2 rounded-xl border border-border px-3 py-2 hover:bg-hover"
-            onClick={() => onOpenDir(dir)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") onOpenDir(dir);
-            }}
-          >
-            <span className="text-ui-base font-medium text-foreground">{dir.name}</span>
-            <span className="rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">
-              {dir.isRepository ? "主工作树" : "非仓库"}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground-subtlest">
-              {dir.isRepository
-                ? `${dir.isDirty ? "有变更 · " : "无变更 · "}问题 ${dirCounts.total}（未解决 ${dirCounts.unresolved} / 已解决 ${dirCounts.fixed}）`
-                : "非 git 目录：少 Git 功能（无 CR / MR）"}
-            </span>
-            {dir.isRepository ? (
-              <Button
-                type="button"
-                size="sm"
-                className="flex-none"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onStartDir(dir);
-                }}
-              >
-                发起 CR
-              </Button>
-            ) : null}
-            <span className="flex-none text-ui-xs text-foreground-subtlest">打开 →</span>
-          </div>
-        );
-      })}
-
-      <div className="mt-3 rounded-xl border border-border/60 bg-background-secondary px-3 py-2 text-ui-xs text-foreground-subtlest">
-        项目 = 多个仓库的集合视图：点目录直接进入该目录的评审详情（结构同构）；行内「发起
-        CR」弹窗发起。联合 CR 确认后在后台跑，问题按目录归属分散回各目录详情。
-      </div>
-      <div className="mt-2 flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={changedCount === 0}
-          onClick={onStartJoint}
-        >
-          联合 CR 整个项目（{changedCount} 个有变更仓库）
-        </Button>
-      </div>
     </div>
   );
 }

@@ -7,12 +7,13 @@
 # 产品语义
 
 - 入口位于新建任务草稿态 composer 顶栏（workspace 选择器 / 分支选择器同排）的时钟按钮；仅在桌面环境的草稿态显示。Web/server 模式没有调度器（scheduler 是 desktop main 的 utilityProcess），不提供该入口。
+- 弹层时刻选择使用应用内控件（复用定时任务主视图的 pill 触发 + 滚动列习语，见 `scheduled-tasks-main-view.md` 的菜单交互语义）：快捷 chips + 日期 pill（年/月/日滚动列）+ 时间 pill（时/分滚动列）。禁止原生 `datetime-local`/`date`/`time` 输入——其系统弹层为亮色主题，与应用设计体系脱节。
 - 输入框正文为空时按钮禁用；定时执行的内容就是草稿正文的纯文本（`composerDraft.text`）。附件、@mention、代码评论等富上下文不带入定时任务；模型选型与权限模式不保存，执行时走 workspace 默认。
 - 排期即创建一条一次性自动化任务（`ZCodeAutomation`）：`recurring=false`、`maxRuns=1`、五段固定日历 cron（`分 时 日 月 *`，本地时区）、不带 `scheduleRule`。到点执行一次后进入终态。
 - 目标时刻必须严格晚于当前时刻，UI 在确认前校验；更早的陈旧目标由服务层 `StaleOneShotAutomationScheduleError` 兜底拒绝。
 - 离线语义与自动化一致：到点时 ZCode 必须处于运行状态；错过触发窗口（5 分钟宽限）后按既有 misfire 规则终态化，不补跑、不跨重启补执行。
 - 排期成功后立即清空 composer 正文（与消息提交结算后的清空同一路径），并以 toast 告知排期结果与查看入口；toast 展示的时刻以创建响应的 `nextRunAt`（调度权威）为准，与反馈胶囊一致，不直接回显用户所选时刻（一次性 cron 不含年份，两者可能不一致）。草稿组织意图（项目绑定）不因排期改变。
-- 排期成功后顶栏在时钟按钮右侧显示反馈胶囊（与项目/分支胶囊同排，h-7 圆角胶囊）：默认展示「将于 {time} 执行」，状态变化后跟随权威回源展示「已暂停，到点不执行」/「已执行」/「执行失败」。胶囊提供「查看」（跳转自动化主视图，复用侧栏入口路由）与「关闭」（仅隐藏胶囊，不删除任务）。解决「toast 转瞬即逝、排期后看不到什么时候执行」的问题。
+- 排期成功后顶栏头部行下方显示反馈胶囊（独占一行，h-7 圆角胶囊；不与项目/分支/worktree 同排——胶囊含「取消/查看/关闭」后过宽，挤入同排会把 worktree 复选框按 flex-wrap 换行）：默认展示「将于 {time} 执行」+ 待执行内容首行预览（回源 `prompt`，多行取首行、空则不渲染、超长截断），状态变化后跟随权威回源展示「已暂停，到点不执行」/「已执行」/「执行失败」。非终态胶囊提供「取消」（直接删除该一次性记录，session-scheduled-send.md 验收 7）、「查看」（跳转自动化主视图，复用侧栏入口路由）与「关闭」（仅隐藏胶囊，不删除任务）。解决「toast 转瞬即逝、排期后看不到什么时候执行」的问题。
 - 反馈胶囊是会话级 UI 反馈：shell 只持有 automationId 指针与创建响应的首帧投影；展示内容以 `agentService.listAutomations` 回源为准（挂载立即 + 窗口 focus + 非终态每 30 秒），终态后停止轮询。回源按记录自身的落库 scope（创建响应的 `workspacePath`/`workspaceIdentity`）查询：草稿绑定项目时 `prepareProjectExecution` 会剥掉 identity 并以项目主 root 落库，记录 scope 与 shell 工作区可能不同（桌面远程 workspace 必然不同），按 shell scope 查询会把 scope 不匹配误判成删除。
 - 「记录被删除」与「切换 workspace」是两种独立判定：前者是记录同 scope 回源 miss，后者比较当前 shell 与排期时 shell 的 identity key 快照（`workspaceIdentity?.trim() || workspacePath`）；两者都自动隐藏并清指针。不能用 shell key 与记录 key 比较判定切换——项目覆写使两者创建时就可能合法不等。新排期覆盖旧胶囊；不跨重启持久化。取消任务本身仍在列表暂停/删除。
 - 排期产生的条目出现在侧栏「定时任务」列表（复用一次性卡片展示），用户可在列表中暂停/删除以取消执行；composer 不保留第二个任务列表，不复制调度状态。
@@ -24,7 +25,7 @@
 
 - 定时任务的调度事实唯一所有者：`AutomationRepo`（tasks-index.sqlite）。UI 只创建与展示，不缓存调度状态。
 - composer 正文与其持久化草稿的所有者不变：ConversationComposer 编辑器 + `composerDraftStore`。排期只读取正文与清空，不写其他草稿字段。
-- 反馈胶囊指针与首帧投影归 WorkspaceShellLayout 会话级 UI state（不持久化、不广播）；`nextRunAt` / `lifecycleStatus` 等调度事实仍以 `AutomationRepo` 为唯一权威，胶囊展示以回源读取为准。
+- 反馈胶囊指针与首帧投影归 WorkspaceShellLayout 会话级 UI state（不持久化、不广播），指针携带 surface 标签（`"draft"` 或会话 id，见 session-scheduled-send.md）：草稿头部行只渲染 `surface="draft"` 的胶囊，会话 composer 只渲染 `surface` 等于自身会话的胶囊；`nextRunAt` / `lifecycleStatus` 等调度事实仍以 `AutomationRepo` 为唯一权威，胶囊展示以回源读取为准。
 
 # 事件顺序
 
@@ -38,7 +39,7 @@
 
 排期成功后的反馈胶囊
   createAutomation 返回 ZCodeAutomation（含 nextRunAt / lifecycleStatus）
-  -> shell 记录指针 + 首帧投影，顶栏渲染反馈胶囊（将于 {time} 执行）
+  -> shell 记录指针（surface="draft"）+ 首帧投影，头部行下方独立一行渲染反馈胶囊（将于 {time} 执行）
   -> 胶囊 挂载/focus/30s：按记录落库 scope listAutomations 回源刷新展示（active 显示时间；paused/completed/failed 显示对应状态）
   -> 记录同 scope 回源 miss（已删除）：清指针，胶囊自动消失
   -> 当前 shell identity key ≠ 排期时快照（切换 workspace）：清指针，胶囊自动消失
@@ -59,7 +60,7 @@
 4. 定时任务已达 20 条上限：toast 展示上限提示，草稿正文保留。
 5. 排期后在「定时任务」列表删除该条目：到点不再执行。
 6. Web / 手机远控模式：composer 顶栏不显示时钟入口。
-7. 排期成功后顶栏出现反馈胶囊，含目标时刻且不随 toast 消失；点「查看」进入自动化主视图并可见对应卡片。
+7. 排期成功后头部行下方出现反馈胶囊（独占一行，workspace/分支/worktree 复选框保持原头部一行不被换行），含目标时刻且不随 toast 消失；点「查看」进入自动化主视图并可见对应卡片。
 8. 回到草稿胶囊仍在；在列表暂停该任务后回到草稿，胶囊跟随展示暂停态（`data-lifecycle=paused`）。
 9. 在列表删除该任务后回到草稿，胶囊自动消失。
 10. 点「关闭」胶囊消失，但列表任务仍在（关闭 ≠ 删除）。
