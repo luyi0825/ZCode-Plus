@@ -773,6 +773,37 @@ describe("ProductProjection cold hydration workflowRuns", () => {
         },
       ],
     });
+    // 节点耗时只从会话事件自己的 timestamp 落戳：第 4 条事件的会话时刻是 base + 4。
+    // 没有从载荷里猜、也没有用客户端时钟兜底——冷回放读回同一串事件，因此算出同一段跨度。
+    expect(cold.getSnapshot().workflowRuns?.runs[0]?.nodes[0]?.startedAt).toBe(
+      1_700_000_000_000 + 4,
+    );
+    expect(cold.getSnapshot().workflowRuns?.runs[0]?.nodes[0]?.settledAt).toBeUndefined();
+  });
+
+  it("节点耗时：重新排队清掉上一世，缓存命中的结算不落起点", () => {
+    const projection = new ProductProjection("timing-session", "epoch-timing");
+    const instance = { siteId: "ask#1", ordinal: 1 };
+    projection.applyEvent(
+      runProgress(1, "run-started", { runId: "dwfrun-timing", caps: { maxConcurrency: 2 } }),
+    );
+    projection.applyEvent(runProgress(2, "node-dispatched", { instance }));
+    projection.applyEvent(runProgress(3, "node-settled", { instance, outcome: "ok" }));
+    const settled = projection.getSnapshot().workflowRuns?.runs[0]?.nodes[0];
+    expect(settled?.startedAt).toBe(1_700_000_000_000 + 2);
+    expect(settled?.settledAt).toBe(1_700_000_000_000 + 3);
+
+    // 重新排队 = 新的一世：上一世的起止必须清掉，否则这一世会显示上一世的耗时。
+    projection.applyEvent(runProgress(4, "node-queued", { instance }));
+    const requeued = projection.getSnapshot().workflowRuns?.runs[0]?.nodes[0];
+    expect(requeued?.startedAt).toBeUndefined();
+    expect(requeued?.settledAt).toBeUndefined();
+
+    // 缓存命中的结算没有跑过：只有结算事实，没有起点，读面据此整段省略耗时。
+    projection.applyEvent(runProgress(5, "node-settled", { instance, cached: true }));
+    const cached = projection.getSnapshot().workflowRuns?.runs[0]?.nodes[0];
+    expect(cached?.startedAt).toBeUndefined();
+    expect(cached?.settledAt).toBeUndefined();
   });
 
   it("在飞 run 的运行态在冷恢复后存活（cold merge 视其为 memory-only 权威）", async () => {

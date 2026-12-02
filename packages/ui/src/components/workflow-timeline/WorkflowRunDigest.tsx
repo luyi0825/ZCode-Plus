@@ -121,8 +121,11 @@ export function WorkflowRunDigest({
   const format = intl.formatMessage.bind(intl);
   // 卡上刻意**不**画 lineage：
   // 「调整自 / 已被替代」两句只在详情页与确认窗说；卡只换种类词——卡上太吵。
-  // 细节串的最后一段是子代理模型名（没指定过模型就没有这一段），强度与规范串进 tooltip。
-  const cardDetail = workflowCardDetail(format, model, graph, run, subagentModelProviderName);
+  // 细节串的最后一段是子代理模型名（没指定过模型就没有这一段），强度与规范串进 tooltip；
+  // 运行卡再追加一次本次已花 token（run 级总量，协议没有按阶段/按子代理的 token）。
+  const cardDetail = workflowCardDetail(format, model, graph, run, subagentModelProviderName, {
+    tokens: true,
+  });
   const live = summary?.status === "running";
   const kind = format({
     id: summary === undefined ? WORKFLOW_RUN_ENDED_KIND_ID : workflowRunKindMessageId(summary),
@@ -252,13 +255,12 @@ export function WorkflowRunDigest({
       />
       {model === undefined || !hasRail ? null : (
         // 收起态只留表头；阶段行本身是打开侧栏的入口，药丸各自开自己的 transcript。
-        <div
-          className="overflow-hidden"
-          data-testid="workflow-digest-plot"
-        >
+        <div className="overflow-hidden" data-testid="workflow-digest-plot">
           {expanded ? (
             <WorkflowRunDigestPhases
               model={model}
+              {...(run === undefined ? {} : { run })}
+              {...(subagentModelProviderName === undefined ? {} : { subagentModelProviderName })}
               {...(onOpenPill === undefined ? {} : { onOpenPill })}
               {...(onOpenRun === undefined ? {} : { onOpenRun })}
               {...(onOpenWorkspace === undefined ? {} : { onOpenWorkspace })}

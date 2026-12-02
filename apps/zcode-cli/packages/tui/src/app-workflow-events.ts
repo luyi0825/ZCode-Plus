@@ -20,11 +20,16 @@ export type WorkflowMirrorSetter = (
 export function applyWorkflowProgressEvent(
   payload: unknown,
   setWorkflowMirror?: WorkflowMirrorSetter,
+  /** 会话事件的时刻（epoch ms）；与桌面投影同一时源，节点耗时的 `startedAt` / `settledAt` 从它落。 */
+  at?: number,
 ): void {
   if (!setWorkflowMirror) return;
   // 先转 contracts 的有界 payload、再赋给 shared 的结构化入参：这行赋值是「两边形状不漂移」
   // 的编译期闸（与 bootstrap 的 v4 投影同一姿态）。
-  const envelope: WorkflowRunProgressEnvelope = payload as DynamicWorkflowRunProgressPayload;
+  const envelope: WorkflowRunProgressEnvelope = {
+    ...(payload as DynamicWorkflowRunProgressPayload),
+    ...(at === undefined || !Number.isFinite(at) || at <= 0 ? {} : { at }),
+  };
   // 无变化时 applyWorkflowProgressToMirror 回传同一个引用，React 因此直接跳过重渲染：
   // 共享 reducer 的「null = 语义无变化」在 UI 侧就是「不重绘」。
   setWorkflowMirror((current) => applyWorkflowProgressToMirror(current, envelope));

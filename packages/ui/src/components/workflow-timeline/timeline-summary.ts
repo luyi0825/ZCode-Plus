@@ -1,5 +1,6 @@
 import { workflowRunStepCounts, type WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
 import type { WorkflowCausalityGraphData } from "@/components/workflow-graph/types.js";
+import { formatWorkflowTokenCount } from "@/lib/workflowObservationFormat.js";
 import { workflowSubagentModelCardLabel } from "./subagent-model-label.js";
 import type { WorkflowTimelineModel } from "./timeline-model.js";
 
@@ -99,7 +100,8 @@ function agentsPart(
  * 卡片表头右侧的细节：**只说阶段数与子代理数**（卡上不要出现「步」，只留
  * 阶段与子代理）。编写中 / 待确认按静态图数；联接到 run 后阶段数不变、子代理改成
  * 「n 个工作中」（跑着）或总数（结束）。步数、token、轮次、产物数都不再上表头——它们留在
- * run 详情页的摘要行（`workflowSummaryParts`）。
+ * run 详情页的摘要行（`workflowSummaryParts`）。唯一的例外是会话内运行卡：它按
+ * `options.tokens` 在末段加一次本次已花 token（run 级总量，协议没有按行/按阶段的 token）。
  */
 export function workflowHeaderDetail(
   format: FormatMessage,
@@ -112,10 +114,22 @@ export function workflowHeaderDetail(
    * 没指定过模型的 run 缺席这一段。
    */
   subagentModelName?: string,
+  options: {
+    /** 会话内运行卡：末段追加本次已花 token（紧凑格式，如 `42.1k tokens`）。 */
+    tokens?: boolean;
+  } = {},
 ): string {
   const parts = [workflowPhasesDetail(format, model, graph), agentsPart(format, model, run)];
   if (subagentModelName !== undefined) {
     parts.push(subagentModelName);
+  }
+  if (options.tokens === true && run !== undefined && run.usage.spentTokens > 0) {
+    parts.push(
+      format(
+        { id: "chat.toolCall.workflow.card.tokens" },
+        { count: formatWorkflowTokenCount(run.usage.spentTokens) },
+      ),
+    );
   }
   return parts.join(" · ");
 }
@@ -131,6 +145,8 @@ export function workflowCardDetail(
   run: WorkflowRunState | undefined,
   /** providerId → provider 名；缺席即拼名退回裸 modelId（永远不显示 provider id）。 */
   providerName?: (providerId: string) => string | undefined,
+  /** 会话内运行卡取 `{ tokens: true }`：细节串末段追加本次已花 token。 */
+  options: { tokens?: boolean } = {},
 ): { detail: string; title?: string } | undefined {
   if (model === undefined) {
     return undefined;
@@ -140,7 +156,7 @@ export function workflowCardDetail(
     ...(providerName === undefined ? {} : { providerName }),
   });
   return {
-    detail: workflowHeaderDetail(format, model, graph, run, subagentModel?.name),
+    detail: workflowHeaderDetail(format, model, graph, run, subagentModel?.name, options),
     ...(subagentModel === undefined ? {} : { title: subagentModel.title }),
   };
 }

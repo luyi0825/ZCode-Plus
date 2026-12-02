@@ -9,8 +9,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { chromium } from "playwright-core";
 
 const root = fileURLToPath(new URL("../../../../../../", import.meta.url));
-const entry =
-  "/packages/ui/test/browser/manual-review/pending/workflow-digest-phases.fixture.tsx";
+const entry = "/packages/ui/test/browser/manual-review/pending/workflow-digest-phases.fixture.tsx";
 const artifacts = join(root, "packages/desktop/.e2e-artifacts/workflow-digest-phases-browser");
 let server;
 let browser;
@@ -64,13 +63,16 @@ after(async () => {
 });
 
 const scenarios = [
-  { name: "DIGEST-PHASES-01 desktop", width: 1200, theme: "dark", locale: "zh-CN" },
-  { name: "DIGEST-PHASES-02 narrow", width: 390, theme: "light", locale: "en-US" },
+  { name: "DIGEST-PHASES-01 desktop", width: 1200, height: 900, theme: "dark", locale: "zh-CN" },
+  // 窄屏把三张卡都收进一张整页图：手机宽度下列表会换行，卡片比桌面高得多。
+  { name: "DIGEST-PHASES-02 narrow", width: 390, height: 1500, theme: "light", locale: "en-US" },
 ];
 
 for (const scenario of scenarios) {
   test(scenario.name, async () => {
-    const page = await browser.newPage({ viewport: { width: scenario.width, height: 900 } });
+    const page = await browser.newPage({
+      viewport: { width: scenario.width, height: scenario.height },
+    });
     page.setDefaultTimeout(60_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
@@ -103,6 +105,28 @@ for (const scenario of scenarios) {
       assert.equal(await page.locator("body").getAttribute("data-opened-phase"), "phase#0");
       await long.locator('[data-testid="workflow-digest-pills-more"]').click();
       assert.equal(await page.locator("body").getAttribute("data-opened-phase"), "phase#9");
+
+      // 同名执行者不再复述阶段名：三枚药丸只画 模型 · 耗时，名字留在 tooltip 里。
+      const same = page.getByTestId("workflow-run-digest-acceptance-same-name");
+      await same.waitFor();
+      assert.match(await same.getByTestId("workflow-card-detail").innerText(), /42\.1k tokens/);
+      const samePills = same.locator('[data-testid="workflow-agent-pill"]');
+      assert.equal(await samePills.count(), 3);
+      assert.equal(await samePills.locator(".wf-pill-name").count(), 0);
+      const firstMeta = samePills.nth(0).locator('[data-testid="workflow-pill-meta"]');
+      const runningMeta = samePills.nth(1).locator('[data-testid="workflow-pill-meta"]');
+      assert.equal(await firstMeta.getAttribute("data-pill-model"), "deepseek-v4.1-flash");
+      assert.equal(await firstMeta.getAttribute("data-pill-duration-ms"), "12000");
+      const runningMs = Number(await runningMeta.getAttribute("data-pill-duration-ms"));
+      assert.ok(runningMs >= 5000 && runningMs < 60000);
+      assert.match(await runningMeta.innerText(), /·/);
+      // 第三站没派发：有模型（会话模型）但没有耗时，绝不写 0s。
+      assert.equal(
+        await samePills.nth(2).locator('[data-testid="workflow-pill-duration"]').count(),
+        0,
+      );
+      assert.match((await samePills.nth(0).getAttribute("title")) ?? "", /步骤一/);
+      assert.match((await samePills.nth(1).getAttribute("title")) ?? "", /说测试/);
 
       // 收起：空白处切换只留表头；再点回来恢复阶段行。
       await small.click({ position: { x: 5, y: 5 } });

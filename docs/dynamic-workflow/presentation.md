@@ -1298,7 +1298,13 @@ is pending or running and "{n} phases · {m} agents" after (agents = the larger 
 actor count and the graph's agent lanes), with the **subagent model name** appended as a last
 segment when the run chose one ("{n} phases · {m} agents working · GLM-5.3-Flash") in the same
 dim text, no chip and no prefix, the reasoning level and the canonical string in the detail's
-tooltip; then the **Configure** icon button (sliders, `icon-md` ghost, tooltip "Configure
+tooltip. The run card appends **the run's spent tokens** as the last segment ("· 42.1k tokens"),
+read once from `run.usage.spentTokens` and formatted compactly (`formatWorkflowTokenCount`):
+it is the whole run's spend, not a phase's, and it moves while the run runs. A run that has
+spent nothing does not say "0 tokens" — the segment appears with its first spend. The protocol
+carries no per-actor or per-phase token count, so the card never attributes tokens to a row;
+the static tool row and the share card keep counts only and do not show this segment. Then
+the **Configure** icon button (sliders, `icon-md` ghost, tooltip "Configure
 workflow" / 「配置工作流」) when the run can be configured (`docs/dynamic-workflow/launch.md`,
 "Which runs can be configured"), which opens the settings popover under it (see "The settings
 popover"); then one of **Resume run** (when the run state
@@ -1347,9 +1353,27 @@ The card is expanded by default. Its body reads the same `buildWorkflowTimeline`
 continuous rail through the row lamps. Phases that belong to one parallel band share a
 dashed bracket and are stacked in declaration order; serial phases follow one another
 directly. Subagent pills sit inline on the row, at most three, then a `{n} more` door that
-opens the run pane landed on that phase. The horizontal rail and the arcs live only in the
-confirmation window and the static tool row; the side pane keeps its vertical spine. All
-surfaces still build from the one model, so a run never has two sources of truth.
+opens the run pane landed on that phase. Each pill is the **executor's line**, answering who,
+on what model, for how long: the subagent's display name, its model, and the work's elapsed
+time (`12s`, `5m 10s`), separated by `·`. A pill whose display name repeats the phase name
+(the common case in a declarative workflow, where the executor of a step is the step itself)
+does not say it a second time — the row's own label already answers "who", so the pill carries
+only the model and the duration. A pill whose name differs keeps that name; a script /
+unresolved lane always keeps its name, because there the name says what runs here, not who.
+The model is the actor's own
+(`actor.model`, resolved through `describeWorkflowSubagentModel`) when its persona named one,
+else the run's subagent model, else the localized session-model word ("会话模型" / "Session
+model"); a script / unresolved lane shows no model because it is not an agent. The duration
+spans that pill's nodes: the earliest `startedAt` to the latest `settledAt`, with `startedAt`
+stamped from the first `node-dispatched` (falling back to `node-executing`) and `settledAt` from
+`node-settled`, both taken from the session event's own timestamp — no client clock and no
+guessed start. A running node keeps adding to its elapsed time once a second while the card is
+live; a node that has not dispatched, or whose ask was served from cache without running, shows
+no duration at all rather than `0s`. The tooltip carries the full display name, the full task
+head (`instructionsHead`) and the model's canonical string, and the accessible name still opens
+"the subagent's transcript". The horizontal rail and the arcs live only in the confirmation
+window and the static tool row; the side pane keeps its vertical spine. All surfaces still build
+from the one model, so a run never has two sources of truth.
 
 **Windowing.** A long workflow must not grow the card without bound. When the model has at
 most eight stations, every station is rendered. Above eight, the card renders a **window**

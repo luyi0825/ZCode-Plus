@@ -5749,10 +5749,17 @@ export class ProductProjection {
   private onDynamicWorkflowRunProgress(event: SessionEvent): ConversationDelta[] {
     // 先转 contracts 的有界 payload、再赋给 shared 的结构化入参：这行赋值就是"两边形状不漂移"
     // 的编译期闸（shared 不得反向依赖 contracts，所以入参类型只能结构化定义）。
-    const envelope: WorkflowRunProgressEnvelope =
-      event.payload as DynamicWorkflowRunProgressPayload;
-    const synthetic =
-      (event.payload as DynamicWorkflowRunProgressPayload).syntheticSettlement === true;
+    //
+    // 会话事件自己的 timestamp 是节点耗时的唯一时源（shared workflow-runs-reducer 的 `at`）：
+    // 它不在引擎载荷里，所以这里补在信封上而不是改写 payload；冷回放重读同一串会话事件，
+    // 两个读面因此逐毫秒算出同一段耗时。无效时刻（0 / 负值）整段省略，不拿"现在"兜底。
+    const progressPayload = event.payload as DynamicWorkflowRunProgressPayload;
+    const at = event.timestamp instanceof Date ? event.timestamp.getTime() : undefined;
+    const envelope: WorkflowRunProgressEnvelope = {
+      ...progressPayload,
+      ...(at === undefined || !Number.isFinite(at) || at <= 0 ? {} : { at }),
+    };
+    const synthetic = progressPayload.syntheticSettlement === true;
     const known = envelope.runId ? this.workflowOutcomeByRunId.get(envelope.runId) : undefined;
     const prior = this.snapshot.workflowRuns;
     // journal 摘要水位只保护计数；只有实际消费过的事件水位才可拒绝 buffer 重放。
