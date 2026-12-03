@@ -67,6 +67,8 @@ export interface IReviewHistoryService {
   listRepoGroups(): Promise<RepoGroupsStore>;
   setRepoGroup(params: RepoGroupSetRequest): Promise<void>;
   removeRepoGroup(params: { group: string }): Promise<void>;
+  /** v7.2：新建空分组（列表头「新建分组」入口；空组落盘，刷新不丢）。 */
+  addRepoGroup(params: { group: string }): Promise<void>;
   setRepoStarred(params: RepoStarredSetRequest): Promise<void>;
   /**
    * 记录生命周期联动清理（v7 §3.1d）：动作编排层（worktree 删除 / 会话归档删除）调用。

@@ -65,6 +65,55 @@ interface UseReviewStartFlowDeps {
   showToast: (message: string) => void;
 }
 
+/**
+ * MR 对象 → 发起请求（S2 本地 cwd / S4 远程 identity 同一映射）。
+ * 导出供批量 CR 复用：单 MR 发起与批量逐 MR 发起必须走同一条 scope 判定，
+ * 避免两处映射漂移（本地卡带 workspacePath 走 repo scope，纯远程走 external-repo）。
+ */
+export function buildMrLaunchRequest(
+  obj: Extract<ReviewObject, { kind: "pull-request" }>,
+  options: {
+    workspacePath: string;
+    handlingMode: "fix" | "pub";
+    publishMode?: "confirm" | "auto";
+    config?: CrConfig;
+    sessionProject?: string;
+  },
+): ReviewLaunchRequest {
+  if (obj.workspacePath) {
+    return {
+      scope: {
+        kind: "repo",
+        repoRoot: obj.repoRoot ?? obj.workspacePath,
+        workspacePath: obj.workspacePath,
+      },
+      pullRequestRef: obj.ref,
+      handlingMode: options.handlingMode,
+      ...(options.publishMode === "auto" ? { publishMode: options.publishMode } : {}),
+      ...(options.config ? { crConfig: options.config } : {}),
+      ...(options.sessionProject ? { sessionProject: options.sessionProject } : {}),
+    };
+  }
+  return {
+    scope: {
+      kind: "external-repo",
+      repoRoot: pullRequestRepoKey(
+        obj.repoIdentity ?? {
+          host: obj.ref.host,
+          owner: obj.ref.owner,
+          repo: obj.ref.repo,
+        },
+      ),
+      workspacePath: options.workspacePath,
+    },
+    pullRequestRef: obj.ref,
+    handlingMode: options.handlingMode,
+    ...(options.publishMode === "auto" ? { publishMode: options.publishMode } : {}),
+    ...(options.config ? { crConfig: options.config } : {}),
+    ...(options.sessionProject ? { sessionProject: options.sessionProject } : {}),
+  };
+}
+
 /** 发起 / 配置 / 链接三条编排；弹窗初始配置按继承链解析，临时修改不落盘（CFG-02）。 */
 export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
   const {
@@ -280,38 +329,18 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
           },
           handlingMode: result.handlingMode,
           ...(result.config ? { crConfig: result.config } : {}),
+          // v7.2 SESSPROJ-01：新会话归属项目（会话 tab 分组键随记录落盘）。
+          sessionProject: result.sessionProject,
         };
       } else if (dialog.obj?.kind === "pull-request") {
         const obj = dialog.obj;
-        request = obj.workspacePath
-          ? {
-              scope: {
-                kind: "repo",
-                repoRoot: obj.repoRoot ?? obj.workspacePath,
-                workspacePath: obj.workspacePath,
-              },
-              pullRequestRef: obj.ref,
-              handlingMode: result.handlingMode,
-              ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
-              ...(result.config ? { crConfig: result.config } : {}),
-            }
-          : {
-              scope: {
-                kind: "external-repo",
-                repoRoot: pullRequestRepoKey(
-                  obj.repoIdentity ?? {
-                    host: obj.ref.host,
-                    owner: obj.ref.owner,
-                    repo: obj.ref.repo,
-                  },
-                ),
-                workspacePath,
-              },
-              pullRequestRef: obj.ref,
-              handlingMode: result.handlingMode,
-              ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
-              ...(result.config ? { crConfig: result.config } : {}),
-            };
+        request = buildMrLaunchRequest(obj, {
+          workspacePath,
+          handlingMode: result.handlingMode,
+          ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+          ...(result.config ? { config: result.config } : {}),
+          sessionProject: result.sessionProject,
+        });
       } else if (dialog.obj?.kind === "local") {
         request = {
           scope: {
@@ -322,6 +351,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
           sourceId: result.sourceId === "branch-comparison" ? "branch-comparison" : "unstaged",
           handlingMode: result.handlingMode,
           ...(result.config ? { crConfig: result.config } : {}),
+          sessionProject: result.sessionProject,
         };
       }
       if (!request) {
@@ -353,53 +383,21 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     ],
   );
 
-  /** 评审链接（唯一入口，NAV-02）：MR → 只读评审 / 克隆并评审 / 所属仓库入列表；仓库 → 加入列表。 */
-  const handleLinkConfirm = useCallback(
-    async (action: "readonly" | "clone" | "addRepo") => {
-      if (!linkTarget || linkTarget.kind === "invalid") return;
-      if (action === "addRepo" || linkTarget.kind === "repository") {
-        // addRepoByUrl 同时接受 MR 链接（解析出 owner/repo 入库），MR / 仓库 URL 原样透传。
-        const result = await addRepoByUrl({ url: linkValue.trim() });
-        setNotice(result.ok ? "仓库已加入列表" : `添加仓库失败：${result.message ?? ""}`);
-        if (result.ok) {
-          setLinkOpen(false);
-          setLinkValue("");
-          await loadRepoGroups();
-        }
-        return;
-      }
-      if (action === "clone") {
-        // 克隆并评审依赖批量 clone 编排（§6 流程后半），本轮未开放；提示同时给出可本地修复的真实路径。
-        setNotice(
-          "「克隆并评审」即将开放；当前可先只读评审（MR评论），要本地修复可自行克隆仓库并添加为本地工作区后发起",
-        );
-        return;
-      }
-      const launched = await reviewLauncher.launchExternal({
-        url: linkValue.trim(),
-        handlingMode: "pub",
-      });
-      if (launched.ok) {
-        setLinkOpen(false);
-        setLinkValue("");
-        showToast(toastLaunched);
-        await refresh();
-      } else {
-        setNotice(`只读评审失败：${launched.message ?? launched.code}`);
-      }
-    },
-    [
-      addRepoByUrl,
-      loadRepoGroups,
-      refresh,
-      toastLaunched,
-      showToast,
-      linkTarget,
-      linkValue,
-      reviewLauncher,
-      setNotice,
-    ],
-  );
+  /**
+   * v7.2 添加仓库（纯加仓库，用户裁决「+ 操作后不是审批，而是添加这个仓库地址」）：
+   * 解析地址 → addRepoByUrl 入注册表 → 刷新仓库列表；弹层内无任何评审发起动作
+   * （S3 外部 MR 只读评审回归会话内 Git 中心贴链接）。
+   */
+  const handleAddRepoConfirm = useCallback(async () => {
+    if (!linkValue.trim()) return;
+    const result = await addRepoByUrl({ url: linkValue.trim() });
+    setNotice(result.ok ? "仓库已加入列表" : `添加仓库失败：${result.message ?? ""}`);
+    if (result.ok) {
+      setLinkOpen(false);
+      setLinkValue("");
+      await loadRepoGroups();
+    }
+  }, [addRepoByUrl, loadRepoGroups, linkValue, setNotice]);
 
   return {
     startDialog,
@@ -409,12 +407,14 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     handleStartConfirm,
     /** §7.4 克隆编排进行中（弹窗 pending 用）。 */
     clonePending,
+    /** v7.2 添加仓库弹层（按仓库左列「+」）。 */
     linkOpen,
     setLinkOpen,
     linkValue,
     setLinkValue,
+    /** 解析预览（owner/repo 展示）；invalid 时弹层显示无法识别。 */
     linkTarget,
-    handleLinkConfirm,
+    handleAddRepoConfirm,
     sessionHintRef,
     initialConfigRef,
   };

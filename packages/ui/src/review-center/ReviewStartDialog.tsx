@@ -47,8 +47,9 @@ const EMPTY_RUN_OPTIONS: ReviewRunOptionsState = {
  * - 技能：workspace 技能目录（不带 sessionId = 新草稿口径，与 Composer 同一 authority）。
  * - 工作流：目标目录项目档 + 全局档（全局名与项目档同名时以「（全局）」后缀区分）。
  * - ACP：内置目录 + 自定义注册 − 停用名单（与设置页、新建会话同一份 Host 注册表事实）。
+ * 导出供批量 CR 弹窗复用同一候选事实源（BATCHCR-03 配置区同一口径）。
  */
-function useReviewRunOptions(open: boolean, workspacePath: string): ReviewRunOptionsState {
+export function useReviewRunOptions(open: boolean, workspacePath: string): ReviewRunOptionsState {
   const services = useServices();
   const agentService = services.zcodeAgentService;
   const [options, setOptions] = useState<ReviewRunOptionsState>(EMPTY_RUN_OPTIONS);
@@ -128,6 +129,8 @@ export interface ReviewStartDialogResult {
   config: CrConfig;
   /** v7 §3.1b：worktree 发起时用户改定的 base（合并目标分支）；非 worktree 对象不带。 */
   worktreeBaseRef?: string;
+  /** v7.2：发起时选择的「会话项目」名（新会话归属项目；SESSPROJ-01 必选）。 */
+  sessionProject: string;
 }
 
 export interface ReviewStartDialogProps {
@@ -155,6 +158,12 @@ export interface ReviewStartDialogProps {
   worktree?: { branch?: string; baseRef: string };
   /** 会话策略提示行（SESS-01）。 */
   sessionHint?: string;
+  /**
+   * v7.2 会话项目（SESSPROJ-01）：本地项目候选（发起弹窗下拉）与缺省归属（按目标仓库
+   * 推导的项目名）；候选不含「其他」，回退值由弹窗内常量提供。仅 start 模式显示。
+   */
+  sessionProjects?: Array<{ name: string }>;
+  defaultSessionProject?: string;
   initialConfig: CrConfig;
   initialHandlingMode?: ReviewHandlingMode;
   pending?: boolean;
@@ -165,6 +174,64 @@ export interface ReviewStartDialogProps {
 // 内置 Agent 的思考档位（THINK-01）：v1 只有「默认思考」单档；ACP 后端的档位来自探测
 // （thought_level configOption 或启动 effort 取值），与新建任务同一事实源。
 const THINKING_OPTIONS = [{ value: "", label: "默认思考" }] as const;
+
+/**
+ * 模型 / 思考档位候选（与新建任务同一事实源：ACP 后端走探测，内置走 model-selection 目录）。
+ * 导出供批量 CR 弹窗复用；思考候选跟随所选模型/后端动态刷新（THINK-01）。
+ */
+export function useReviewModelOptions(workspacePath: string, acp?: string): {
+  modelOptions: ReviewRunOption[];
+  thoughtOptions: ReviewRunOption[];
+  modelHint: string;
+} {
+  const services = useServices();
+  const acpModels = useAcpAgentModels(workspacePath, undefined, acp || undefined, services.zcodeAgentService);
+  const modelSelection = useModelSelectionView(acp ? null : workspacePath);
+  const modelOptions = useMemo(() => {
+    if (acp) {
+      return acpModels.models.map((model) => ({
+        value: model.modelId,
+        label: model.name || model.modelId,
+      }));
+    }
+    if (modelSelection.state.status !== "ready") {
+      return [];
+    }
+    // model-selection view 只包含可用于创建的 provider/模型目录，直接展平。
+    return modelSelection.state.view.providers.flatMap((provider) =>
+      provider.models.map((model) => ({
+        value: `${provider.providerId}/${model.modelId}`,
+        label: `${provider.providerName ?? provider.providerId} / ${model.modelId}`,
+      })),
+    );
+  }, [acpModels.models, acp, modelSelection.state]);
+  const modelHint = acp
+    ? acpModels.loading
+      ? "清单加载中…"
+      : acpModels.error
+        ? "探测失败，可用后端默认"
+        : "随所选 ACP 后端"
+    : modelSelection.state.status === "ready" && modelOptions.length === 0
+      ? "未配置可用 Provider"
+      : modelSelection.state.status === "error"
+        ? "目录读取失败，可用默认模型"
+        : "随内置 Provider";
+  // ACP 思考档位：thought_level configOption 优先，登记 agent 用启动 effort 取值（§18/§19）。
+  const thoughtOptions = useMemo(() => {
+    if (!acp) {
+      return [...THINKING_OPTIONS];
+    }
+    const thoughtLevel = acpModels.configOptions.find((option) => option.id === "thought_level");
+    if (thoughtLevel?.options?.length) {
+      return thoughtLevel.options.map((option) => ({ value: option.value, label: option.name }));
+    }
+    if (acpModels.effortLevels.length > 0) {
+      return acpModels.effortLevels.map((level) => ({ value: level, label: level }));
+    }
+    return [...THINKING_OPTIONS];
+  }, [acpModels.configOptions, acpModels.effortLevels, acp]);
+  return { modelOptions, thoughtOptions, modelHint };
+}
 
 function ConfigRow({
   label,
@@ -238,6 +305,8 @@ export function ReviewStartDialog({
   workspacePath,
   worktree,
   sessionHint,
+  sessionProjects,
+  defaultSessionProject,
   initialConfig,
   initialHandlingMode,
   pending = false,
@@ -245,63 +314,24 @@ export function ReviewStartDialog({
   onOpenChange,
 }: ReviewStartDialogProps) {
   const runOptions = useReviewRunOptions(open, workspacePath);
-  const services = useServices();
   const [handlingMode, setHandlingMode] = useState<ReviewHandlingMode>("fix");
   const [sourceId, setSourceId] = useState<ReviewDiffSourceId>("unstaged");
   const [autoPublish, setAutoPublish] = useState(false);
   const [config, setConfig] = useState<CrConfig>(initialConfig);
-  // 模型候选与新建任务同一事实源：ACP 后端走探测（模型 + 思考档位），内置走 model-selection
-  // 目录（executable provider 的模型）。候选为空时仍可选默认模型发起。
-  const acpModels = useAcpAgentModels(
-    workspacePath,
-    undefined,
-    config.acp || undefined,
-    services.zcodeAgentService,
+  // v7.2 会话项目（SESSPROJ-01）：新会话归属的项目；无候选时回退「其他」。
+  const SESSION_PROJECT_FALLBACK = "其他";
+  const sessionProjectNames = useMemo(
+    () => (sessionProjects ?? []).map((project) => project.name),
+    [sessionProjects],
   );
-  const modelSelection = useModelSelectionView(config.acp ? null : workspacePath);
-  const modelOptions = useMemo(() => {
-    if (config.acp) {
-      return acpModels.models.map((model) => ({
-        value: model.modelId,
-        label: model.name || model.modelId,
-      }));
-    }
-    if (modelSelection.state.status !== "ready") {
-      return [];
-    }
-    // model-selection view 只包含可用于创建的 provider/模型目录，直接展平。
-    return modelSelection.state.view.providers.flatMap((provider) =>
-      provider.models.map((model) => ({
-        value: `${provider.providerId}/${model.modelId}`,
-        label: `${provider.providerName ?? provider.providerId} / ${model.modelId}`,
-      })),
-    );
-  }, [acpModels.models, config.acp, modelSelection.state]);
-  const modelHint = config.acp
-    ? acpModels.loading
-      ? "清单加载中…"
-      : acpModels.error
-        ? "探测失败，可用后端默认"
-        : "随所选 ACP 后端"
-    : modelSelection.state.status === "ready" && modelOptions.length === 0
-      ? "未配置可用 Provider"
-      : modelSelection.state.status === "error"
-        ? "目录读取失败，可用默认模型"
-        : "随内置 Provider";
-  // ACP 思考档位：thought_level configOption 优先，登记 agent 用启动 effort 取值（§18/§19）。
-  const thoughtOptions = useMemo(() => {
-    if (!config.acp) {
-      return [...THINKING_OPTIONS];
-    }
-    const thoughtLevel = acpModels.configOptions.find((option) => option.id === "thought_level");
-    if (thoughtLevel?.options?.length) {
-      return thoughtLevel.options.map((option) => ({ value: option.value, label: option.name }));
-    }
-    if (acpModels.effortLevels.length > 0) {
-      return acpModels.effortLevels.map((level) => ({ value: level, label: level }));
-    }
-    return [...THINKING_OPTIONS];
-  }, [acpModels.configOptions, acpModels.effortLevels, config.acp]);
+  const [sessionProject, setSessionProject] = useState(
+    defaultSessionProject ?? SESSION_PROJECT_FALLBACK,
+  );
+  // 模型候选与新建任务同一事实源（ACP 探测 / model-selection 目录）；候选为空时仍可选默认模型发起。
+  const { modelOptions, thoughtOptions, modelHint } = useReviewModelOptions(
+    workspacePath,
+    config.acp || undefined,
+  );
 
   // v7 §3.1b：worktree base 编辑态（对象快照为初值，用户可改）。
   const [worktreeBase, setWorktreeBase] = useState<string | null>(null);
@@ -314,13 +344,29 @@ export function ReviewStartDialog({
     setAutoPublish(false);
     setSourceId("unstaged");
     setWorktreeBase(worktree ? worktree.baseRef : null);
+    // 会话项目每次打开重置为按目标推导的缺省（发起弹窗值不跨对象残留）。
+    setSessionProject(
+      (sessionProjectNames as string[]).includes(defaultSessionProject ?? "")
+        ? (defaultSessionProject as string)
+        : SESSION_PROJECT_FALLBACK,
+    );
     // 默认处理路径（§8.3）：MR 默认发评论，本地 / worktree 默认本地修复；不可用选项回退。
     // §7.4：canClone 时「自己处理」可点（先克隆再修），默认路径与可修对象同一规则。
     const fixable = canFix || canClone;
     const preferred = initialHandlingMode ?? (hasMr && !fixable ? "pub" : "fix");
     const allowed: ReviewHandlingMode = !fixable ? "pub" : hasMr ? preferred : "fix";
     setHandlingMode(allowed);
-  }, [canClone, canFix, hasMr, initialConfig, initialHandlingMode, open, worktree]);
+  }, [
+    canClone,
+    canFix,
+    defaultSessionProject,
+    hasMr,
+    initialConfig,
+    initialHandlingMode,
+    open,
+    sessionProjectNames,
+    worktree,
+  ]);
 
   const isConfig = mode === "config";
 
@@ -333,6 +379,10 @@ export function ReviewStartDialog({
       ...(worktree && worktreeBase !== null
         ? { worktreeBaseRef: worktreeBase.trim() || worktree.baseRef }
         : {}),
+      // SESSPROJ-01：会话项目必选——候选缺省 + 「其他」回退，value 恒有值。
+      sessionProject: (sessionProjectNames as string[]).includes(sessionProject)
+        ? sessionProject
+        : SESSION_PROJECT_FALLBACK,
     });
   };
 
@@ -424,6 +474,29 @@ export function ReviewStartDialog({
                 缺省取合并目标分支；发起时快照进记录，此后主检出切分支不影响本次口径。问题清零后再合并。
               </div>
             </div>
+          ) : null}
+
+          {!isConfig ? (
+            // v7.2 SESSPROJ-01：新会话归属项目（任务列表按项目归组的依据；记录落 sessionProject）。
+            <ConfigRow label="会话项目" hint="新建评审会话归属的项目">
+              <select
+                className={selectClass}
+                value={
+                  (sessionProjectNames as string[]).includes(sessionProject)
+                    ? sessionProject
+                    : SESSION_PROJECT_FALLBACK
+                }
+                onChange={(event) => setSessionProject(event.target.value)}
+                aria-label="会话项目"
+              >
+                {(sessionProjectNames as string[]).map((name) => (
+                  <option key={`proj:${name}`} value={name}>
+                    {name}
+                  </option>
+                ))}
+                <option value={SESSION_PROJECT_FALLBACK}>其他</option>
+              </select>
+            </ConfigRow>
           ) : null}
 
           <ConfigRow label="工作流" hint={runOptions.loading ? "候选加载中…" : undefined}>

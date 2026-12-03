@@ -37,6 +37,8 @@ interface SessionRecordDetailProps {
   onToggleDisposition: (finding: ReviewFinding) => void;
   onOpenPlanFinding: (finding: ReviewFinding) => void;
   onCommentDraftChange: (findingId: string, text: string) => void;
+  /** v7.2 SESSJUMP-01：跳到发起这次评审的宿主会话。 */
+  onJumpOriginSession?: (sessionId: string) => void;
   onBack: () => void;
 }
 
@@ -51,14 +53,30 @@ export function SessionRecordDetail({
   onToggleDisposition,
   onOpenPlanFinding,
   onCommentDraftChange,
+  onJumpOriginSession,
   onBack,
 }: SessionRecordDetailProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" key={record.reviewId}>
-      <div className="flex-none px-2 pt-2">
+      <div className="flex flex-none items-center gap-2 px-2 pt-2">
         <Button type="button" variant="ghost" size="sm" aria-label="返回" onClick={onBack}>
           ← 返回
         </Button>
+        {record.originSessionId && onJumpOriginSession ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onJumpOriginSession(record.originSessionId as string)}
+          >
+            ↗ 跳转原会话
+          </Button>
+        ) : null}
+        {record.sessionProject ? (
+          <span className="text-ui-xs text-foreground-subtlest">
+            会话项目：{record.sessionProject}
+          </span>
+        ) : null}
       </div>
       <ReviewObjectDetail
         obj={sessionRecordObject(record)}

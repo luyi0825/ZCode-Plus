@@ -110,6 +110,8 @@ const reviewRecordSchema = z.object({
   // v7 增量（§3.1c 分账）：发起来源与宿主会话；缺省按 review-center（存量兼容）。
   origin: z.enum(["session", "review-center"]).optional(),
   originSessionId: z.string().optional(),
+  // v7.2 增量（SESSPROJ-01）：发起时选择的会话项目名（新会话归属；会话 tab 分组键）。
+  sessionProject: z.string().optional(),
 });
 
 const reviewHistoryFileSchema = z.object({
@@ -207,6 +209,7 @@ export async function readReviewRecords(
     ...(record.runConfig !== undefined ? { runConfig: record.runConfig } : {}),
     ...(record.origin !== undefined ? { origin: record.origin } : {}),
     ...(record.originSessionId !== undefined ? { originSessionId: record.originSessionId } : {}),
+    ...(record.sessionProject !== undefined ? { sessionProject: record.sessionProject } : {}),
   }));
 }
 

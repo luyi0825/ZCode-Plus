@@ -68,6 +68,11 @@ export interface ReviewLaunchRequest {
    * 归会话 tab）；审查中心菜单发起不传（origin=review-center 挂对象）。
    */
   originSessionId?: string;
+  /**
+   * v7.2：发起时选择的「会话项目」名（新会话归属项目）。发起编排按名字解析项目 id 作为
+   * createSession 挂靠 context，并落进记录 `sessionProject`（会话 tab 分组键）。
+   */
+  sessionProject?: string;
 }
 
 /** 外部 MR 链接评审（S3）：免 clone，只读，登记到发起 workspace 的评审历史。 */
@@ -86,7 +91,7 @@ interface UseReviewSessionLauncherParams {
   /** MR 来源（S2/S4）与外部评审（S3）的 PR 服务；缺失时 MR 评审不可用。 */
   pullRequestService?: IPullRequestService;
   /** 项目树：解析发起工作区归属的项目，Web 独立宿主的新会话必须挂靠（见 resolveOwningProjectId）。 */
-  projectService?: Pick<IProjectService, "readTree">;
+  projectService?: Pick<IProjectService, "readTree" | "readProjects">;
   /** 当前 workspace 的 agent 连接载体；与会话体系同一连接口径。 */
   agentService: WorkspaceConnectionAgentService;
   workspacePath: string;
@@ -224,11 +229,40 @@ export function useReviewSessionLauncher(
     }
   }, [projectService, workspacePath]);
 
+  /** v7.2：会话项目名 → 项目 id（发起弹窗 / 批量弹窗选择的归属项目）。找不到返回 null，
+   *  不按名字猜相近项目；读取失败同样 null（按无挂靠发起，与 resolveOwningProjectId 同口径）。 */
+  const resolveProjectIdByName = useCallback(
+    async (name: string): Promise<string | null> => {
+      if (!projectService || !name.trim()) {
+        return null;
+      }
+      const target = name.trim();
+      try {
+        const projects = await projectService.readProjects();
+        return projects.find((project) => !project.deleted && project.name === target)?.id ?? null;
+      } catch (error) {
+        logger.warn("[review-launch] 会话项目解析失败，按无挂靠发起", {
+          name: target,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }
+    },
+    [projectService],
+  );
+
   /** 创建后台评审会话（§8.1：不切前台）；会话仍建在当前 workspace 连接上，原文可追溯。
    *  cwd：仅受管评审目录（克隆产物 reviews/ 落点，Host 白名单放行）可传——事实块声明
-   *  「你的 cwd」必须与真实执行目录一致；仓库工作区不传（无受控通道，保持发起工作区）。 */
+   *  「你的 cwd」必须与真实执行目录一致；仓库工作区不传（无受控通道，保持发起工作区）。
+   *  owningProjectId：v7.2 会话项目挂靠——undefined = 未选择（走 resolveOwningProjectId 既有
+   *  推断）；null = 显式无挂靠（所选项目解析不到，不猜）；字符串 = 用户所选项目 id。 */
   const createReviewSession = useCallback(
-    async (inputText: string, crConfig?: CrConfig, cwd?: string): Promise<ReviewLaunchResult> => {
+    async (
+      inputText: string,
+      crConfig?: CrConfig,
+      cwd?: string,
+      owningProjectId?: string | null,
+    ): Promise<ReviewLaunchResult> => {
       const lease = acquireWorkspaceConnection(
         {
           workspacePath,
@@ -238,7 +272,9 @@ export function useReviewSessionLauncher(
       );
       try {
         // Web 独立宿主的新会话必须挂靠项目；本地宿主（或未提供项目服务时）不带归属原样发起。
-        const projectId = await resolveOwningProjectId();
+        // v7.2：发起弹窗选择了会话项目时用所选项目（解析不到 = 显式无挂靠），未选择走既有推断。
+        const projectId =
+          owningProjectId !== undefined ? owningProjectId : await resolveOwningProjectId();
         // CR 配置的执行端注入（§14 切片 5）：ACP 后端选 id（Host 解析受控注册表），
         // 内置 Agent 选 modelSelection（provider/model 形状）。选了就随会话创建生效。
         // 评审是后台会话：没人守着点权限确认，统一 guarded 模式放行只读探查
@@ -311,6 +347,8 @@ export function useReviewSessionLauncher(
       handlingMode: "fix" | "pub";
       publishMode?: "confirm" | "auto";
       crConfig?: CrConfig;
+      /** v7.2：发起时选择的会话项目名（记录元信息落盘，会话 tab 分组键）。 */
+      sessionProject?: string;
       /** v7 §3.1c：origin=session 的宿主会话 id；缺省 = 对象归属。 */
       origin?: "session" | "review-center";
       originSessionId?: string;
@@ -340,6 +378,7 @@ export function useReviewSessionLauncher(
           handlingMode: input.handlingMode,
           ...(input.publishMode ? { publishMode: input.publishMode } : {}),
           ...(input.crConfig ? { runConfig: input.crConfig } : {}),
+          ...(input.sessionProject ? { sessionProject: input.sessionProject } : {}),
         });
       } catch (thrown) {
         logger.warn("[review-launch] 评审记录登记失败", {
@@ -448,7 +487,18 @@ export function useReviewSessionLauncher(
         const sessionCwd =
           request.sessionCwd ??
           (request.scope.kind === "worktree" ? request.scope.worktreePath : undefined);
-        const created = await createReviewSession(inputText, request.crConfig, sessionCwd);
+        // v7.2 会话项目挂靠：弹窗选择了「会话项目」→ 解析项目 id 作 context；未选择 = undefined
+        // （走 resolveOwningProjectId 既有推断）。记录同时落 sessionProject（会话 tab 分组键）。
+        const owningProjectId =
+          request.sessionProject !== undefined
+            ? await resolveProjectIdByName(request.sessionProject)
+            : undefined;
+        const created = await createReviewSession(
+          inputText,
+          request.crConfig,
+          sessionCwd,
+          owningProjectId,
+        );
         if (!created.ok) {
           return created;
         }
@@ -476,6 +526,7 @@ export function useReviewSessionLauncher(
           handlingMode: request.handlingMode,
           ...(request.publishMode ? { publishMode: request.publishMode } : {}),
           ...(request.crConfig ? { crConfig: request.crConfig } : {}),
+          ...(request.sessionProject ? { sessionProject: request.sessionProject } : {}),
           // v7 §3.1c：会话内发起带宿主会话 id（origin=session）；菜单发起不传（对象归属）。
           ...(request.originSessionId
             ? { origin: "session" as const, originSessionId: request.originSessionId }
@@ -493,7 +544,7 @@ export function useReviewSessionLauncher(
         setPending(false);
       }
     },
-    [createReviewSession, pullRequestService, registerRecord, reviewScopeService, workspacePath],
+    [createReviewSession, pullRequestService, registerRecord, resolveProjectIdByName, reviewScopeService, workspacePath],
   );
 
   const launchExternal = useCallback(

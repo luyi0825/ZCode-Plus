@@ -53,6 +53,7 @@ import {
   removeRepoGroup as removeRepoGroupStore,
   setRepoGroup as setRepoGroupStore,
   setRepoStarred as setRepoStarredStore,
+  addRepoGroup as addRepoGroupStore,
 } from "./repoGroupsStore.js";
 import {
   listCommentFixes as listCommentFixesStore,
@@ -305,6 +306,8 @@ export function createReviewHistoryService(): IReviewHistoryService {
         if (params.handlingMode !== undefined) record.handlingMode = params.handlingMode;
         if (params.publishMode !== undefined) record.publishMode = params.publishMode;
         if (params.runConfig !== undefined) record.runConfig = params.runConfig;
+        // v7.2：会话项目落盘（发起时选择的新会话归属；会话 tab 分组键）。
+        if (params.sessionProject !== undefined) record.sessionProject = params.sessionProject;
         return file;
       });
     },
@@ -352,6 +355,11 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async removeRepoGroup(params: { group: string }): Promise<void> {
       await removeRepoGroupStore(params.group);
+    },
+
+    async addRepoGroup(params: { group: string }): Promise<void> {
+      // v7.2：空分组落盘（发现性需求：建组后组头立即出现，不受组内是否有仓库影响）。
+      await addRepoGroupStore(params.group);
     },
 
     async setRepoStarred(params: RepoStarredSetRequest): Promise<void> {

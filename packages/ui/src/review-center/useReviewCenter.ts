@@ -82,6 +82,8 @@ export interface UseReviewCenterResult {
   loadRepoGroups: () => Promise<void>;
   /** 仓库归组（v7；group=null 移出）。旧 Host 调用失败 warn 后忽略（不分组不报错）。 */
   setRepoGroup: (repoKey: string, group: string | null) => Promise<void>;
+  /** v7.2：新建空分组（列表头「新建分组」）；旧 Host 失败退内存态。 */
+  addRepoGroup: (group: string) => Promise<void>;
   /** LAZY-01：选中仓库卡时按需加载该仓库的 git/MR 数据（点谁加载谁）。 */
   ensureRepoData: (key: string) => Promise<void>;
   loadRegisteredRepos: () => Promise<void>;
@@ -563,6 +565,26 @@ export function useReviewCenter(params: {
     [historyService],
   );
 
+  /** v7.2 新建空分组：乐观更新 + 落盘；旧 Host 失败静默（与 setRepoGroup 同口径）。 */
+  const addRepoGroup = useCallback(
+    async (group: string) => {
+      const name = group.trim();
+      if (!name) return;
+      setRepoGroupStore((current) =>
+        current.groups.includes(name)
+          ? current
+          : { ...current, groups: [...current.groups, name] },
+      );
+      if (!historyService) return;
+      try {
+        await historyService.addRepoGroup({ group: name });
+      } catch (thrown) {
+        logger.warn("[review-center] 新建分组保存失败", { group: name, error: String(thrown) });
+      }
+    },
+    [historyService],
+  );
+
   const toggleStarMr = useCallback((key: string) => {
     setStarredMrs((current) => ({ ...current, [key]: !current[key] }));
   }, []);
@@ -748,6 +770,7 @@ export function useReviewCenter(params: {
     starredMrs,
     repoGroupStore,
     setRepoGroup,
+    addRepoGroup,
     refresh,
     loadRepoGroups,
     ensureRepoData,

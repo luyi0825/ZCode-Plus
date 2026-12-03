@@ -2709,6 +2709,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                 workspacePath={workspaceAbsPath}
                 {...(workspaceIdentity ? { workspaceIdentity } : {})}
                 isDesktop={isDesktop}
+                // v7.2 RUN-02/SESSJUMP-01：评审中/跳转原会话 → 切回 chat 主视图并选中该会话。
+                onOpenSession={(sessionId) =>
+                  handleSelectTaskInChat(workspaceAbsPath, sessionId, workspaceIdentity)
+                }
               />
             </main>
           ) : (
@@ -3193,6 +3197,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               workspacePath={workspaceAbsPath}
                               {...(workspaceIdentity ? { workspaceIdentity } : {})}
                               isDesktop={isDesktop}
+                              // v7.2 RUN-02/SESSJUMP-01：评审中/跳转原会话 → 切回 chat 主视图并选中该会话。
+                              onOpenSession={(sessionId) =>
+                                handleSelectTaskInChat(workspaceAbsPath, sessionId, workspaceIdentity)
+                              }
                             />
                           </main>
                         ) : (

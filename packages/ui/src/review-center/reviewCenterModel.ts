@@ -352,7 +352,8 @@ export interface PullRequestLocationShape {
   replyTargetId?: string;
 }
 
-/** 仓库组的 MR 对象：本地仓库带 cwd / repoRoot，远程仓库带 identity。 */
+/** 仓库组的 MR 对象：本地仓库带 cwd / repoRoot，远程仓库带 identity。
+ *  返回恒为 pull-request 形态（收窄单形，批量 CR 与单 MR 发起共用，不必再收窄）。 */
 export function mrObjectOf(
   group: {
     kind: "local" | "remote";
@@ -362,7 +363,7 @@ export function mrObjectOf(
     identity?: PullRequestRepoIdentity;
   },
   summary: PullRequestSummary,
-): ReviewObject {
+): Extract<ReviewObject, { kind: "pull-request" }> {
   const isLocal = group.kind === "local" && group.workspacePath;
   return {
     kind: "pull-request",

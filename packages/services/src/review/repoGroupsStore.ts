@@ -85,6 +85,16 @@ export async function setRepoGroup(repoKey: string, group: string | null): Promi
   });
 }
 
+/** v7.2：新建空分组（列表头「新建分组」入口；组名已存在时幂等返回，不报错）。 */
+export async function addRepoGroup(group: string): Promise<void> {
+  const filePath = getRepoGroupsFile();
+  await ensureReviewsDir();
+  await withAtomicFileLock(filePath, async () => {
+    const current = await readRepoGroups();
+    await writeRepoGroups(ensureGroup(current, group));
+  });
+}
+
 export async function setRepoStarred(repoKey: string, starred: boolean): Promise<void> {
   const filePath = getRepoGroupsFile();
   await ensureReviewsDir();

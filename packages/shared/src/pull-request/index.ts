@@ -301,6 +301,11 @@ export interface ReviewRecord {
   origin?: "session" | "review-center";
   /** origin=session 时必填：发起时的宿主会话 id（会话 tab 分组与清理联动键，§3.1d）。 */
   originSessionId?: string;
+  /**
+   * v7.2：发起时选择的「会话项目」名（新会话归属的项目；发起弹窗 / 批量弹窗必选）。
+   * 会话 tab 按它归组；缺省读取回退按仓库归属项目推导，推导不出 = 「其他」。
+   */
+  sessionProject?: string;
 }
 
 /** UI 上报的发现项输入；findingId 由 Host 登记时生成（§6.7）。 */
@@ -641,7 +646,7 @@ export interface ReviewFindingPatchRequest {
   publishedCommentUrl?: string;
 }
 
-/** 评审记录元信息更新：标题 / 处理方式 / 发布模式 / 本次配置快照。 */
+/** 评审记录元信息更新：标题 / 处理方式 / 发布模式 / 本次配置快照 / 会话项目（v7.2）。 */
 export interface ReviewRecordMetaUpdateRequest {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -651,4 +656,6 @@ export interface ReviewRecordMetaUpdateRequest {
   handlingMode?: "fix" | "pub";
   publishMode?: "confirm" | "auto";
   runConfig?: CrConfig;
+  /** v7.2：发起时选择的会话项目名（新会话归属；会话 tab 分组键）。 */
+  sessionProject?: string;
 }

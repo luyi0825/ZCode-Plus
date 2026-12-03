@@ -47,10 +47,11 @@
   #zcode-cr-app .navbtn svg { width: 16px; height: 16px; flex: none; }
   #zcode-cr-app .projlabel { font-size: 12px; color: var(--mut); padding: 12px 10px 4px; }
   #zcode-cr-app .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #zcode-cr-app .head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  #zcode-cr-app .head h1 { font-size: 16px; font-weight: 500; margin: 0; }
+  #zcode-cr-app .head { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #zcode-cr-app .head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
   #zcode-cr-app .tabs { display: flex; gap: 4px; background: var(--inset); padding: 3px; border-radius: 8px; }
-  #zcode-cr-app .tab { border: none; background: transparent; padding: 5px 12px; border-radius: 6px; color: var(--mut); font-size: 13px; }
+  #zcode-cr-app .tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: none; background: transparent; padding: 5px 12px; border-radius: 6px; color: var(--mut); font-size: 13px; }
+  #zcode-cr-app .tab svg { width: 14px; height: 14px; }
   #zcode-cr-app .tab.active { background: var(--panel); color: var(--tx); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
   #zcode-cr-app .spacer { flex: 1; }
   #zcode-cr-app .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--tx); }
@@ -85,6 +86,52 @@
   #zcode-cr-app .badge.fix { color: var(--org); }
   #zcode-cr-app .badge.fs { color: var(--blu); }
   #zcode-cr-app .badge.wait { color: var(--pur); }
+  #zcode-cr-app .filterbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #zcode-cr-app .searchbox { position: relative; flex: 1; min-width: 0; }
+  #zcode-cr-app .searchbox > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--mut); pointer-events: none; }
+  #zcode-cr-app .searchbox .searchinput { margin: 0; padding-left: 31px; padding-right: 30px; }
+  #zcode-cr-app .clearsearch { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--mut); padding: 4px; display: flex; }
+  #zcode-cr-app .clearsearch svg { width: 13px; height: 13px; }
+  #zcode-cr-app .filtertoggle { white-space: nowrap; }
+  #zcode-cr-app .filtertoggle.on { background: var(--sel); border-color: var(--selline); color: var(--tx); }
+  #zcode-cr-app .filtertoggle.on svg { fill: currentColor; color: var(--star); }
+  #zcode-cr-app .repo-card { position: relative; padding: 10px; }
+  #zcode-cr-app .repo-card .t { min-width: 0; }
+  #zcode-cr-app .repo-card .repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #zcode-cr-app .repo-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; color: var(--mut); margin: 3px 0 8px 26px; }
+  #zcode-cr-app .repo-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-left: 26px; font-size: 11px; color: var(--mut); }
+  #zcode-cr-app .more { position: relative; margin-left: auto; flex: none; }
+  #zcode-cr-app .more > summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--mut); cursor: pointer; }
+  #zcode-cr-app .more > summary::-webkit-details-marker { display: none; }
+  #zcode-cr-app .more > summary:hover, #zcode-cr-app .more[open] > summary { background: var(--inset); color: var(--tx); }
+  #zcode-cr-app .menu-pop { position: absolute; right: 0; top: 30px; z-index: 4; min-width: 156px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.28); }
+  #zcode-cr-app .menu-pop button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-radius: 5px; background: transparent; padding: 7px 9px; text-align: left; font-size: 12px; }
+  #zcode-cr-app .menu-pop button:hover { background: var(--inset); }
+  #zcode-cr-app .menu-pop button.danger { color: var(--red); }
+  #zcode-cr-app .menu-pop svg { width: 14px; height: 14px; }
+  #zcode-cr-app .group-title { display: flex; align-items: center; gap: 6px; padding: 6px 5px; color: var(--mut); font-size: 11px; }
+  #zcode-cr-app .iconadd { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--tx); flex: none; }
+  #zcode-cr-app .iconadd:hover { background: var(--inset); border-color: var(--selline); }
+  #zcode-cr-app .iconadd svg { width: 14px; height: 14px; }
+  #zcode-cr-app .group-title svg { width: 13px; height: 13px; }
+  #zcode-cr-app .auto-note { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 10px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--mut); font-size: 11px; }
+  #zcode-cr-app .batch-scroll { max-height: 320px; overflow-y: auto; }
+  #zcode-cr-app .batch-group-head { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+  #zcode-cr-app .batch-group-head:first-child { margin-top: 0; }
+  #zcode-cr-app .batch-group-head .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--mut); text-align: left; }
+  #zcode-cr-app .batch-group-head button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--mut); padding: 3px 5px; border-radius: 5px; font-size: 12px; flex: none; }
+  #zcode-cr-app .batch-group-head button:hover { background: var(--inset2); color: var(--tx); }
+  #zcode-cr-app .batch-group-head svg { width: 13px; height: 13px; transition: transform .15s; }
+  #zcode-cr-app .batch-group-head button[aria-expanded="false"] svg { transform: rotate(-90deg); }
+  #zcode-cr-app .auto-note svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
+  #zcode-cr-app .tree-item { margin-left: 14px; }
+  #zcode-cr-app .wt-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #zcode-cr-app .wt-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; }
+  #zcode-cr-app .empty-icon { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--inset); margin: 0 auto 10px; }
+  #zcode-cr-app .empty-title { color: var(--tx); font-weight: 500; margin-bottom: 4px; }
+  #zcode-cr-app .empty-desc { max-width: 360px; margin: 0 auto; font-size: 12px; }
+  #zcode-cr-app .spin { animation: zcr-spin .8s linear infinite; }
+  @keyframes zcr-spin { to { transform: rotate(360deg); } }
   #zcode-cr-app .reply { background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0 8px 26px; font-size: 12px; }
   #zcode-cr-app .reply .ch { display: flex; align-items: center; gap: 6px; color: var(--mut); flex-wrap: wrap; }
   #zcode-cr-app .planmeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -153,10 +200,11 @@
   @media (max-width: 720px) {
     #zcode-cr-app .win { flex-direction: column; }
     #zcode-cr-app .head { flex-wrap: wrap; gap: 8px; }
-    #zcode-cr-app .head h1 { flex: 1; }
     #zcode-cr-app .head .tabs { order: 5; width: 100%; }
-    #zcode-cr-app .head .tabs .tab { flex: 1; }
-    #zcode-cr-app .head .spacer { display: none; }
+    #zcode-cr-app .head .tabs .tab { flex: 1; padding-left: 6px; padding-right: 6px; }
+    #zcode-cr-app .head-actions { margin-left: auto; }
+    #zcode-cr-app .filterbar { flex-wrap: wrap; }
+    #zcode-cr-app .filterbar .searchbox { min-width: 180px; }
     #zcode-cr-app .side { width: 100%; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--line); }
     #zcode-cr-app .projlabel, #zcode-cr-app .side .proj { display: none; }
     #zcode-cr-app .body { flex-direction: column; }
@@ -179,14 +227,14 @@
     </aside>
     <div class="main">
       <header class="head">
-        <h1 id="zcr-title">审查</h1>
         <div class="tabs" id="zcr-modes" role="tablist" aria-label="评审对象">
-          <button class="tab active" type="button" data-mode="repos" aria-selected="true">按仓库</button>
-          <button class="tab" type="button" data-mode="projects" aria-selected="false">按项目</button>
+          <button class="tab active" type="button" role="tab" data-mode="repos" aria-selected="true" tabindex="0"><i data-lucide="folder-git-2" aria-hidden="true"></i>按仓库</button>
+          <button class="tab" type="button" role="tab" data-mode="worktrees" aria-selected="false" tabindex="-1"><i data-lucide="git-branch" aria-hidden="true"></i>按 worktree</button>
+          <button class="tab" type="button" role="tab" data-mode="sessions" aria-selected="false" tabindex="-1"><i data-lucide="message-square-text" aria-hidden="true"></i>按会话</button>
         </div>
-        <div class="spacer"></div>
-        <button class="btn" type="button" id="zcr-addlink"><i data-lucide="link" aria-hidden="true"></i>评审链接</button>
-        <button class="btn ghost" type="button" aria-label="刷新"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+        <div class="head-actions">
+          <button class="btn ghost" type="button" id="zcr-refresh" aria-label="刷新当前列表"><i data-lucide="refresh-cw" aria-hidden="true"></i><span>刷新</span></button>
+        </div>
       </header>
       <div class="body">
         <div class="list" id="zcr-list"></div>
@@ -196,36 +244,28 @@
   </div>
 
   <div class="overlay" id="zcr-link-overlay" hidden>
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="评审外部 PR / 仓库">
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="添加仓库">
       <div class="dlg-body">
-        <h2>评审外部 PR / 仓库</h2>
-        <div class="dlg-sub">别人发来的链接。只读评审不加进项目、不克隆、不改代码；会话与评审记录保存在本机。要修才克隆。</div>
-        <input class="urlinput" id="zcr-url" type="text" value="github.com/acme/payments-api/pull/418" aria-label="PR 或仓库链接" />
+        <h2>添加仓库</h2>
+        <div class="dlg-sub">粘贴仓库地址，加入左侧列表；MR 评审请在会话里贴链接或走 Git 中心。</div>
+        <input class="urlinput" id="zcr-url" type="text" value="git.n.xiaomi.com/mit/hr/hr-basic/hrod/hrod-common" aria-label="仓库地址" />
         <div class="parsed" id="zcr-parsed">
           <div class="parsed-top">
-            <div class="parsed-ico"><i data-lucide="git-pull-request" aria-hidden="true"></i></div>
+            <div class="parsed-ico"><i data-lucide="folder-git-2" aria-hidden="true"></i></div>
             <div>
-              <div class="parsed-title" id="zcr-parsed-title">acme/payments-api #418</div>
-              <div class="parsed-meta" id="zcr-parsed-meta">Fix idempotency key for retries · <span style="color:var(--grn)">+412</span> <span style="color:var(--red)">−88</span> · 7 个文件</div>
+              <div class="parsed-title" id="zcr-parsed-title">hrod-common</div>
+              <div class="parsed-meta" id="zcr-parsed-meta">仓库地址 · 加入左侧仓库列表</div>
             </div>
           </div>
-          <div class="wfrow">
-            <i data-lucide="workflow" aria-hidden="true"></i>
-            <span class="small">评审工作流</span>
-            <select class="wfselect" aria-label="评审工作流"><option>内置默认（review）</option><option>技能：cross-cr</option><option>技能：code-review-ocr</option></select>
-            <span class="small muted">并入首条输入</span>
-          </div>
           <div class="actionrow">
-            <button class="btn pri" type="button" id="zcr-readonly"><i data-lucide="eye" aria-hidden="true"></i>只读评审</button>
-            <button class="btn" type="button" id="zcr-clone"><i data-lucide="download" aria-hidden="true"></i>克隆并评审</button>
+            <button class="btn pri" type="button" id="zcr-link-go"><i data-lucide="folder-plus" aria-hidden="true"></i><span id="zcr-link-go-text">添加仓库</span></button>
             <div class="spacer"></div>
-            <span class="small muted">免 clone · 不改代码</span>
+            <span class="small muted">只加地址，不发起评审</span>
           </div>
         </div>
-        <div class="note"><i data-lucide="info" aria-hidden="true"></i><span>评审记录归到工作台对应对象下（点该对象即加载已有问题状态）；评论发布直接用这个 PR 的 ref，不依赖当前工作区。</span></div>
       </div>
       <div class="dlg-foot">
-        <span>入口：审查页「评审链接」/ 会话里直接贴链接 / Git 中心</span>
+        <span>MR 评审入口：会话贴链接 / Git 中心</span>
         <div class="spacer"></div>
         <button class="btn" type="button" id="zcr-link-close">关闭</button>
       </div>
@@ -251,7 +291,8 @@
           <label class="switch" style="color:var(--tx)"><input type="radio" name="zcr-start-scope" value="branch-diff" />改动的所有内容（分支 diff）</label>
           <div class="small muted">问题会按目录 / 仓库归属分散，回到各目录详情处理。</div>
         </div>
-        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:12px"><i data-lucide="workflow" aria-hidden="true"></i><span class="small">工作流</span><select class="wfselect" id="zcr-start-workflow" aria-label="评审工作流"><option>内置默认（review）</option></select><span class="small muted">评审执行流程</span></div>
+        <div class="wfrow" id="zcr-start-project-row" style="border:1px solid var(--line);border-radius:10px;margin-top:12px"><i data-lucide="folder-git-2" aria-hidden="true"></i><span class="small">会话项目</span><select class="wfselect" id="zcr-start-project" aria-label="新建会话所属项目"></select><span class="small muted">新建会话归属的项目</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="workflow" aria-hidden="true"></i><span class="small">工作流</span><select class="wfselect" id="zcr-start-workflow" aria-label="评审工作流"><option>内置默认（review）</option></select><span class="small muted">评审执行流程</span></div>
         <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="puzzle" aria-hidden="true"></i><span class="small">技能</span><select class="wfselect" id="zcr-start-skill" aria-label="评审技能"><option>不使用</option><option>技能：cross-cr</option><option>技能：code-review-ocr</option></select><span class="small muted">并入评审首条输入</span></div>
         <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="plug" aria-hidden="true"></i><span class="small">ACP</span><select class="wfselect" id="zcr-start-acp" aria-label="ACP 后端"><option>内置 Agent</option><option>ACP：qoder</option><option>ACP：claude-code</option></select><span class="small muted">会话主 agent 执行端</span></div>
         <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="cpu" aria-hidden="true"></i><span class="small">模型</span><select class="wfselect" id="zcr-start-model" aria-label="会话模型"><option>默认模型</option><option>kimi-k3.1-pro</option><option>claude-sonnet-4-5</option><option>gpt-5-codex</option></select><i data-lucide="brain" aria-hidden="true" style="margin-left:12px"></i><span class="small">思考程度</span><select class="wfselect" id="zcr-start-thinking" aria-label="思考程度"></select></div>
@@ -349,6 +390,54 @@
       </div>
     </div>
   </div>
+
+  <div class="overlay" id="zcr-batch-overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="批量 CR" style="max-width:640px">
+      <div class="dlg-body">
+        <h2>批量 CR</h2>
+        <div class="dlg-sub" id="zcr-batch-sub"></div>
+        <div class="searchbox" style="margin-bottom:10px"><i data-lucide="search" aria-hidden="true"></i><input class="searchinput" id="zcr-batch-search" type="text" placeholder="搜索仓库 / MR 标题 / 编号…" aria-label="搜索 MR"></div>
+        <div class="confirm-box batch-scroll" id="zcr-batch-mrs" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:12px"><i data-lucide="folder-git-2" aria-hidden="true"></i><span class="small">会话项目</span><select class="wfselect" id="zcr-batch-project" aria-label="新建会话所属项目"></select><span class="small muted">本次批量各 MR 的新会话统一归属</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="workflow" aria-hidden="true"></i><span class="small">工作流</span><select class="wfselect" id="zcr-batch-workflow" aria-label="评审工作流"></select><span class="small muted">并入首条输入</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="puzzle" aria-hidden="true"></i><span class="small">技能</span><select class="wfselect" id="zcr-batch-skill" aria-label="评审技能"></select><span class="small muted">并入评审首条输入</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="plug" aria-hidden="true"></i><span class="small">ACP</span><select class="wfselect" id="zcr-batch-acp" aria-label="ACP 后端"></select><span class="small muted">会话主 agent 执行端</span></div>
+        <div class="wfrow" style="border:1px solid var(--line);border-radius:10px;margin-top:8px"><i data-lucide="cpu" aria-hidden="true"></i><span class="small">模型</span><select class="wfselect" id="zcr-batch-model" aria-label="评审模型"></select><i data-lucide="brain" aria-hidden="true" style="margin-left:12px"></i><span class="small">思考程度</span><select class="wfselect" id="zcr-batch-thinking" aria-label="思考程度"></select></div>
+        <div class="note"><i data-lucide="info" aria-hidden="true"></i><span>可跨仓库多选；每个 MR 独立发起评审会话，CR 结果分别写回各自的 MR。</span></div>
+      </div>
+      <div class="dlg-foot">
+        <span id="zcr-batch-hint">已选 0 个 MR</span>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="zcr-batch-cancel">取消</button>
+        <button class="btn pri" type="button" id="zcr-batch-confirm" disabled><i data-lucide="list-checks" aria-hidden="true"></i>开始批量 CR</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="zcr-merge-overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="合并冲突" style="max-width:560px">
+      <div class="dlg-body">
+        <h2>合并冲突</h2>
+        <div class="dlg-sub" id="zcr-merge-sub"></div>
+        <div class="confirm-box">
+          <div class="small muted">冲突文件</div>
+          <div id="zcr-merge-files" style="margin-top:6px;font-family:ui-monospace,monospace;font-size:12px"></div>
+        </div>
+        <div id="zcr-merge-ai-box" hidden style="margin-top:12px">
+          <div class="small muted" style="margin-bottom:6px">给 AI 的补充说明（可选）</div>
+          <textarea class="planedit" id="zcr-merge-prompt" placeholder="例如：以我的分支为准；保留双方的日志改动；合并后跑相关测试…"></textarea>
+        </div>
+        <div class="note"><i data-lucide="sparkles" aria-hidden="true"></i><span>AI 合并会新开一个窗口处理冲突，完成后回到这里确认结果；不会自动删除 worktree。</span></div>
+      </div>
+      <div class="dlg-foot">
+        <span id="zcr-merge-hint">冲突由你决定怎么处理</span>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="zcr-merge-abort">放弃合并</button>
+        <button class="btn" type="button" id="zcr-merge-ai"><i data-lucide="sparkles" aria-hidden="true"></i>让 AI 合并</button>
+        <button class="btn pri" type="button" id="zcr-merge-ai-confirm" hidden><i data-lucide="check" aria-hidden="true"></i>新开窗口执行</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -361,17 +450,22 @@
   var records = [
     { id: "r1", label: "MR", badge: "mr", title: "hrod-ng MR!128", desc: "修复登录校验 · 已评审", repo: "hrod-ng", mr: "!128", mrTitle: "修复登录校验", handlingMode: "pub", ctxPct: 74 },
     { id: "r2", label: "本地", badge: "local", local: true, title: "本地未暂存", desc: "GitPane 重构 · 已评审", repo: "ZCode", mr: null, mrTitle: "GitPane 重构（本地 diff）", handlingMode: "fix", ctxPct: 46 },
-    { id: "r3", label: "外部", badge: "ext", title: "payments-api #418", desc: "外部链接 · 已评审", repo: "payments-api", mr: "#418", mrTitle: "Fix idempotency key for retries", handlingMode: "pub", canFix: false, ctxPct: 31 }
+    { id: "r3", label: "外部", badge: "ext", title: "payments-api #418", desc: "外部链接 · 已评审", repo: "payments-api", mr: "#418", mrTitle: "Fix idempotency key for retries", handlingMode: "pub", canFix: false, ctxPct: 31 },
+    { id: "r4", origin: "session", originSessionId: "s1", sessionTitle: "创建一个 md 文件", label: "会话", badge: "wait", title: "ZCode · 本地变更", desc: "会话内 Git 中心发起 · 已评审", repo: "ZCode", mr: null, mrTitle: "本地变更（未提交）", local: true, handlingMode: "fix", ctxPct: 22 },
+    { id: "r5", origin: "session", originSessionId: "s2", sessionTitle: "修复登录态刷新", label: "会话", badge: "wait", title: "hrod-ng !128", desc: "会话内 Git 中心发起 · 评审中", repo: "hrod-ng", mr: "!128", mrTitle: "修复登录校验", handlingMode: "pub", ctxPct: 18 }
   ];
+  // 仓库分组名单：显式维护，空分组也渲染（否则新建分组无处安放）。
+  var repoGroupNames = ["常用", "业务仓库"];
   var repos = [
-    { id: "zcode", name: "ZCode", kind: "本地", path: "D:/workspace/ZCode", starred: true, mrs: [
+    { id: "zcode", name: "ZCode", kind: "本地", group: "常用", path: "D:/workspace/ZCode", starred: true, running: 1, mrs: [
       { num: "#1024", title: "任务列表 v2 排序与分页", add: 320, del: 90, files: 12, git: 2, cr: 3, starred: true },
       { num: "#1023", title: "Git 中心评审对象选择器", add: 210, del: 40, files: 6, git: 0, cr: 1, starred: false }
     ]},
-    { id: "hrod", name: "hrod-ng", kind: "远程", path: "git.n.xiaomi.com/mit/hr/hr-basic/hrod/hrod-ng", starred: false, mrs: [
-      { num: "!128", title: "修复登录校验", add: 88, del: 23, files: 4, git: 2, cr: 3, starred: false },
-      { num: "!127", title: "重构权限模块", add: 412, del: 188, files: 15, git: 5, cr: 0, starred: true },
-      { num: "!126", title: "升级依赖与 CI", add: 56, del: 30, files: 3, git: 0, cr: 0, starred: false }
+    { id: "hrod", name: "hrod-ng", kind: "远程", group: "业务仓库", path: "git.n.xiaomi.com/mit/hr/hr-basic/hrod/hrod-ng", starred: false, running: 0, mrs: [
+      { num: "!128", title: "Z", add: 88, del: 23, files: 4, git: 2, cr: 3, starred: false },
+      { num: "!127", title: "A", add: 412, del: 188, files: 15, git: 5, cr: 0, starred: true },
+      { num: "!126", title: "M", add: 56, del: 30, files: 3, git: 0, cr: 0, starred: false },
+      { num: "!125", title: "R", add: 120, del: 45, files: 6, git: 1, cr: 0, starred: false }
     ]}
   ];
   var projects = [
@@ -383,6 +477,16 @@
     { id: "hrod", name: "hrod 项目", repos: [
       { name: "hrod-ng", kind: "主工作树", add: 88, del: 23, changed: true },
       { name: "hrod-common", kind: "主工作树", add: 12, del: 4, changed: true }
+    ]}
+  ];
+  // worktree 与会话均由已有任务 / 会话运行时自动生成，不提供「评审链接」入口。
+  var worktreeProjects = [
+    { id: "zcode", name: "ZCode", items: [
+      { id: "wt1", repoId: "zcode", repo: "ZCode", task: "会话内纵向运行卡（ACP 时间线）", branch: "feat/acp-agent", path: ".zcode/worktrees/feat-acp-agent", target: "main", ahead: 6, dirty: true, issues: 3 },
+      { id: "wt2", repoId: "zcode", repo: "ZCode", task: "审查中心三 tab 导航重构", branch: "fix/review-center", path: ".zcode/worktrees/fix-review-center", target: "main", ahead: 0, dirty: false, issues: 0 }
+    ]},
+    { id: "hrod", name: "hrod 项目", items: [
+      { id: "wt3", repoId: "hrod", repo: "hrod-ng", task: "登录态刷新修复", branch: "feat/login-check", path: ".zcode/worktrees/feat-login-check", target: "develop", ahead: 2, dirty: false, issues: 2 }
     ]}
   ];
   // disp = 评审时的处置意向：fix 需自己修复 / pub 需发布评论（与 state 修复进度正交）。
@@ -451,7 +555,7 @@
     { file: "src/git/gitChangeSource.ts", add: 90, del: 20 },
     { file: "src/git/DiffViewer.tsx", add: 50, del: 10 }
   ];
-  var reviewed = { r1: true, r2: true, r3: true };
+  var reviewed = { r1: true, r2: true, r3: true, r4: true };
   var WORKFLOWS = ["内置默认（review）"];
   var SKILLS = ["不使用", "技能：cross-cr", "技能：code-review-ocr"];
   var ACPS = ["内置 Agent", "ACP：qoder", "ACP：claude-code"];
@@ -477,7 +581,7 @@
   var repoConfigs = { hrod: { workflow: WORKFLOWS[0], skill: "技能：cross-cr", acp: ACPS[0], model: MODELS[0], thinking: "默认思考", customPrompt: "" } };
   var projectConfigs = {};
   var PROBLEM_PAGE_SIZE = 5;
-  var state = { mode: "repos", repo: "hrod", project: "zcode", detailRecord: null, sub: "diff", runningFor: null, filter: "all", fixTargets: [], fixDrafts: [], replyFor: null, planTarget: null, repoQuery: "", repoStarOnly: false, mrQuery: "", mrStarOnly: false, findingPage: 1, commentPage: 1, startTargetId: null };
+  var state = { mode: "repos", repo: "hrod", project: "zcode", worktreeProject: "", sessionProject: "", selectedWorktree: null, mergeWt: null, detailRecord: null, sub: "diff", runningFor: "r5", refreshing: false, filter: "all", fixTargets: [], fixDrafts: [], replyFor: null, planTarget: null, repoQuery: "", repoStarOnly: false, mrQuery: "", mrStarOnly: false, findingPage: 1, commentPage: 1, startTargetId: null, batchQuery: "", batchCollapsed: {} };
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function icons() { if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } }); }
@@ -498,41 +602,92 @@
       var on = t.getAttribute("data-mode") === state.mode;
       t.classList.toggle("active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
+      t.setAttribute("tabindex", on ? "0" : "-1");
     });
+    // 链接入口在仓库左列头部；worktree 与会话由运行时自动归集，不渲染该入口。
+    var refresh = root.querySelector("#zcr-refresh");
+    refresh.disabled = state.refreshing;
+    refresh.querySelector("span").textContent = state.refreshing ? "刷新中" : "刷新";
+    var refreshIcon = refresh.querySelector("svg");
+    if (refreshIcon) refreshIcon.classList.toggle("spin", state.refreshing);
+  }
+
+  function emptyState(icon, title, desc, action) {
+    return '<div class="empty"><div class="empty-icon"><i data-lucide="' + icon + '" aria-hidden="true"></i></div><div class="empty-title">' + title + '</div><div class="empty-desc">' + desc + '</div>' + (action || "") + '</div>';
+  }
+  function searchControl(id, value, placeholder, label) {
+    return '<div class="searchbox"><i data-lucide="search" aria-hidden="true"></i><input class="searchinput" id="' + id + '" type="text" placeholder="' + placeholder + '" value="' + esc(value) + '" aria-label="' + label + '">' + (value ? '<button class="clearsearch" type="button" data-clear-search="' + id + '" aria-label="清空搜索"><i data-lucide="x" aria-hidden="true"></i></button>' : "") + '</div>';
   }
 
   function renderList() {
     var h = "";
     if (state.mode === "repos") {
-      h = '<div class="listhead"><span>仓库 · ' + repos.length + '</span><span class="small muted">添加仓库走右上「评审链接」</span></div>';
-      h += '<input class="searchinput" id="zcr-repo-search" type="text" placeholder="搜索仓库名 / 路径…" value="' + esc(state.repoQuery) + '" aria-label="搜索仓库">';
-      h += '<label class="switch" style="margin-bottom:8px"><input type="checkbox" id="zcr-repo-staronly"' + (state.repoStarOnly ? " checked" : "") + '>只看标星</label>';
+      h = '<div class="listhead"><span>仓库 · ' + repos.length + '</span><span style="flex:1"></span><button class="iconadd" type="button" data-newgroup aria-label="新建分组" title="新建分组"><i data-lucide="folder-plus" aria-hidden="true"></i></button><button class="iconadd" type="button" id="zcr-addlink" aria-label="粘贴评审链接添加仓库"><i data-lucide="plus" aria-hidden="true"></i></button></div>';
+      h += '<div class="filterbar">' + searchControl("zcr-repo-search", state.repoQuery, "搜索仓库名 / 路径…", "搜索仓库") + '<button class="btn xs filtertoggle' + (state.repoStarOnly ? ' on' : '') + '" type="button" id="zcr-repo-staronly" aria-pressed="' + state.repoStarOnly + '"><i data-lucide="star" aria-hidden="true"></i>标星</button></div>';
       var q = state.repoQuery.trim().toLowerCase();
       var rs = repos.filter(function (rp) { return (!q || rp.name.toLowerCase().indexOf(q) >= 0 || rp.path.toLowerCase().indexOf(q) >= 0) && (!state.repoStarOnly || rp.starred); });
       rs.sort(function (a, b) { return (b.starred ? 1 : 0) - (a.starred ? 1 : 0); });
-      if (!rs.length) h += '<div class="empty" style="padding:20px">无匹配仓库</div>';
-      rs.forEach(function (rp) {
-        h += '<div class="card' + (state.repo === rp.id ? ' sel' : '') + '" data-repo="' + rp.id + '"><div class="t"><button class="star' + (rp.starred ? ' on' : '') + '" type="button" data-starr="' + rp.id + '" aria-label="标星"><i data-lucide="star" aria-hidden="true"></i></button><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(rp.name) + '<span class="badge">' + rp.kind + '</span><button class="btn xs" type="button" data-cfgrepo="' + rp.id + '" style="margin-left:auto"><i data-lucide="settings-2" aria-hidden="true"></i>编辑 CR</button></div><div class="d">' + esc(rp.path) + '</div></div>';
+      if (!rs.length) {
+        h += emptyState("search-x", "没有匹配的仓库", "调整搜索或关闭标星筛选。", '<button class="btn xs" type="button" id="zcr-clear-repo-filters" style="margin-top:12px">清除筛选</button>');
+      }
+      var groups = repoGroupNames.slice();
+      rs.forEach(function (rp) { var name = rp.group || "未分组"; if (name !== "未分组" && groups.indexOf(name) < 0) groups.push(name); });
+      // 未分组段垫底：无 group 字段或 group 为「未分组」的仓库都不能静默消失。
+      if (rs.some(function (rp) { return (rp.group || "未分组") === "未分组"; }) && groups.indexOf("未分组") < 0) groups.push("未分组");
+      groups.forEach(function (groupName) {
+        h += '<div class="group-title"><i data-lucide="chevron-down" aria-hidden="true"></i><span>' + esc(groupName) + '</span><span>' + rs.filter(function (rp) { return (rp.group || "未分组") === groupName; }).length + '</span></div>';
+        rs.filter(function (rp) { return (rp.group || "未分组") === groupName; }).forEach(function (rp) {
+          var groupItems = repoGroupNames.map(function (name) { return '<button type="button" data-setgroup="' + esc(rp.id) + '|' + esc(name) + '"><i data-lucide="folder-input" aria-hidden="true"></i>' + esc(name) + '</button>'; }).join("");
+          h += '<div class="card repo-card' + (state.repo === rp.id ? ' sel' : '') + '" data-repo="' + rp.id + '" role="button" tabindex="0"><div class="t"><button class="star' + (rp.starred ? ' on' : '') + '" type="button" data-starr="' + rp.id + '" aria-label="' + (rp.starred ? '取消标星' : '标星') + '"><i data-lucide="star" aria-hidden="true"></i></button><span class="repo-name">' + esc(rp.name) + '</span><details class="more" data-repo-menu><summary aria-label="仓库操作"><i data-lucide="more-horizontal" aria-hidden="true"></i></summary><div class="menu-pop"><button type="button" data-cfgrepo="' + rp.id + '"><i data-lucide="settings-2" aria-hidden="true"></i>编辑 CR</button><div class="small muted" style="padding:4px 9px 2px">移动到分组</div>' + groupItems + '<button type="button" data-newgroup-for="' + rp.id + '"><i data-lucide="folder-plus" aria-hidden="true"></i>＋ 新建分组…</button>' + (rp.kind === "远程" ? '<button class="danger" type="button" data-rmrepo="' + rp.id + '"><i data-lucide="trash-2" aria-hidden="true"></i>移除仓库</button>' : '') + '</div></details></div><div class="repo-path">' + esc(rp.path) + '</div><div class="repo-meta">' + (rp.running ? '<span class="badge mr">评审中 ' + rp.running + '</span>' : '') + '<span>开放 MR ' + rp.mrs.length + '</span></div></div>';
+        });
       });
       listEl.innerHTML = h;
-      listEl.querySelectorAll("[data-repo]").forEach(function (el) { el.addEventListener("click", function () { state.repo = el.getAttribute("data-repo"); state.detailRecord = null; state.mrQuery = ""; render(); }); });
+      listEl.querySelectorAll("[data-repo]").forEach(function (el) {
+        function select() { state.repo = el.getAttribute("data-repo"); state.detailRecord = null; state.mrQuery = ""; render(); }
+        el.addEventListener("click", select);
+        el.addEventListener("keydown", function (e) { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(); } });
+      });
       listEl.querySelectorAll("[data-starr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var rp = repos.filter(function (x) { return x.id === el.getAttribute("data-starr"); })[0]; rp.starred = !rp.starred; render(); }); });
-      listEl.querySelectorAll("[data-cfgrepo]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("repo", el.getAttribute("data-cfgrepo")); }); });
-      listEl.querySelectorAll("[data-cfgproj]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("project", el.getAttribute("data-cfgproj")); }); });
-      var so = listEl.querySelector("#zcr-repo-staronly"); if (so) so.addEventListener("change", function () { state.repoStarOnly = so.checked; render(); });
+      listEl.querySelectorAll("[data-repo-menu]").forEach(function (el) {
+        el.addEventListener("click", function (e) { e.stopPropagation(); });
+        el.addEventListener("toggle", function () { if (el.open) listEl.querySelectorAll("[data-repo-menu]").forEach(function (other) { if (other !== el) other.open = false; }); });
+      });
+      listEl.querySelectorAll("[data-cfgrepo]").forEach(function (el) { el.addEventListener("click", function () { openConfigDialog("repo", el.getAttribute("data-cfgrepo")); }); });
+      var add = listEl.querySelector("#zcr-addlink"); if (add) add.addEventListener("click", openLink);
+      listEl.querySelectorAll("[data-setgroup]").forEach(function (el) { el.addEventListener("click", function () { var parts = el.getAttribute("data-setgroup").split("|"); var rp = repos.filter(function (x) { return x.id === parts[0]; })[0]; if (rp) { rp.group = parts[1]; render(); } }); });
+      listEl.querySelectorAll("[data-newgroup-for]").forEach(function (el) { el.addEventListener("click", function () { var id = el.getAttribute("data-newgroup-for"); var name = window.prompt("新建分组名："); if (name && name.trim()) { var trimmed = name.trim(); if (repoGroupNames.indexOf(trimmed) < 0) repoGroupNames.push(trimmed); var rp = repos.filter(function (x) { return x.id === id; })[0]; if (rp) rp.group = trimmed; } render(); }); });
+      listEl.querySelectorAll("[data-newgroup]").forEach(function (el) { el.addEventListener("click", function () { var name = window.prompt("新建分组名："); if (name && name.trim() && repoGroupNames.indexOf(name.trim()) < 0) repoGroupNames.push(name.trim()); render(); }); });
+      listEl.querySelectorAll("[data-rmrepo]").forEach(function (el) { el.addEventListener("click", function () { var id = el.getAttribute("data-rmrepo"); var rp = repos.filter(function (x) { return x.id === id; })[0]; if (window.confirm("从原型中移除 " + rp.name + "？")) { repos.splice(repos.indexOf(rp), 1); if (state.repo === id && repos[0]) state.repo = repos[0].id; render(); } }); });
+      var so = listEl.querySelector("#zcr-repo-staronly"); if (so) so.addEventListener("click", function () { state.repoStarOnly = !state.repoStarOnly; render(); });
+      var clear = listEl.querySelector("#zcr-clear-repo-filters"); if (clear) clear.addEventListener("click", function () { state.repoQuery = ""; state.repoStarOnly = false; render(); });
       var si = listEl.querySelector("#zcr-repo-search"); if (si) si.addEventListener("input", function () { state.repoQuery = si.value; render(); var ni = listEl.querySelector("#zcr-repo-search"); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
-    } else {
-      h = '<div class="listhead"><span>项目 · ' + projects.length + '</span></div>';
-      projects.forEach(function (pj) {
-        var rn = pj.repos.filter(function (r) { return !r.skipped; }).length;
-        var cn = pj.repos.filter(function (r) { return r.changed; }).length;
-        var pc = projCounts(pj);
-        h += '<div class="card' + (state.project === pj.id ? ' sel' : '') + '" data-proj="' + pj.id + '"><div class="t"><i data-lucide="folder-git-2" aria-hidden="true" style="width:15px;height:15px"></i>' + esc(pj.name) + '<button class="btn xs" type="button" data-cfgproj="' + pj.id + '" style="margin-left:auto"><i data-lucide="settings-2" aria-hidden="true"></i>编辑 CR</button></div><div class="d">' + rn + ' 个仓库 · ' + cn + ' 个有变更</div><div class="d">问题 ' + pc.total + ' · <span style="color:var(--org)">未解决 ' + pc.unres + '</span> · <span style="color:var(--grn)">已解决 ' + pc.fixed + '</span></div></div>';
+    } else if (state.mode === "worktrees") {
+      // 左列只放项目：点项目 → 右侧显示该项目下的 worktree 列表（与按仓库同一操作习惯）。
+      h = '<div class="listhead"><span>项目 · ' + worktreeProjects.length + '</span></div>';
+      worktreeProjects.forEach(function (pj) {
+        h += '<div class="card' + (state.worktreeProject === pj.id ? ' sel' : '') + '" data-wtproj="' + pj.id + '" role="button" tabindex="0"><div class="t"><i data-lucide="folder-git-2" aria-hidden="true"></i><span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="' + esc(pj.name) + '">' + esc(pj.name) + '</span><span class="badge">' + pj.items.length + '</span></div><div class="d">受管 worktree</div></div>';
       });
       listEl.innerHTML = h;
-      listEl.querySelectorAll("[data-proj]").forEach(function (el) { el.addEventListener("click", function () { state.project = el.getAttribute("data-proj"); state.detailRecord = null; render(); }); });
-      listEl.querySelectorAll("[data-cfgproj]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openConfigDialog("project", el.getAttribute("data-cfgproj")); }); });
+      listEl.querySelectorAll("[data-wtproj]").forEach(function (el) { el.addEventListener("click", function () { state.worktreeProject = pjId(el); state.selectedWorktree = null; state.detailRecord = null; render(); }); });
+      function pjId(el) { return el.getAttribute("data-wtproj"); }
+    } else {
+      // 会话左列同样只放项目；找不到项目的记录归到「其他」。
+      var sessionRecords = records.filter(function (r) { return r.origin === "session"; });
+      var sessionProjectNames = [];
+      sessionRecords.forEach(function (rec) {
+        var name = sessionProjectOf(rec);
+        if (sessionProjectNames.indexOf(name) < 0) sessionProjectNames.push(name);
+      });
+      h = '<div class="listhead"><span>项目 · ' + sessionProjectNames.length + '</span></div>';
+      sessionProjectNames.forEach(function (name) {
+        var count = sessionRecords.filter(function (rec) { return sessionProjectOf(rec) === name; }).length;
+        h += '<div class="card' + (state.sessionProject === name ? ' sel' : '') + '" data-sessionproj="' + esc(name) + '" role="button" tabindex="0"><div class="t"><i data-lucide="folder-git-2" aria-hidden="true"></i><span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="' + esc(name) + '">' + esc(name) + '</span><span class="badge">' + count + '</span></div><div class="d">会话评审</div></div>';
+      });
+      listEl.innerHTML = h;
+      listEl.querySelectorAll("[data-sessionproj]").forEach(function (el) { el.addEventListener("click", function () { state.sessionProject = el.getAttribute("data-sessionproj"); state.detailRecord = null; render(); }); });
     }
+    listEl.querySelectorAll("[data-wtproj],[data-sessionproj]").forEach(function (el) { el.addEventListener("keydown", function (e) { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); el.click(); } }); });
+    listEl.querySelectorAll("[data-clear-search]").forEach(function (el) { el.addEventListener("click", function () { state.repoQuery = ""; render(); }); });
   }
 
   function pubBar(rec) {
@@ -555,12 +710,14 @@
     var rec = findRec(recId);
     if (!rec) { detailEl.innerHTML = '<div class="empty">选择一条评审记录</div>'; return; }
     var isReviewed = !!reviewed[rec.id];
-    var running = state.runningFor === rec.id;
+    var running = state.runningFor === rec.id || (state.batchRunning || []).indexOf(rec.id) >= 0;
     var backBtn = '<button class="btn ghost" type="button" id="zcr-back" aria-label="返回对象列表"><i data-lucide="arrow-left" aria-hidden="true"></i></button>';
-    var head = '<div class="dhead">' + backBtn + '<h2>' + esc(rec.title) + ' · ' + esc(rec.mrTitle) + '</h2><span class="badge ' + rec.badge + '">' + esc(rec.label) + '</span></div>';
+    var head = '<div class="dhead">' + backBtn + '<h2>' + esc(rec.title) + ' · ' + esc(rec.mrTitle) + '</h2><span class="badge ' + rec.badge + '">' + esc(rec.label) + '</span>' + (rec.origin === "session" ? '<button class="btn xs" type="button" data-open-session="' + esc(rec.originSessionId) + '" data-open-session-title="' + esc(rec.sessionTitle || "") + '"><i data-lucide="external-link" aria-hidden="true"></i>跳转原会话</button>' : '') + '</div>';
+    var mergeBar = rec.worktree ? '<div class="note" style="margin:0 0 12px;align-items:center"><i data-lucide="git-merge" aria-hidden="true"></i><span><strong>合并前质量门</strong> · 目标 ' + esc(rec.baseRef || "main") + '</span><div class="spacer"></div><button class="btn xs" type="button" id="zcr-merge-worktree">合并回主分支</button></div>' : '';
     // 详情页不再放配置编辑；配置入口收敛到仓库/项目「编辑 CR」与发起弹窗。
     var runCfg = rec.runConfig || recordBaseConfig(rec);
-    var runHint = running ? '<div class="small" style="color:var(--org);margin-bottom:12px"><i data-lucide="sparkles" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"></i> AI 评审中…（' + esc(runCfg.acp || ACPS[0]) + ' · ' + esc(runCfg.model || MODELS[0]) + ' · 思考:' + esc(runCfg.thinking || "默认思考") + (runCfg.customPrompt ? '·含自定义提示词' : '') + '）</div>' : '';
+    var runSession = running ? runningSessionOfRecord(rec) : null;
+    var runHint = running ? '<div class="small" style="color:var(--org);margin-bottom:12px;display:flex;align-items:center;gap:8px"><span style="min-width:0"><i data-lucide="sparkles" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"></i> AI 评审中…（' + esc(runCfg.acp || ACPS[0]) + ' · ' + esc(runCfg.model || MODELS[0]) + ' · 思考:' + esc(runCfg.thinking || "默认思考") + (runCfg.customPrompt ? '·含自定义提示词' : '') + '）</span><span style="flex:1"></span><button class="btn xs" type="button" data-open-session="' + esc(runSession.id) + '" data-open-session-title="' + esc(runSession.title) + '"><i data-lucide="external-link" aria-hidden="true"></i>跳转会话</button></div>' : '';
     var prob = comments.filter(function (c) { return !c.reply; });
     var gitUnres = prob.filter(function (c) { return !c.resolved; }).length;
     var gitRes = prob.length - gitUnres;
@@ -594,7 +751,7 @@
       '</div>';
     var body = "";
     if (state.sub === "diff") {
-      body += '<div class="small muted" style="margin-bottom:8px">' + (rec.mr ? 'MR diff（平台侧 patch）' : '本地工作区 diff') + ' · ' + demoDiff.length + ' 个文件</div>';
+      body += '<div class="small muted" style="margin-bottom:8px">' + (rec.mr ? 'MR diff（平台侧 patch）' : rec.worktree ? 'worktree 分支 diff · base ' + esc(rec.baseRef || "main") : '本地工作区 diff') + ' · ' + demoDiff.length + ' 个文件</div>';
       demoDiff.forEach(function (d) { body += '<div class="find" style="cursor:default"><div style="flex:1"><div class="ft" style="font-family:ui-monospace,monospace;font-size:13px">' + esc(d.file) + '</div><div class="addstat"><span class="g">+' + d.add + '</span> <span class="r">−' + d.del + '</span></div></div></div>'; });
       body += '<div class="diff"><span class="del">- if (user.role === "admin") {</span>\n<span class="add">+ if (user &amp;&amp; user.role === "admin") {</span>\n    grantAccess();\n  }</div>';
     } else if (state.sub === "comments") {
@@ -673,7 +830,8 @@
         body += pubBar(rec);
       }
     }
-    detailEl.innerHTML = head + runHint + statusBar + subs + body;
+    var projectLine = rec.sessionProject ? '<div class="small muted" style="margin:-4px 0 12px">会话归属项目：' + esc(rec.sessionProject) + '</div>' : '';
+    detailEl.innerHTML = head + mergeBar + projectLine + runHint + statusBar + subs + body;
 
     detailEl.querySelectorAll("[data-sub]").forEach(function (el) { el.addEventListener("click", function () { state.sub = el.getAttribute("data-sub"); state.filter = "all"; state.findingPage = 1; state.commentPage = 1; render(); }); });
     detailEl.querySelectorAll("[data-filter]").forEach(function (el) { el.addEventListener("click", function () { state.filter = el.getAttribute("data-filter"); state.findingPage = 1; state.commentPage = 1; render(); }); });
@@ -699,46 +857,53 @@
     var fdb = detailEl.querySelector("#zcr-fix-direct-btn"); if (fdb) fdb.addEventListener("click", function () { executeFix(checkedFindingIds("fix").map(function (id) { return { kind: "finding", id: id }; })); });
     var fpb = detailEl.querySelector("#zcr-fix-plan-btn"); if (fpb) fpb.addEventListener("click", function () { openFixFindings(checkedFindingIds("fix")); });
     var back = detailEl.querySelector("#zcr-back"); if (back) back.addEventListener("click", function () { state.detailRecord = null; render(); });
+    var merge = detailEl.querySelector("#zcr-merge-worktree"); if (merge) merge.addEventListener("click", function () { openMergeConflict(rec.worktreeId); });
+    detailEl.querySelectorAll("[data-open-session]").forEach(function (el) { el.addEventListener("click", function () { openHostSession(el.getAttribute("data-open-session"), el.getAttribute("data-open-session-title")); }); });
   }
 
   function renderRepoMRList() {
-    var rp = repos.filter(function (r) { return r.id === state.repo; })[0];
-    var h = '<div class="dhead"><h2>' + esc(rp.name) + ' · 评审对象</h2><span class="badge">' + rp.kind + '</span><span class="small muted">' + esc(rp.path) + '</span></div>';
-    if (rp.kind === "本地") {
-      h += '<div class="card" data-localrepo="' + rp.id + '" style="cursor:pointer"><div class="t"><i data-lucide="file-diff" aria-hidden="true" style="width:15px;height:15px"></i>本地未提交变更<span class="badge local">来源</span><button class="btn xs" type="button" data-localcr="' + esc(rp.id) + '" style="margin-left:auto"><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button></div><div class="d">未暂存 diff · 发起 CR → 自己修复，不发表评论（无 MR）</div></div>';
-    }
-    h += '<div class="listhead" style="padding:4px 2px 6px"><span>开放 MR</span></div>';
-    h += '<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><input class="searchinput" id="zcr-mr-search" type="text" style="margin-bottom:0;flex:1;min-width:180px" placeholder="搜索 MR 标题 / 编号…" value="' + esc(state.mrQuery) + '" aria-label="搜索 MR"><label class="switch" style="flex:none"><input type="checkbox" id="zcr-mr-staronly"' + (state.mrStarOnly ? " checked" : "") + '>只看标星</label></div>';
+    var rp = repos.filter(function (r) { return r.id === state.repo; })[0] || repos[0];
+    var h = '<div class="dhead" style="align-items:flex-start"><div style="min-width:0"><h2>' + esc(rp.name) + '</h2><div class="small muted" style="margin-top:3px;overflow:hidden;text-overflow:ellipsis">' + esc(rp.path) + '</div></div><div class="spacer"></div><button class="btn" type="button" id="zcr-batch-open" data-testid="review-center-batch-cr"><i data-lucide="list-checks" aria-hidden="true"></i>批量 CR</button></div>';
+    // 「本地未提交变更」入口移除：该场景走会话内 Git 中心发起（S1），按仓库页只看 MR。
+    h += '<div class="listhead" style="padding:10px 2px 6px"><span>开放 MR</span><span>' + rp.mrs.length + ' 个</span></div>';
+    h += '<div class="filterbar">' + searchControl("zcr-mr-search", state.mrQuery, "搜索 MR 标题 / 编号…", "搜索 MR") + '<button class="btn xs filtertoggle' + (state.mrStarOnly ? ' on' : '') + '" type="button" id="zcr-mr-staronly" aria-pressed="' + state.mrStarOnly + '"><i data-lucide="star" aria-hidden="true"></i>只看标星</button></div>';
     var q = state.mrQuery.trim().toLowerCase();
     var ms = rp.mrs.filter(function (mr) { return (!q || mr.title.toLowerCase().indexOf(q) >= 0 || mr.num.toLowerCase().indexOf(q) >= 0) && (!state.mrStarOnly || mr.starred); });
     ms.sort(function (a, b) { return (b.starred ? 1 : 0) - (a.starred ? 1 : 0); });
-    if (!ms.length) h += '<div class="empty">无匹配 MR</div>';
+    if (!ms.length) {
+      if (!rp.mrs.length && !q && !state.mrStarOnly) h += emptyState("git-pull-request", "暂无开放 MR", "这个仓库当前没有开放的 MR。");
+      else h += emptyState("search-x", "没有匹配的 MR", "试试其他标题或编号，或清除当前筛选。", '<button class="btn xs" type="button" id="zcr-clear-mr-filters" style="margin-top:12px">清除筛选</button>');
+    }
     ms.forEach(function (mr) {
-      var badges = '<div style="display:flex;gap:6px;flex:none">' +
-        (mr.git ? '<span class="badge fix" data-tooltip="别人 CR 留下的评论，待解决">Git 评论 ' + mr.git + ' 待解决</span>' : '<span class="badge">Git 评论 0</span>') +
-        (mr.cr ? '<span class="badge mr" data-tooltip="AI / 我 CR 发现的问题，待修复">CR ' + mr.cr + ' 待修复</span>' : '<span class="badge">CR 0</span>') +
-        '</div>';
-      var star = '<button class="star' + (mr.starred ? ' on' : '') + '" type="button" data-starm="' + esc(mr.num) + '" aria-label="标星"><i data-lucide="star" aria-hidden="true"></i></button>';
-      h += '<div class="card" data-cr="' + esc(mr.num) + '" style="cursor:pointer"><div class="mrrow">' + star + '<span class="mrnum">' + esc(mr.num) + '</span><div style="flex:1;min-width:150px"><div class="t">' + esc(mr.title) + '</div><div class="addstat"><span class="g">+' + mr.add + '</span> <span class="r">−' + mr.del + '</span> <span class="muted">· ' + mr.files + ' 个文件</span></div></div>' + badges + '<button class="btn xs" type="button" data-mrcr="' + esc(mr.num) + '"><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button><span class="btn" style="pointer-events:none"><i data-lucide="arrow-right" aria-hidden="true"></i>打开</span></div></div>';
+      var badges = '<span class="badge' + (mr.git ? ' fix' : '') + '" data-tooltip="别人 CR 留下的评论，待解决">Git 评论 ' + mr.git + ' 待解决</span>' +
+        '<span class="badge' + (mr.cr ? ' mr' : '') + '" data-tooltip="AI / 我 CR 发现的问题，待修复">CR ' + mr.cr + ' 待修复</span>';
+      var star = '<button class="star' + (mr.starred ? ' on' : '') + '" type="button" data-starm="' + esc(mr.num) + '" aria-label="' + (mr.starred ? '取消标星' : '标星') + '"><i data-lucide="star" aria-hidden="true"></i></button>';
+      var mrRunning = isMrRunning(rp, mr);
+      var mrSession = mrRunningSession(rp, mr);
+      h += '<div class="card" data-cr="' + esc(mr.num) + '" role="button" tabindex="0" style="cursor:pointer"><div class="mrrow">' + star + '<span class="mrnum">' + esc(mr.num) + '</span><div style="flex:1;min-width:180px"><div class="t">' + esc(mr.title) + '</div></div>' + badges + (mrSession ? '<button class="badge mr" type="button" data-open-session="' + esc(mrSession.id) + '" data-open-session-title="' + esc(mrSession.title) + '" title="跳转到评审会话">评审中 ↗</button>' : '') + '<button class="btn xs" type="button" data-mrcr="' + esc(mr.num) + '"' + (mrRunning ? ' disabled title="评审进行中，不能重复发起"' : '') + '><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button><i data-lucide="chevron-right" aria-hidden="true" class="muted"></i></div><div class="d" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:26px"><i data-lucide="git-branch" aria-hidden="true"></i><span>' + esc(mr.author || "luyi") + ' · ' + esc(mr.head || "feature/review") + ' → ' + esc(mr.base || "main") + '</span><span class="addstat"><span class="g">+' + mr.add + '</span> <span class="r">−' + mr.del + '</span></span><span>· ' + mr.files + ' 个文件</span></div></div>';
     });
     detailEl.innerHTML = h;
     detailEl.querySelectorAll("[data-cr]").forEach(function (el) {
-      el.addEventListener("click", function () {
+      function open() {
         var num = el.getAttribute("data-cr");
         var mr = rp.mrs.filter(function (m) { return m.num === num; })[0];
-        // 工作台按 MR 加载已有问题状态：有记录则复用（不新建空记录），无才登记新评审。
-        var existing = records.filter(function (r) { return r.repo === rp.name && r.mr === num; })[0];
+        // 对象视图不复用会话发起的记录，保持一条记录一个归属。
+        var existing = records.filter(function (r) { return !r.origin && !r.worktree && r.repo === rp.name && r.mr === num; })[0];
         var id;
         if (existing) { id = existing.id; }
         else { id = "r" + Date.now(); records.unshift({ id: id, label: "MR", badge: "mr", title: rp.name + " " + num, desc: mr.title + " · 待评审", repo: rp.name, mr: num, mrTitle: mr.title }); }
         openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff"; render();
-      });
+      }
+      el.addEventListener("click", open);
+      el.addEventListener("keydown", function (e) { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } });
     });
     detailEl.querySelectorAll("[data-starm]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var mr = rp.mrs.filter(function (m) { return m.num === el.getAttribute("data-starm"); })[0]; mr.starred = !mr.starred; render(); }); });
     detailEl.querySelectorAll("[data-mrcr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); var mr = rp.mrs.filter(function (m) { return m.num === el.getAttribute("data-mrcr"); })[0]; startMRReview(rp, mr); }); });
-    detailEl.querySelectorAll("[data-localcr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); startLocalReview(rp); }); });
-    detailEl.querySelectorAll("[data-localrepo]").forEach(function (el) { el.addEventListener("click", function () { openLocalRecord(rp.name); }); });
-    var so = detailEl.querySelector("#zcr-mr-staronly"); if (so) so.addEventListener("change", function () { state.mrStarOnly = so.checked; render(); });
+    var batchBtn = detailEl.querySelector("#zcr-batch-open"); if (batchBtn) batchBtn.addEventListener("click", openBatchDialog);
+    detailEl.querySelectorAll("[data-open-session]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openHostSession(el.getAttribute("data-open-session"), el.getAttribute("data-open-session-title")); }); });
+    var so = detailEl.querySelector("#zcr-mr-staronly"); if (so) so.addEventListener("click", function () { state.mrStarOnly = !state.mrStarOnly; render(); });
+    var clear = detailEl.querySelector("#zcr-clear-mr-filters"); if (clear) clear.addEventListener("click", function () { state.mrQuery = ""; state.mrStarOnly = false; render(); });
+    detailEl.querySelectorAll("[data-clear-search]").forEach(function (el) { el.addEventListener("click", function () { state.mrQuery = ""; render(); }); });
     var si = detailEl.querySelector("#zcr-mr-search"); if (si) si.addEventListener("input", function () { state.mrQuery = si.value; render(); var ni = detailEl.querySelector("#zcr-mr-search"); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
   }
 
@@ -791,11 +956,41 @@
   }
 
   // MR 行内一键发起：定位/登记记录后直接弹窗，不先进详情页。
+  // 批量 CR 复用同一条登记路径，保证每个 MR 一条独立评审记录。
+  function ensureMrRecord(rp, mr) {
+    var existing = records.filter(function (r) { return !r.origin && !r.worktree && r.repo === rp.name && r.mr === mr.num; })[0];
+    if (existing) return existing.id;
+    var id = "r" + Date.now() + Math.random().toString(36).slice(2, 5);
+    records.unshift({ id: id, label: "MR", badge: "mr", title: rp.name + " " + mr.num, desc: mr.title + " · 待评审", repo: rp.name, mr: mr.num, mrTitle: mr.title });
+    return id;
+  }
+  // 运行中的评审不能再发起 CR：三个页签的发起入口统一按此判断禁用。
+  function isRecordRunning(id) {
+    return state.runningFor === id || (state.batchRunning || []).indexOf(id) >= 0;
+  }
+  function isMrRunning(rp, mr) {
+    // 运行中判断跨归属且不取首条：同一 MR 的任一记录（对象或会话发起）在跑都算运行中，
+    // 修复前 [0] 会被先登记的旧记录挡住，漏判运行态。
+    return records.filter(function (r) { return r.repo === rp.name && r.mr === mr.num; }).some(function (r) { return isRecordRunning(r.id); });
+  }
+  function isWorktreeRunning(wt) {
+    var existing = records.filter(function (r) { return r.worktreeId === wt.id; })[0];
+    return existing ? isRecordRunning(existing.id) : false;
+  }
+  // 运行中记录对应的会话引用：会话发起用 originSessionId，对象发起在 startReview 时生成。
+  function runningSessionOfRecord(rec) {
+    return { id: rec.originSessionId || rec.runSessionId || ("sess-" + rec.id), title: rec.sessionTitle || rec.title };
+  }
+  function mrRunningSession(rp, mr) {
+    var running = records.filter(function (r) { return r.repo === rp.name && r.mr === mr.num && isRecordRunning(r.id); })[0];
+    return running ? runningSessionOfRecord(running) : null;
+  }
+  function wtRunningSession(wt) {
+    var running = records.filter(function (r) { return r.worktreeId === wt.id && isRecordRunning(r.id); })[0];
+    return running ? runningSessionOfRecord(running) : null;
+  }
   function startMRReview(rp, mr) {
-    var existing = records.filter(function (r) { return r.repo === rp.name && r.mr === mr.num; })[0];
-    var id;
-    if (existing) { id = existing.id; }
-    else { id = "r" + Date.now(); records.unshift({ id: id, label: "MR", badge: "mr", title: rp.name + " " + mr.num, desc: mr.title + " · 待评审", repo: rp.name, mr: mr.num, mrTitle: mr.title }); }
+    var id = ensureMrRecord(rp, mr);
     openRecord(id); openStartDialog(repoConfigOf(rp.id), id);
   }
   function startLocalReview(rp) {
@@ -803,26 +998,299 @@
     openStartDialog(repoConfigOf(rp.id), state.detailRecord);
   }
 
+  // 批量 CR：一个弹窗多选 MR + 统一配置；确认后每个 MR 独立登记评审记录，结果写回各自 MR。
+  var batchOverlay = root.querySelector("#zcr-batch-overlay");
+  function refreshBatchThinking() {
+    var modelSel = root.querySelector("#zcr-batch-model");
+    var thinkSel = root.querySelector("#zcr-batch-thinking");
+    if (!modelSel || !thinkSel) return;
+    var opts = thinkingOptionsFor(modelSel.value);
+    var cur = thinkSel.value;
+    thinkSel.innerHTML = opts.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("");
+    thinkSel.value = opts.indexOf(cur) >= 0 ? cur : opts[0];
+  }
+  function batchCheckedMrs() {
+    return Array.prototype.slice.call(root.querySelectorAll("[data-batch-mr]:checked")).map(function (b) {
+      var parts = b.getAttribute("data-batch-mr").split("|");
+      return { repoId: parts[0], num: parts[1] };
+    });
+  }
+  function syncBatchConfirm() {
+    var n = batchCheckedMrs().length;
+    var confirmBtn = root.querySelector("#zcr-batch-confirm");
+    confirmBtn.innerHTML = '<i data-lucide="list-checks" aria-hidden="true"></i>开始批量 CR（' + n + '）';
+    confirmBtn.disabled = n === 0;
+    root.querySelector("#zcr-batch-hint").textContent = "已选 " + n + " 个 MR";
+  }
+  function batchGroupRows(rp) {
+    return rp.mrs.map(function (mr) {
+      var mrRunning = isMrRunning(rp, mr);
+      return '<label class="switch" style="color:var(--tx)' + (mrRunning ? ';opacity:.6' : '') + '" data-batch-row="' + esc(rp.id) + '|' + esc(mr.num) + '"><input type="checkbox" data-batch-mr="' + esc(rp.id) + '|' + esc(mr.num) + '"' + (mrRunning ? ' disabled' : '') + ' /><span>' + esc(mr.num) + ' · ' + esc(mr.title) + (mrRunning ? ' <span class="badge mr">评审中</span>' : '') + ' · <span style="color:var(--grn)">+' + mr.add + '</span> <span style="color:var(--red)">−' + mr.del + '</span></span></label>';
+    }).join("");
+  }
+  // 组头实时计数（已选 n / 总数），收起时也保持可见。
+  function syncBatchGroupMeta() {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-batch-group]"), function (head) {
+      var repoId = head.getAttribute("data-batch-group");
+      var boxes = Array.prototype.slice.call(root.querySelectorAll('[data-batch-mr^="' + repoId + '|"]'));
+      var checked = boxes.filter(function (b) { return b.checked; }).length;
+      var meta = head.querySelector("[data-batch-count]");
+      if (meta) meta.textContent = checked ? "已选 " + checked + "/" + boxes.length : boxes.length + " 个 MR";
+    });
+  }
+  function openBatchDialog() {
+    // 跨仓库选择：按仓库分组、可搜索、可整组收起、可整组全选；勾选状态在搜索/收起时保留。
+    root.querySelector("#zcr-batch-sub").textContent = "勾选要一起评审的 MR（跨仓库）";
+    state.batchQuery = "";
+    var searchInput = root.querySelector("#zcr-batch-search");
+    if (searchInput) searchInput.value = "";
+    root.querySelector("#zcr-batch-mrs").innerHTML = repos.map(function (rp) {
+      if (!rp.mrs.length) return "";
+      var collapsed = Boolean(state.batchCollapsed[rp.id]);
+      return '<div class="batch-group-head" data-batch-group="' + esc(rp.id) + '">' +
+        '<button type="button" data-batch-collapse="' + esc(rp.id) + '" aria-expanded="' + !collapsed + '" aria-label="收起或展开 ' + esc(rp.name) + '"><i data-lucide="chevron-down" aria-hidden="true"></i></button>' +
+        '<span class="gname" title="' + esc(rp.name) + '">' + esc(rp.name) + '</span>' +
+        '<span class="small muted" data-batch-count>' + rp.mrs.length + ' 个 MR</span>' +
+        '<button type="button" data-batch-all="' + esc(rp.id) + '">全选</button>' +
+        '</div><div data-batch-body="' + esc(rp.id) + '"' + (collapsed ? ' hidden' : '') + '>' + batchGroupRows(rp) + '</div>';
+    }).join("");
+    var wf = root.querySelector("#zcr-batch-workflow"); if (!wf.options.length) wf.innerHTML = WORKFLOWS.map(function (w) { return "<option>" + esc(w) + "</option>"; }).join("");
+    var sk = root.querySelector("#zcr-batch-skill"); if (!sk.options.length) sk.innerHTML = SKILLS.map(function (s) { return "<option>" + esc(s) + "</option>"; }).join("");
+    var acp = root.querySelector("#zcr-batch-acp"); if (!acp.options.length) acp.innerHTML = ACPS.map(function (a) { return "<option>" + esc(a) + "</option>"; }).join("");
+    var model = root.querySelector("#zcr-batch-model"); if (!model.options.length) model.innerHTML = MODELS.map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("");
+    // 跨仓库批量没有单一 rp；默认取当前选中仓库（或第一个仓库）所属项目。
+    var currentRepo = repos.filter(function (r) { return r.id === state.repo; })[0] || repos[0];
+    fillProjectSelect(root.querySelector("#zcr-batch-project"), currentRepo ? projectNameForRepo(currentRepo.name) : "其他");
+    refreshBatchThinking();
+    syncBatchConfirm();
+    syncBatchGroupMeta();
+    batchOverlay.hidden = false; icons();
+  }
+  root.querySelector("#zcr-batch-cancel").addEventListener("click", function () { batchOverlay.hidden = true; });
+  batchOverlay.addEventListener("click", function (e) { if (e.target === batchOverlay) batchOverlay.hidden = true; });
+  root.querySelector("#zcr-batch-mrs").addEventListener("change", function (e) { if (e.target.matches("[data-batch-mr]")) { syncBatchConfirm(); syncBatchGroupMeta(); } });
+  // 组头折叠 / 整组全选：事件代理到列表容器，重渲染不丢勾选状态。
+  root.querySelector("#zcr-batch-mrs").addEventListener("click", function (e) {
+    var collapseBtn = e.target.closest("[data-batch-collapse]");
+    if (collapseBtn) {
+      var repoId = collapseBtn.getAttribute("data-batch-collapse");
+      state.batchCollapsed[repoId] = !state.batchCollapsed[repoId];
+      var body = root.querySelector('[data-batch-body="' + repoId + '"]');
+      if (body) body.hidden = state.batchCollapsed[repoId];
+      collapseBtn.setAttribute("aria-expanded", String(!state.batchCollapsed[repoId]));
+      return;
+    }
+    var allBtn = e.target.closest("[data-batch-all]");
+    if (allBtn) {
+      var repoIdAll = allBtn.getAttribute("data-batch-all");
+      var boxes = Array.prototype.slice.call(root.querySelectorAll('[data-batch-mr^="' + repoIdAll + '|"]')).filter(function (b) { return !b.disabled; });
+      var allChecked = boxes.length > 0 && boxes.every(function (b) { return b.checked; });
+      boxes.forEach(function (b) { b.checked = !allChecked; });
+      allBtn.textContent = allChecked ? "全选" : "全不选";
+      syncBatchConfirm();
+      syncBatchGroupMeta();
+    }
+  });
+  root.querySelector("#zcr-batch-search").addEventListener("input", function () {
+    var q = this.value.trim().toLowerCase();
+    Array.prototype.forEach.call(root.querySelectorAll("[data-batch-group]"), function (head) {
+      var repoId = head.getAttribute("data-batch-group");
+      var body = root.querySelector('[data-batch-body="' + repoId + '"]');
+      if (!body) return;
+      var repoNameMatch = q && head.textContent.toLowerCase().indexOf(q) >= 0;
+      var visible = 0;
+      Array.prototype.forEach.call(body.querySelectorAll("[data-batch-row]"), function (row) {
+        var match = !q || repoNameMatch || row.textContent.toLowerCase().indexOf(q) >= 0;
+        row.hidden = Boolean(q) && !match;
+        if (match) visible++;
+      });
+      if (q) {
+        // 搜索时自动展开命中组；无命中时整组隐藏。
+        body.hidden = visible === 0;
+        head.hidden = visible === 0;
+        head.setAttribute("aria-expanded", visible === 0 ? "false" : "true");
+      } else {
+        head.hidden = false;
+        body.hidden = Boolean(state.batchCollapsed[repoId]);
+        head.setAttribute("aria-expanded", String(!state.batchCollapsed[repoId]));
+      }
+    });
+  });
+  root.querySelector("#zcr-batch-model").addEventListener("change", refreshBatchThinking);
+  root.querySelector("#zcr-batch-confirm").addEventListener("click", function () {
+    var picks = batchCheckedMrs();
+    if (!picks.length) return;
+    var cfg = defaultCrConfig();
+    cfg.workflow = root.querySelector("#zcr-batch-workflow").value;
+    cfg.skill = root.querySelector("#zcr-batch-skill").value;
+    cfg.acp = root.querySelector("#zcr-batch-acp").value;
+    cfg.model = root.querySelector("#zcr-batch-model").value;
+    cfg.thinking = root.querySelector("#zcr-batch-thinking").value;
+    var ids = picks.map(function (pick) {
+      var rp = repos.filter(function (r) { return r.id === pick.repoId; })[0];
+      var mr = rp.mrs.filter(function (m) { return m.num === pick.num; })[0];
+      var id = ensureMrRecord(rp, mr);
+      findRec(id).runConfig = cfg;
+      findRec(id).sessionProject = root.querySelector("#zcr-batch-project").value;
+      var batchRec = findRec(id);
+      batchRec.runSessionId = batchRec.runSessionId || ("sess-" + id);
+      batchRec.runSessionTitle = batchRec.sessionTitle || batchRec.title;
+      return id;
+    });
+    batchOverlay.hidden = true;
+    state.batchRunning = ids; render();
+    setTimeout(function () {
+      ids.forEach(function (id) { reviewed[id] = true; var rec = findRec(id); if (rec) rec.desc = rec.desc.replace("待评审", "已评审"); });
+      state.batchRunning = null; render();
+    }, 1500);
+  });
+
   // 本地未提交变更是仓库/项目的一种变更来源（不是独立对象页签）：加载已有本地记录，无则登记。
   function openLocalRecord(repoName) {
-    var existing = records.filter(function (r) { return r.local && !r.kind && r.repo === repoName; })[0];
+    var existing = records.filter(function (r) { return r.local && !r.origin && !r.worktree && !r.kind && r.repo === repoName; })[0];
     var id;
     if (existing) { id = existing.id; }
     else { id = "r" + Date.now(); records.unshift({ id: id, local: true, label: "本地", badge: "local", title: repoName + " 本地未暂存", desc: repoName + " 工作区 · 待评审", repo: repoName, mr: null, mrTitle: "本地变更（未提交）", handlingMode: "fix" }); }
     openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff"; render();
   }
 
+  function findWorktree(id) {
+    for (var p = 0; p < worktreeProjects.length; p++) {
+      var project = worktreeProjects[p];
+      var item = project.items.filter(function (wt) { return wt.id === id; })[0];
+      if (item) return { project: project, item: item };
+    }
+    return null;
+  }
+  function ensureWorktreeRecord(found) {
+    var wt = found.item;
+    var existing = records.filter(function (r) { return r.worktreeId === wt.id; })[0];
+    if (existing) return existing;
+    var rec = { id: "r" + Date.now(), worktree: true, worktreeId: wt.id, local: true, label: "worktree", badge: "proj", title: wt.branch, desc: wt.repo + " · " + wt.target, repo: wt.repo, mr: null, mrTitle: "分支差异（vs " + wt.target + "）", baseRef: wt.target, handlingMode: "fix" };
+    records.unshift(rec);
+    return rec;
+  }
+  function selectWorktree(id) {
+    var found = findWorktree(id);
+    if (!found) return;
+    var rec = ensureWorktreeRecord(found);
+    state.worktreeProject = found.project.id;
+    state.selectedWorktree = id;
+    openRecord(rec.id);
+    state.sub = reviewed[rec.id] ? problemTabOf(rec) : "diff";
+    render();
+  }
+  function startWorktreeReview(id) {
+    var found = findWorktree(id);
+    if (!found) return;
+    var rec = ensureWorktreeRecord(found);
+    state.selectedWorktree = id;
+    state.worktreeProject = found.project.id;
+    openRecord(rec.id);
+    render();
+    openStartDialog(repoConfigOf(found.item.repoId), rec.id);
+  }
+
+  // 仓库 → 所属项目名（与 worktree 页同一份项目数据）；找不到归到「其他」。
+  function projectNameForRepo(repoName) {
+    for (var p = 0; p < worktreeProjects.length; p++) {
+      var match = worktreeProjects[p].items.filter(function (wt) { return wt.repo === repoName; })[0];
+      if (match) return worktreeProjects[p].name;
+    }
+    return "其他";
+  }
+
+  // 会话归属项目：发起时用户显式选择优先；旧记录回退按仓库推导。
+  function sessionProjectOf(rec) { return rec.sessionProject || projectNameForRepo(rec.repo); }
+
+  // 会话项目下拉：选项 = 已有项目 + 「其他」；默认值不在列表时回退第一项。
+  function fillProjectSelect(sel, defaultValue) {
+    if (!sel) return;
+    var names = worktreeProjects.map(function (p) { return p.name; }).concat(["其他"]);
+    sel.innerHTML = names.map(function (n) { return "<option>" + esc(n) + "</option>"; }).join("");
+    sel.value = names.indexOf(defaultValue) >= 0 ? defaultValue : names[0];
+  }
+
+  // 跳转原会话：原型用提示模拟；真实实现按 originSessionId 切换到宿主会话窗口。
+  function openHostSession(sessionId, title) {
+    window.alert("原型：跳转到宿主会话「" + (title || sessionId) + "」（id: " + sessionId + "）\n真实实现会切换到原会话窗口，评审上下文跟随。");
+  }
+
+  // 右侧项目内容页：与按仓库的 MR 列表同一层级——点条目进详情，返回回到列表。
+  function renderWorktreeProjectList() {
+    var pj = worktreeProjects.filter(function (p) { return p.id === state.worktreeProject; })[0];
+    if (!pj) { state.worktreeProject = ""; renderDetail(); return; }
+    var h = '<div class="dhead"><h2>' + esc(pj.name) + '</h2><span class="badge">自动生成</span></div>';
+    h += '<div class="auto-note" style="margin-bottom:12px"><i data-lucide="sparkles" aria-hidden="true"></i><span>新建任务 / fork 时选择「在 worktree 中运行」后自动出现在这里。</span></div>';
+    pj.items.forEach(function (wt) {
+      var wtRunning = isWorktreeRunning(wt);
+      var wtSession = wtRunningSession(wt);
+      h += '<div class="card" data-worktree="' + wt.id + '" role="button" tabindex="0"><div class="t"><span class="wt-task" title="' + esc(wt.task) + '">' + esc(wt.task) + '</span>' + (wt.issues ? '<span class="badge fix">问题 ' + wt.issues + '</span>' : '') + (wtSession ? '<button class="badge mr" type="button" data-open-session="' + esc(wtSession.id) + '" data-open-session-title="' + esc(wtSession.title) + '" title="跳转到评审会话">评审中 ↗</button>' : '') + '</div><div class="d" style="display:flex;align-items:center;gap:5px"><i data-lucide="git-branch" aria-hidden="true"></i><span class="wt-branch" title="' + esc(wt.branch + ' · ' + wt.path) + '">' + esc(wt.branch) + '</span></div><div class="d">' + (wt.dirty ? '有未提交改动 · ' : '') + (wt.ahead ? '领先 ' + wt.target + ' ' + wt.ahead + ' 提交' : '已合入 ' + wt.target) + '</div><div style="display:flex;justify-content:flex-end;gap:6px;margin-top:7px">' + (wt.ahead ? '<button class="btn xs" type="button" data-wtmerge="' + wt.id + '"><i data-lucide="git-merge" aria-hidden="true"></i>合并</button>' : '') + '<button class="btn xs" type="button" data-wtcr="' + wt.id + '"' + (wtRunning ? ' disabled title="评审进行中，不能重复发起"' : '') + '><i data-lucide="sparkles" aria-hidden="true"></i>发起 CR</button></div></div>';
+    });
+    detailEl.innerHTML = h;
+    detailEl.querySelectorAll("[data-worktree]").forEach(function (el) {
+      el.addEventListener("click", function () { selectWorktree(el.getAttribute("data-worktree")); });
+      el.addEventListener("keydown", function (e) { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); selectWorktree(el.getAttribute("data-worktree")); } });
+    });
+    detailEl.querySelectorAll("[data-wtmerge]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openMergeConflict(el.getAttribute("data-wtmerge")); }); });
+    detailEl.querySelectorAll("[data-wtcr]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); startWorktreeReview(el.getAttribute("data-wtcr")); }); });
+    detailEl.querySelectorAll("[data-open-session]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openHostSession(el.getAttribute("data-open-session"), el.getAttribute("data-open-session-title")); }); });
+  }
+
+  function renderSessionProjectList() {
+    var recs = records.filter(function (r) { return r.origin === "session" && sessionProjectOf(r) === state.sessionProject; });
+    if (!recs.length) { state.sessionProject = ""; renderDetail(); return; }
+    var h = '<div class="dhead"><h2>' + esc(state.sessionProject) + '</h2><span class="badge">自动归集</span></div>';
+    h += '<div class="auto-note" style="margin-bottom:12px"><i data-lucide="sparkles" aria-hidden="true"></i><span>会话内 Git 中心发起的 CR 自动归到宿主会话，无需添加链接。</span></div>';
+    recs.forEach(function (rec) {
+      var count = recordFindings(rec).length;
+      h += '<div class="card" data-session-record="' + rec.id + '" role="button" tabindex="0"><div class="t"><span class="wt-task" style="flex:1" title="' + esc(rec.sessionTitle) + '">' + esc(rec.sessionTitle) + '</span>' + (state.runningFor === rec.id ? '<span class="badge mr">评审中</span>' : '') + '</div><div class="d" title="' + esc(rec.title) + '">' + esc(rec.title) + '</div><div class="d" style="display:flex;align-items:center;gap:6px"><span>问题 ' + count + ' · 刚刚</span><span style="flex:1"></span><button class="btn xs ghost" type="button" data-open-session="' + esc(rec.originSessionId) + '" data-open-session-title="' + esc(rec.sessionTitle || "") + '" title="切换到发起这次评审的宿主会话"><i data-lucide="external-link" aria-hidden="true"></i>跳转原会话</button></div></div>';
+    });
+    detailEl.innerHTML = h;
+    detailEl.querySelectorAll("[data-session-record]").forEach(function (el) {
+      function open() { var rec = findRec(el.getAttribute("data-session-record")); openRecord(rec.id); state.sub = reviewed[rec.id] ? problemTabOf(rec) : "diff"; render(); }
+      el.addEventListener("click", open);
+      el.addEventListener("keydown", function (e) { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } });
+    });
+    detailEl.querySelectorAll("[data-open-session]").forEach(function (el) { el.addEventListener("click", function (e) { e.stopPropagation(); openHostSession(el.getAttribute("data-open-session"), el.getAttribute("data-open-session-title")); }); });
+  }
+
   function renderDetail() {
     if (state.dirInfo) { renderDirInfo(state.dirInfo); return; }
     var recId = currentRecId();
     if (recId) { renderRecordDetail(recId); return; }
-    if (state.mode === "repos") renderRepoMRList();
-    else renderProjectJoint();
+    if (state.mode === "repos") {
+      if (repos.length) renderRepoMRList();
+      else detailEl.innerHTML = emptyState("folder-git-2", "选择一个仓库", "从左侧选择仓库，或通过左列「+」粘贴链接添加外部仓库。");
+    } else if (state.mode === "worktrees") {
+      if (state.worktreeProject) renderWorktreeProjectList();
+      else detailEl.innerHTML = emptyState("folder-git-2", "选择一个项目", "点击左侧项目，查看它下面自动生成的 worktree。");
+    } else {
+      if (state.sessionProject) renderSessionProjectList();
+      else detailEl.innerHTML = emptyState("folder-git-2", "选择一个项目", "点击左侧项目，查看该项目的会话评审记录。");
+    }
   }
 
   function render() { syncHeader(); renderList(); renderDetail(); icons(); }
 
-  root.querySelectorAll("#zcr-modes .tab").forEach(function (t) { t.addEventListener("click", function () { state.mode = t.getAttribute("data-mode"); state.detailRecord = null; render(); }); });
+  var modeTabs = Array.prototype.slice.call(root.querySelectorAll("#zcr-modes .tab"));
+  modeTabs.forEach(function (t, index) {
+    t.addEventListener("click", function () { state.mode = t.getAttribute("data-mode"); state.detailRecord = null; state.selectedWorktree = null; state.dirInfo = null; render(); });
+    t.addEventListener("keydown", function (e) {
+      var next = -1;
+      if (e.key === "ArrowRight") next = (index + 1) % modeTabs.length;
+      else if (e.key === "ArrowLeft") next = (index - 1 + modeTabs.length) % modeTabs.length;
+      else return;
+      var target = modeTabs[next];
+      e.preventDefault(); target.focus(); target.click();
+    });
+  });
+  root.querySelector("#zcr-refresh").addEventListener("click", function () {
+    if (state.refreshing) return;
+    state.refreshing = true; render();
+    setTimeout(function () { state.refreshing = false; render(); }, 700);
+  });
+  document.addEventListener("click", function () { root.querySelectorAll("[data-repo-menu][open]").forEach(function (el) { el.open = false; }); });
 
   var linkOverlay = root.querySelector("#zcr-link-overlay");
   var startOverlay = root.querySelector("#zcr-start-overlay");
@@ -830,15 +1298,19 @@
   var pubOverlay = root.querySelector("#zcr-pub-overlay");
   var fixOverlay = root.querySelector("#zcr-fix-overlay");
   var planOverlay = root.querySelector("#zcr-plan-overlay");
+  var mergeOverlay = root.querySelector("#zcr-merge-overlay");
   var issueTarget = null;
   document.addEventListener("keydown", function (e) {
     // 弹层统一支持 Escape 关闭；当前可见的弹层可能有多个，全部收起即可。
     if (e.key !== "Escape") return;
-    [linkOverlay, startOverlay, issueOverlay, pubOverlay, fixOverlay, planOverlay].forEach(function (ov) { ov.hidden = true; });
+    root.querySelectorAll("[data-repo-menu][open]").forEach(function (el) { el.open = false; });
+    [linkOverlay, startOverlay, issueOverlay, pubOverlay, fixOverlay, planOverlay, mergeOverlay, batchOverlay].forEach(function (ov) { ov.hidden = true; });
     if (state.planTarget) state.planTarget = null;
+    state.mergeWt = null;
   });
-  function openLink() { linkOverlay.hidden = false; icons(); }
-  root.querySelector("#zcr-addlink").addEventListener("click", openLink);
+  function openLink() {
+    linkOverlay.hidden = false; icons();
+  }
   root.querySelector("#zcr-link-close").addEventListener("click", function () { linkOverlay.hidden = true; });
   linkOverlay.addEventListener("click", function (e) { if (e.target === linkOverlay) linkOverlay.hidden = true; });
 
@@ -847,24 +1319,24 @@
     var v = urlInput.value.trim();
     var title = root.querySelector("#zcr-parsed-title");
     var meta = root.querySelector("#zcr-parsed-meta");
-    var mr = v.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/i);
-    var gl = v.match(/([^/]+(?:\/[^/]+)*)\/([^/]+)\/-\/merge_requests\/(\d+)/i);
-    if (mr) { title.textContent = mr[1] + "/" + mr[2] + " #" + mr[3]; meta.innerHTML = 'Fix idempotency key for retries · <span style="color:var(--grn)">+412</span> <span style="color:var(--red)">−88</span> · 7 个文件'; }
-    else if (gl) { title.textContent = gl[2] + " !" + gl[3]; meta.innerHTML = 'GitLab MR · <span style="color:var(--grn)">+88</span> <span style="color:var(--red)">−23</span> · 4 个文件'; }
-    else if (v) { title.textContent = v.split("/").pop() || v; meta.textContent = "仓库链接 · 可列 MR 后评审"; }
-    else { title.textContent = "—"; meta.textContent = "粘贴 PR / MR / 仓库链接"; }
+    if (v) { title.textContent = v.split("/").pop().replace(/\.git$/i, "") || v; meta.textContent = "仓库地址 · 加入左侧仓库列表"; }
+    else { title.textContent = "—"; meta.textContent = "粘贴仓库地址"; }
   });
-  function createExternal(cloned) {
+  // 「+」只做一件事：把仓库地址加进列表；评审不在这里发起。
+  function createExternal() {
+    if (!urlInput.value.trim()) return;
     var title = root.querySelector("#zcr-parsed-title").textContent;
-    var existing = records.filter(function (r) { return r.badge === "ext" && r.repo === title; })[0];
-    var id;
-    if (existing) { id = existing.id; if (cloned) { existing.canFix = true; existing.handlingMode = "fix"; } }
-    else { id = "r" + Date.now(); records.unshift({ id: id, label: "外部", badge: "ext", title: title, desc: cloned ? "已克隆 · 可本地修复 · 待评审" : "只读评审 · 免 clone · 待评审", repo: title, mr: null, mrTitle: cloned ? "外部链接（已克隆，可修复）" : "外部链接只读评审", handlingMode: cloned ? "fix" : "pub", canFix: cloned }); }
-    openRecord(id); state.sub = reviewed[id] ? problemTabOf(findRec(id)) : "diff";
+    var path = urlInput.value.trim();
+    var existingRepo = repos.filter(function (rp) { return rp.path === path; })[0];
+    if (!existingRepo) {
+      var repoId = "repo" + Date.now();
+      repos.push({ id: repoId, name: title, kind: "远程", group: "未分组", path: path, starred: false, running: 0, mrs: [] });
+      state.repo = repoId;
+    } else { state.repo = existingRepo.id; }
+    state.detailRecord = null;
     linkOverlay.hidden = true; render();
   }
-  root.querySelector("#zcr-readonly").addEventListener("click", function () { createExternal(false); });
-  root.querySelector("#zcr-clone").addEventListener("click", function () { createExternal(true); });
+  root.querySelector("#zcr-link-go").addEventListener("click", createExternal);
 
   function openStartDialog(base, recId, opts) {
     opts = opts || {};
@@ -892,6 +1364,8 @@
     root.querySelector("#zcr-start-session-hint").textContent = sessionHint;
     syncAutoBoxes(rec);
     fillStartDialog(base || defaultCrConfig());
+    fillProjectSelect(root.querySelector("#zcr-start-project"), projectNameForRepo(rec.repo));
+    root.querySelector("#zcr-start-project-row").hidden = false;
     root.querySelector("#zcr-start-confirm-text").textContent = "开始评审";
     root.querySelector("#zcr-start-foot-hint").textContent = "只读评审会话 · 这里的修改仅本次评审生效，不保存";
     startOverlay.hidden = false; icons();
@@ -902,6 +1376,8 @@
     root.querySelector("#zcr-start-title").textContent = "编辑 CR 配置（" + label + "）";
     root.querySelector("#zcr-start-sub").textContent = label + " · 保存后作为其下发起 CR 的默认";
     root.querySelector("#zcr-start-mode-box").hidden = true;
+    // 编辑 CR 只管执行配置；会话项目在发起时选择，不属于持久配置。
+    root.querySelector("#zcr-start-project-row").hidden = true;
     fillStartDialog(kind === "repo" ? repoConfigOf(id) : projectConfigOf(id));
     root.querySelector("#zcr-start-confirm-text").textContent = "保存配置";
     root.querySelector("#zcr-start-foot-hint").textContent = "配置保存在本机，按仓库 / 项目继承生效";
@@ -932,6 +1408,9 @@
   root.querySelectorAll('input[name="zcr-start-mode"]').forEach(function (r) { r.addEventListener("change", function () { syncAutoBoxes(findRec(state.startTargetId) || findRec(currentRecId())); }); });
 
   function startReview(rec) {
+    // 新开评审会话即生成会话引用：运行中的徽章 / 提示可跳转到该会话。
+    rec.runSessionId = rec.runSessionId || ("sess-" + rec.id);
+    rec.runSessionTitle = rec.sessionTitle || rec.title;
     state.runningFor = rec.id; render();
     setTimeout(function () {
       // 发起弹窗选定的处理路径统一下发给本次发现项，事后再允许逐条调整例外。
@@ -979,6 +1458,7 @@
       if (scope) rec.scope = scope.value;
     }
     if (rec) rec.runConfig = cfg;
+    if (rec) rec.sessionProject = root.querySelector("#zcr-start-project").value;
     startOverlay.hidden = true;
     if (rec) startReview(rec);
   });
@@ -1181,6 +1661,40 @@
   planOverlay.addEventListener("click", function (e) { if (e.target === planOverlay) { planOverlay.hidden = true; state.planTarget = null; } });
   root.querySelector("#zcr-plan-confirm").addEventListener("click", confirmPlan);
   root.querySelector("#zcr-plan-reopen").addEventListener("click", reopenPlan);
+
+  // worktree 合并冲突：用户二选一——放弃，或交给 AI（可加提示词，新开窗口处理）。
+  function openMergeConflict(wtId) {
+    var found = findWorktree(wtId);
+    if (!found) return;
+    state.mergeWt = wtId;
+    root.querySelector("#zcr-merge-sub").textContent = found.item.branch + " → " + found.item.target;
+    root.querySelector("#zcr-merge-files").textContent = "src/git/GitPane.tsx · src/git/gitChangeSource.ts";
+    root.querySelector("#zcr-merge-ai-box").hidden = true;
+    root.querySelector("#zcr-merge-prompt").value = "";
+    root.querySelector("#zcr-merge-hint").textContent = "冲突由你决定怎么处理";
+    root.querySelector("#zcr-merge-abort").hidden = false;
+    root.querySelector("#zcr-merge-ai").hidden = false;
+    root.querySelector("#zcr-merge-ai-confirm").hidden = true;
+    mergeOverlay.hidden = false; icons();
+  }
+  root.querySelector("#zcr-merge-abort").addEventListener("click", function () { state.mergeWt = null; mergeOverlay.hidden = true; render(); });
+  root.querySelector("#zcr-merge-ai").addEventListener("click", function () {
+    root.querySelector("#zcr-merge-ai-box").hidden = false;
+    root.querySelector("#zcr-merge-ai").hidden = true;
+    root.querySelector("#zcr-merge-ai-confirm").hidden = false;
+    root.querySelector("#zcr-merge-hint").textContent = "可补充要求；AI 在新窗口合并，完成后回这里确认";
+    icons();
+  });
+  root.querySelector("#zcr-merge-ai-confirm").addEventListener("click", function () {
+    var found = findWorktree(state.mergeWt);
+    if (found) {
+      // 原型模拟：合并完成后清零 ahead；AI 处理会话按宿主会话自动归集到「按会话」。
+      found.item.ahead = 0;
+      records.unshift({ id: "r" + Date.now(), origin: "session", originSessionId: "merge-" + found.item.id, sessionTitle: "AI 合并冲突 · " + found.item.branch, label: "会话", badge: "wait", title: found.item.branch + " 冲突处理", desc: "新开窗口 · 解决合并冲突", repo: found.item.repo, mr: null, mrTitle: "合并冲突处理", handlingMode: "fix" });
+    }
+    state.mergeWt = null; mergeOverlay.hidden = true; render();
+  });
+  mergeOverlay.addEventListener("click", function (e) { if (e.target === mergeOverlay) { mergeOverlay.hidden = true; state.mergeWt = null; } });
 
   render();
 })();
