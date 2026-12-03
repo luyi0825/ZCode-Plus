@@ -79,6 +79,47 @@ async function switchModelConfig(
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["switchModelConfig"];
   const record = requireRecord(host, envelope.sessionId);
+  // ACP 会话模型切换（docs/acp-agent-backend.md §16）：只消费 agentBackendModelId，
+  // 经 facade 专用通道走 ACP session/set_model；原生 Selection 写路径不适用。
+  // 事件（AcpModelChanged）由 runtime 成功后经同一 sink 发布，命令层不补发第二条。
+  if (record.app.agentBackendKind === "acp") {
+    // 思考程度/模式切换（§18/§19）与模型切换共用本命令面；三者皆缺 → 可读拒绝。
+    const thoughtLevel = payload.agentBackendThoughtLevel;
+    const zcodeMode = payload.agentBackendMode;
+    const modelId = payload.agentBackendModelId;
+    if (!modelId && !thoughtLevel && !zcodeMode) {
+      throw new Error(
+        "ACP 会话配置切换必须携带 agentBackendModelId/agentBackendThoughtLevel/agentBackendMode 之一。",
+      );
+    }
+    return runSessionModelConfigMutation(record.app, async () => {
+      let changed = false;
+      if (modelId) {
+        if (!record.app.setAgentBackendModel) {
+          throw new Error("当前 ACP 会话后端不支持会话内模型切换。");
+        }
+        changed = (await record.app.setAgentBackendModel(modelId)).changed || changed;
+      }
+      if (thoughtLevel) {
+        if (!record.app.setAgentBackendThoughtLevel) {
+          throw new Error("当前 ACP 会话后端不支持思考程度切换。");
+        }
+        changed = (await record.app.setAgentBackendThoughtLevel(thoughtLevel)).changed || changed;
+      }
+      if (zcodeMode) {
+        if (!record.app.setAgentBackendMode) {
+          throw new Error("当前 ACP 会话后端不支持模式切换。");
+        }
+        changed = (await record.app.setAgentBackendMode(zcodeMode)).changed || changed;
+      }
+      if (!changed) throw new V4CommandNoopError(CONFIG_UNCHANGED);
+      return undefined;
+    });
+  }
+  // fail-closed：原生会话不接受 ACP 模型字段，静默忽略会让 UI 误以为切换生效。
+  if (payload.agentBackendModelId || payload.agentBackendThoughtLevel || payload.agentBackendMode) {
+    throw new Error("agentBackend* 字段仅适用于 ACP 会话后端，原生会话请使用 provider/model/thought。");
+  }
   return runSessionModelConfigMutation(record.app, async () => {
     // previous 必须在串行化临界区内、setModel 之前快照。registry fallback 可能排在本命令
     // 前面，若在排队前读取会拿到过期 previous，并让 noop/事件顺序与 runtime 真值分裂。
@@ -182,6 +223,11 @@ export async function applyRequestedSessionConfig(
   record: V4SessionRecordView,
   config: NonNullable<CommandPayloadMap["createSession"]["config"]>,
 ): Promise<void> {
+  // ACP 会话整体跳过原生 config 应用（docs/acp-agent-backend.md §12.1）：模型/档位/模式/
+  // followupMode 写入全部被 facade 显式拒绝（§12.3），草稿携带的原生 modelSelection 只是
+  // readiness gate 占位，应用它只会产生 provider.notInRegistry 误报。ACP 创建期模型是
+  // agentBackend.modelId，由 create-app 在 newSession 后消费（§15.4），不经本路径。
+  if (record.app.agentBackendKind === "acp") return;
   await runSessionModelConfigMutation(record.app, async () => {
     const previousSelection = record.app.runtime.getSessionModelSelection();
     const previousModelSelection =

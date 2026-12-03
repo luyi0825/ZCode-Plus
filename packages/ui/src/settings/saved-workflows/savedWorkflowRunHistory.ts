@@ -15,6 +15,20 @@ export function lastRunByWorkflowName(
   return byName;
 }
 
+/** 每个名字下最新的活动 run；同名并发时不让较新的终态行遮住仍在跑的任务。 */
+export function activeRunByWorkflowName(
+  runs: readonly ZCodeSavedWorkflowRun[],
+): Map<string, ZCodeSavedWorkflowRun> {
+  const byName = new Map<string, ZCodeSavedWorkflowRun>();
+  const sorted = [...runs].sort((left, right) => right.updatedAt - left.updatedAt);
+  for (const run of sorted) {
+    if (run.name === undefined || byName.has(run.name)) continue;
+    if (run.status !== "pending" && run.status !== "running") continue;
+    byName.set(run.name, run);
+  }
+  return byName;
+}
+
 type SavedWorkflowRunBadgeKind = "completed" | "errored" | "running" | "stopped" | "never";
 
 /**

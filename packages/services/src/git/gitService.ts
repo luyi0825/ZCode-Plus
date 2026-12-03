@@ -1,5 +1,11 @@
 import { resolve } from "node:path";
-import type { GitBranchComparison, GitFileChange, GitChangeSectionId } from "@zcode/shared";
+import type {
+  GitBranchComparison,
+  GitDiffTextBatchRequest,
+  GitDiffTextBatchResultItem,
+  GitFileChange,
+  GitChangeSectionId,
+} from "@zcode/shared";
 import { isPathInWorkspaceScope, normalizeGitPath, toWorkspaceRelativeGitPath } from "./config.js";
 import { filterCommitMessageFilesByCurrentSession } from "./commitMessageFileScope.js";
 import type { IGitService } from "./git.js";
@@ -225,6 +231,41 @@ export function createGitService(options?: {
 
     async getDiff(params) {
       return await repo.getDiff(params);
+    },
+
+    async getDiffText(params) {
+      return await repo.getDiffText(params);
+    },
+
+    // 批量只是单仓库方法的编排（§6.2），不新增 git 命令语义；
+    // 单项失败只回 error，不中断整批——项目级评审里一个仓库损坏不应拖垮其余仓库。
+    async getDiffTextBatch(params: GitDiffTextBatchRequest): Promise<GitDiffTextBatchResultItem[]> {
+      return await Promise.all(
+        params.items.map(async (item) => {
+          try {
+            const result = await repo.getDiffText({
+              workspacePath: item.workspacePath,
+              sourceId: params.sourceId,
+            });
+            return {
+              workspacePath: item.workspacePath,
+              text: result.text,
+              files: result.files,
+              additions: result.additions,
+              deletions: result.deletions,
+            };
+          } catch (error) {
+            return {
+              workspacePath: item.workspacePath,
+              text: "",
+              files: [],
+              additions: 0,
+              deletions: 0,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }),
+      );
     },
 
     async getBranchComparison(params): Promise<GitBranchComparison> {

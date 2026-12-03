@@ -88,6 +88,71 @@ describe("desktop product identity", () => {
     });
   });
 
+  it("ZCODE_PLUS_IDENTITY=1 使用可与正式版/Preview 并排安装的 Plus 身份", () => {
+    // Plus 与 Preview 同为内部身份:同一份身份既可以连测试后端,也可以连生产后端。
+    const env = { ZCODE_ENV: "production", ZCODE_PLUS_IDENTITY: "1" };
+    expect(resolveDesktopProductFlavor(env)).toBe("plus");
+    expect(resolveDesktopProductIdentity(env)).toBe(desktopProductIdentities.plus);
+    expect(desktopProductIdentities.plus).toEqual({
+      flavor: "plus",
+      appId: "dev.zcode.app.plus",
+      productName: "ZCode Plus",
+      linuxExecutableName: "zcode-plus",
+      linuxPackageName: "zcode-plus",
+      cuaHelperInstallVariant: "plus",
+    });
+    for (const flag of ["", "0"]) {
+      expect(resolveDesktopProductFlavor({ ZCODE_ENV: "production", ZCODE_PLUS_IDENTITY: flag })).toBe(
+        "production",
+      );
+    }
+    // 非法拼写与 Preview 开关同一套 fail-fast 语义。
+    expect(() =>
+      resolveDesktopProductFlavor({ ZCODE_ENV: "production", ZCODE_PLUS_IDENTITY: "true" }),
+    ).toThrow(/expected 1 or 0/);
+    // 两个身份开关同时为 1 是歧义构建,直接失败而不是静默选其一。
+    expect(() =>
+      resolveDesktopProductFlavor({
+        ZCODE_ENV: "production",
+        ZCODE_PLUS_IDENTITY: "1",
+        ZCODE_PREVIEW_IDENTITY: "1",
+      }),
+    ).toThrow(/mutually exclusive/);
+  });
+
+  it("ZCODE_PLUS_DEV_IDENTITY=1 使用可与正式 Plus 并排安装的 Plus Dev 身份", () => {
+    // Plus Dev 是 Plus 系的开发自装身份：典型组合连测试后端（_TEST 后缀），也可以显式连生产后端。
+    const env = { ZCODE_ENV: "test", ZCODE_PLUS_DEV_IDENTITY: "1" };
+    expect(resolveDesktopProductFlavor(env)).toBe("plus-dev");
+    expect(resolveDesktopProductIdentity(env)).toBe(desktopProductIdentities["plus-dev"]);
+    expect(desktopProductIdentities["plus-dev"]).toEqual({
+      flavor: "plus-dev",
+      appId: "dev.zcode.app.plus.dev",
+      productName: "ZCode Plus Dev",
+      linuxExecutableName: "zcode-plus-dev",
+      linuxPackageName: "zcode-plus-dev",
+      cuaHelperInstallVariant: "plus-dev",
+    });
+    // 测试后端的身份后缀仍只跟 ZCODE_ENV 走。
+    expect(resolveDesktopArtifactSuffix(env)).toBe("_TEST");
+    expect(
+      resolveDesktopArtifactSuffix({ ZCODE_ENV: "production", ZCODE_PLUS_DEV_IDENTITY: "1" }),
+    ).toBe("");
+    // 非法拼写 fail-fast；三个身份开关两两互斥，任意同时为 1 都是歧义构建。
+    expect(() =>
+      resolveDesktopProductFlavor({ ZCODE_ENV: "test", ZCODE_PLUS_DEV_IDENTITY: "true" }),
+    ).toThrow(/expected 1 or 0/);
+    for (const other of [{ ZCODE_PLUS_IDENTITY: "1" }, { ZCODE_PREVIEW_IDENTITY: "1" }]) {
+      expect(() =>
+        resolveDesktopProductFlavor({
+          ZCODE_ENV: "test",
+          ZCODE_PLUS_DEV_IDENTITY: "1",
+          ...other,
+        }),
+      ).toThrow(/mutually exclusive/);
+    }
+  });
+
   it("未注入或未知环境时不应误生成正式安装身份", () => {
     expect(resolveDesktopProductIdentity({}).flavor).toBe("preview");
     expect(resolveDesktopProductIdentity({ ZCODE_ENV: "staging" }).flavor).toBe("preview");
@@ -106,6 +171,12 @@ describe("desktop product identity", () => {
     // 主进程按编译期 flavor 取 AUMID，不依赖安装后机器上的环境变量。
     expect(resolveWindowsAppUserModelIdForFlavor("preview")).toBe(
       desktopProductIdentities.preview.appId,
+    );
+    expect(resolveWindowsAppUserModelIdForFlavor("plus")).toBe(
+      desktopProductIdentities.plus.appId,
+    );
+    expect(resolveWindowsAppUserModelIdForFlavor("plus-dev")).toBe(
+      desktopProductIdentities["plus-dev"].appId,
     );
     expect(resolveWindowsAppUserModelIdForFlavor("production")).toBe(
       desktopProductIdentities.production.appId,

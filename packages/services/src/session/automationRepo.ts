@@ -88,6 +88,7 @@ interface AutomationRow {
   target_task_id: string | null;
   bot_delivery_target: string | null;
   location_kind: string;
+  tier: string | null;
   recurring: number;
   max_runs: number | null;
   end_at: number | null;
@@ -156,6 +157,8 @@ function rowToAutomation(row: AutomationRow): ZCodeAutomation {
         }),
     targetTaskId: row.target_task_id ?? undefined,
     locationKind: row.location_kind === "remote" ? "remote" : "local",
+    // tier 缺省按 automation 归组（spec），非法值按未设置兼容，与 mode 归一化同思路。
+    tier: row.tier === "session-delayed" ? "session-delayed" : undefined,
     recurring: row.recurring === 1,
     maxRuns: row.max_runs ?? undefined,
     endAt: row.end_at ?? undefined,
@@ -366,7 +369,7 @@ export class AutomationRepo {
       db.prepare(
         `INSERT INTO automations (
           automation_id, title, cron_expr, prompt, model, provider, model_selection,
-          workspace_key, workspace_path, workspace_identity, project_id, host_id, additional_directories, target_task_id, bot_delivery_target, location_kind,
+          workspace_key, workspace_path, workspace_identity, project_id, host_id, additional_directories, target_task_id, bot_delivery_target, location_kind, tier,
           recurring, max_runs, end_at, schedule_rule, schedule_edited_by_user,
           run_count, enabled, lifecycle_status,
           next_run_at, last_run_at, running, claimed_at,
@@ -375,7 +378,7 @@ export class AutomationRepo {
           created_at, updated_at
         ) VALUES (
           @automation_id, @title, @cron_expr, @prompt, @model, @provider, @model_selection,
-          @workspace_key, @workspace_path, @workspace_identity, @project_id, @host_id, @additional_directories, @target_task_id, @bot_delivery_target, 'local',
+          @workspace_key, @workspace_path, @workspace_identity, @project_id, @host_id, @additional_directories, @target_task_id, @bot_delivery_target, 'local', @tier,
           @recurring, @max_runs, @end_at, @schedule_rule, 0,
           0, @enabled, @lifecycle_status,
           @next_run_at, NULL, 0, NULL,
@@ -409,6 +412,7 @@ export class AutomationRepo {
         bot_delivery_target: params.botDeliveryTarget
           ? JSON.stringify(params.botDeliveryTarget)
           : null,
+        tier: params.tier ?? null,
         recurring: params.recurring ? 1 : 0,
         max_runs: params.maxRuns ?? null,
         end_at: params.endAt ?? null,
@@ -565,6 +569,8 @@ export class AutomationRepo {
           : params.scheduleEditedByUser
             ? 1
             : 0,
+      // tier 仅「转为自动化」升级路径携带（service 层守门）；undefined=保留原值。
+      tier: params.tier === undefined ? existing.tier : params.tier,
       next_run_at: options?.nextRunAt === undefined ? existing.next_run_at : options.nextRunAt,
       lifecycle_status: options?.lifecycleStatus ?? existing.lifecycle_status,
       dispatch_attempts: options?.resetRetry ? 0 : existing.dispatch_attempts,
@@ -867,6 +873,7 @@ export class AutomationRepo {
             a.additional_directories AS a_additional_directories,
             a.target_task_id AS a_target_task_id,
             a.location_kind AS a_location_kind,
+            a.tier AS a_tier,
             a.recurring AS a_recurring,
             a.max_runs AS a_max_runs,
             a.end_at AS a_end_at,
@@ -947,6 +954,7 @@ export class AutomationRepo {
             additional_directories: row["a_additional_directories"] as string | null,
             target_task_id: (row["a_target_task_id"] as string | null) ?? null,
             location_kind: row["a_location_kind"] as string,
+            tier: (row["a_tier"] as string | null) ?? null,
             recurring: row["a_recurring"] as number,
             max_runs: (row["a_max_runs"] as number | null) ?? null,
             end_at: (row["a_end_at"] as number | null) ?? null,
@@ -1513,6 +1521,7 @@ export class AutomationRepo {
           recurring = @recurring, max_runs = @max_runs, end_at = @end_at,
           schedule_rule = @schedule_rule,
           schedule_edited_by_user = @schedule_edited_by_user,
+          tier = @tier,
           next_run_at = @next_run_at, lifecycle_status = @lifecycle_status,
           dispatch_attempts = @dispatch_attempts, retry_at = @retry_at, dispatch_status = @dispatch_status,
           enabled = @enabled, updated_at = @updated_at
@@ -1533,6 +1542,7 @@ export class AutomationRepo {
         end_at: row.end_at,
         schedule_rule: row.schedule_rule,
         schedule_edited_by_user: row.schedule_edited_by_user,
+        tier: row.tier,
         next_run_at: row.next_run_at,
         lifecycle_status: row.lifecycle_status,
         dispatch_attempts: row.dispatch_attempts,

@@ -181,6 +181,22 @@ export function isRemoteWorkspaceIdentity(identity: string): boolean {
   return parseRemoteWorkspaceIdentity(identity) !== null;
 }
 
+// identity 的 path 段是 posix 归一形态（身份键稳定比较用）。把它当本机执行/持久化路径
+// 消费时必须还原本机形态：Windows 上 "/D:/x" 不是有效路径（path.resolve 会解析成当前盘
+// 下的无效目录），曾导致 Windows 独立 Server 的会话 cwd/ACP spawn 立即 ENOENT。
+// 还原结果用反斜杠，与 win32 path.resolve 的输出一致，保证 directory 字符串比较成立。
+const IDENTITY_WINDOWS_DRIVE_PATH_PATTERN = /^\/[a-zA-Z]:\//;
+
+export function restoreWorkspacePathFromIdentity(
+  workspacePath: string,
+  platform: NodeJS.Platform,
+): string {
+  if (platform !== "win32" || !IDENTITY_WINDOWS_DRIVE_PATH_PATTERN.test(workspacePath)) {
+    return workspacePath;
+  }
+  return workspacePath.slice(1).replace(/\//g, "\\");
+}
+
 /** 虚拟项目的 host 身份；只在统一 identity 模块裁剪路径，业务层不得自行拆 authority。 */
 export function remoteHostIdFromWorkspaceIdentity(identity: string): string | null {
   const parsed = parseRemoteWorkspaceIdentity(identity);

@@ -8,6 +8,7 @@ import { useZCodeStore } from "@/store/StoreProvider.js";
 import { getVisibleTaskMetas, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useTaskQueryCacheStore } from "@/store/taskQueryCacheStore.js";
 import { useAppPanels } from "@/hooks/useAppPanels.js";
+import { useCodeReviewPluginGate } from "@/code-review-gate/index.js";
 import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
 import { useGitRepository } from "@/hooks/useGitRepository.js";
 import { useAppKeyboard } from "@/hooks/useAppKeyboard.js";
@@ -56,7 +57,7 @@ import {
 } from "@/lib/settingsNavigation.js";
 import { runWorkspaceVisibleCommand } from "@/lib/workspaceVisibleCommand.js";
 import { ZCODE_PRODUCT_DOCS_URL } from "@/lib/productDocs.js";
-import appLogoUrl from "@/assets/provider-icons/logo-zai.svg";
+import { appLogoUrl } from "@/lib/appLogoAsset.js";
 import { resolveTheme } from "@/useTheme.js";
 import { WorkspaceShellLayout } from "@/app-shell/WorkspaceShellLayout.js";
 import { useAppChromeState } from "@/app-shell/useAppChromeState.js";
@@ -74,6 +75,8 @@ import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js"
 import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import { useMarketingTaskCompletionRefresh } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 import { useOffPeakTaskNotifications } from "@/hooks/useOffPeakTaskNotifications.js";
+import { useAutomationTaskNotifications } from "@/hooks/useAutomationTaskNotifications.js";
+import { MissedScheduleFeedback } from "@/draft-schedule/contract.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
 import type {
   ChatSearchResultHighlightRequest,
@@ -314,6 +317,20 @@ export function App({
     offPeakTaskService: services.offPeakTaskService,
     platform,
     enabled: Boolean(notificationEnabled && isDesktop),
+    formatMessage: intl.formatMessage,
+  });
+  // 会话排期（tier=session-delayed 一次性）执行完成/失败桌面通知（session-scheduled-send.md）：
+  // B 层长期自动化不通知（管理页已有 run 历史）；scope 用当前生效 workspace identity。
+  useAutomationTaskNotifications({
+    listAutomations: services.zcodeAgentService
+      ? () =>
+          services.zcodeAgentService.listAutomations({
+            workspacePath: workspaceAbsPath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          })
+      : null,
+    platform,
+    enabled: Boolean(notificationEnabled && isDesktop && workspaceRpcReady),
     formatMessage: intl.formatMessage,
   });
   const lastHandledDraftSidePaneCloseRef = useRef({
@@ -938,6 +955,22 @@ export function App({
     preserveNextSettingsExit();
     setWorkspaceMainView("plugin-store");
   }, [preserveNextSettingsExit]);
+  // 任务状态扩展主视图（docs/task-lifecycle/spec.md）：与 plugin-store 同款设置退出语义。
+  const handleNavigateToTaskStatusMain = useCallback(() => {
+    preserveNextSettingsExit();
+    setWorkspaceMainView("task-status");
+  }, [preserveNextSettingsExit]);
+  // CR 插件门控（docs/plugins/code-review-plugin.md §2）：不传 handleOpenReview 时
+  // 侧栏「审查」按钮整块隐藏（ProjectSidebarNavigation 的可选 prop 语义），桌面与手机 home 同点生效。
+  const reviewPluginEnabled = useCodeReviewPluginGate({
+    workspacePath: workspaceAbsPath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
+  // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，与任务列表同款退出语义。
+  const handleNavigateToReviewMain = useCallback(() => {
+    preserveNextSettingsExit();
+    setWorkspaceMainView("review");
+  }, [preserveNextSettingsExit]);
   const handleOpenAutomationConsumed = useCallback(() => {
     setOpenAutomationId(null);
     setOpenAutomationTab(null);
@@ -949,6 +982,7 @@ export function App({
     handleSelectTask,
     handleOpenAutomations,
     handleOpenPluginStore,
+    handleOpenTaskStatus,
     handleTaskNavBack,
     handleTaskNavForward,
     canGoBack,
@@ -964,6 +998,7 @@ export function App({
     onNavigateToTask: handleNavigateToTaskMain,
     onNavigateToAutomations: handleNavigateToAutomationsMain,
     onNavigateToPluginStore: handleNavigateToPluginStoreMain,
+    onNavigateToTaskStatus: handleNavigateToTaskStatusMain,
   });
   // 完成卡「已保存」芯片的落点（docs/dynamic-workflow/transcript-and-notifications.md「Saving the
   // run, and running it again」）：走「自动化」入口的同一条导航（进历史、切主视图），落在「工作流」
@@ -992,12 +1027,16 @@ export function App({
     (_target: PluginStoreOpenTarget = {}) => {
       // 管理范围由市场内视图持有，重复打开只重置市场导航。
       if (workspaceMainView === "plugin-store") {
+        // Bugfix：已在商店主视图时（例如商店里打开设置层再点「插件市场」导航项或「浏览插件
+        // 市场」），onBack 会触发设置退出 hook；主视图与进入设置时相同（plugin-store），
+        // 缺少一次性退出保护标记会被弹回对话，商店一闪即逝、导航状态随之错乱。
         setPluginStoreOpenVersion((version) => version + 1);
+        preserveNextSettingsExit();
         return;
       }
       handleOpenPluginStore();
     },
-    [handleOpenPluginStore, workspaceMainView],
+    [handleOpenPluginStore, preserveNextSettingsExit, workspaceMainView],
   );
   useEffect(
     () => addPluginStoreOpenListener(handleOpenPluginStoreForScope),
@@ -1048,8 +1087,16 @@ export function App({
     handleSelectAdjacentConversation("next");
   }, [handleSelectAdjacentConversation]);
   const handlePrimaryNavigationBack =
-    workspaceMainView === "plugin-store" ? handleNavigateToTaskMain : handleTaskNavBack;
-  const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review"
+      ? handleNavigateToTaskMain
+      : handleTaskNavBack;
+  const canPrimaryNavigationBack =
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review" ||
+    canTaskNavBack;
   const shellPanelIds = useMemo(() => ["sidebar", "content"], []);
 
   useAppKeyboard({
@@ -1301,6 +1348,12 @@ export function App({
           onOpenLogs={handleOpenExtensionLogs}
           onStartDraft={handleStartExtensionDraft}
         >
+          {/* 离线错过（misfire）补发/丢弃提示：仅桌面（无调度器链路不检测）。 */}
+          <MissedScheduleFeedback
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            enabled={Boolean(isDesktop)}
+          />
           <WorkspaceShellLayout
             services={services}
             workspaceReadOnlyReason={workspaceReadOnlyReason}
@@ -1315,6 +1368,8 @@ export function App({
             onOpenAutomationConsumed={handleOpenAutomationConsumed}
             handleOpenAutomations={handleOpenAutomations}
             handleOpenPluginStore={handleOpenPluginStoreForScope}
+            handleOpenTaskStatus={handleOpenTaskStatus}
+            handleOpenReview={reviewPluginEnabled ? handleNavigateToReviewMain : undefined}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}

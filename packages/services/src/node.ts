@@ -14,6 +14,7 @@ export {
   prepareRemoteServerConnection,
 } from "#src/remote-projects/index.js";
 import {
+  bindRemoteProjectIdentities,
   createProjectDataPort,
   createProjectService,
   createTaskAutoArchiveScheduler,
@@ -177,6 +178,7 @@ export { createTerminalService } from "./terminal/terminalService.js";
 export {
   createSettingService,
   createSettingServiceWithMigrations,
+  ZCODE_SETTINGS_FILE_ENV,
 } from "./setting/settingService.js";
 export { createCredentialService } from "./credential/credentialService.js";
 export { createBroadcastService } from "./broadcast/broadcastService.js";
@@ -408,6 +410,7 @@ export {
 } from "./session/automationCron.js";
 
 import {
+  buildRemoteHostWorkspaceIdentity,
   buildServerRemoteWorkspaceIdentity,
   DEFAULT_APP_TOOL_SEARCH_MODE,
   remoteHostIdFromWorkspaceIdentity,
@@ -419,6 +422,9 @@ import { IFileService } from "./file/file.js";
 import { IMediaPreviewService } from "./media-preview/mediaPreview.js";
 import { IGitService } from "./git/git.js";
 import { IGitCheckpointService } from "./git/gitCheckpoint.js";
+import { IPullRequestService } from "./pull-request/pullRequest.js";
+import { IReviewScopeService } from "./review/reviewScope.js";
+import { IReviewHistoryService } from "./review/reviewHistory.js";
 import { ISystemService } from "./system/system.js";
 import { ITerminalService } from "./terminal/terminal.js";
 import { ISettingService } from "./setting/setting.js";
@@ -470,6 +476,10 @@ import { createGitService } from "./git/gitService.js";
 import { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
 import { createGitCheckpointService } from "./git/gitCheckpointService.js";
 import { getWorkspaceCheckpointDirectory } from "./git/repo/gitCheckpointStore.js";
+import { createPullRequestService } from "./pull-request/pullRequestService.js";
+import { createReviewScopeService } from "./review/reviewScope.js";
+import { createReviewHistoryService } from "./review/reviewHistory.js";
+import { deleteReviewsByWorktreeEverywhere } from "./review/reviewHistoryStore.js";
 import { createSystemService } from "./system/systemService.js";
 import { createTerminalService } from "./terminal/terminalService.js";
 import {
@@ -2339,13 +2349,14 @@ export function createLocalServices(options: {
     database: () => taskIndexRepo.getOrganizationDatabase(),
     afterChange: publishProjectChange,
   });
-  const projectService = createProjectService({
+  const rawProjectService = createProjectService({
     directories: {
       home: async () => (await systemService.info()).homedir,
       read: (params) => fileService.readdir(params),
     },
     ownerHostId: options?.projectStorageHostId,
     resolveHost: options?.resolveProjectHostService,
+    allowLocalHostAlias: options?.serviceAuthorityMode === "standalone-server",
     repository: () => taskIndexRepo.getProjectRepository(),
     workspaceDirectory: join(projectDataRoot(), "workspace"),
     afterChange: publishProjectChange,
@@ -2367,6 +2378,25 @@ export function createLocalServices(options: {
       }),
     },
   });
+  // Bug 原因：独立 Server 的 project 存储 owner 是远端身份，但装配漏了 Desktop 对远端
+  // Host 施加的 stable identity 绑定：prepareSession 不回 workspaceIdentity，Web 选项目
+  // 新建的草稿回落纯路径，任务 workspace_identity=null 与 host_id 冲突，追问发送的
+  // Recent 归属按 local 路由被拒（project.host-offline）。修复：复用同一
+  // bindRemoteProjectIdentities seam，经本机 resolveWorkspace 登记映射后发布目录身份
+  //（R3 spec §3.2）。readTree 例外：历史 path-keyed 任务行（本机 TUI 与修复前的 Web
+  // 历史）仍须按路径寻址，合成 identity 会改写订阅键导致查行 miss；path key 统一推迟
+  // 到 R4，这里只让新建/目录解析发布身份，存量行原样透出。
+  const projectStorageHostId = options?.projectStorageHostId;
+  const boundProjectService =
+    projectStorageHostId && projectStorageHostId !== "local"
+      ? bindRemoteProjectIdentities(rawProjectService, async (workspacePath) => {
+          await sourceServerWorkspaceService.resolveWorkspace({ workspacePath });
+          return buildRemoteHostWorkspaceIdentity(projectStorageHostId, workspacePath);
+        })
+      : undefined;
+  const projectService = boundProjectService
+    ? { ...boundProjectService, readTree: rawProjectService.readTree }
+    : rawProjectService;
   const taskGroupService = createTaskGroupService({
     database: () => taskIndexRepo.getOrganizationDatabase(),
     resolveTasks: async (refs) => {
@@ -2755,11 +2785,54 @@ export function createLocalServices(options: {
         });
       },
     },
+    // 提交消息生成配置（docs/git/commit-message-generation-config.md）：Host 独占持久化
+    // （acp-agents.json），生成时读取分流；旧 Host 缺可选方法时按无配置现状处理。
+    configProvider: {
+      async readConfig() {
+        return (await zcodeAgentService.getCommitMessageConfig?.()) ?? null;
+      },
+    },
+    acpTextGenerator: {
+      async generateText(params) {
+        // 接口方法为 optional（旧 Host 兼容），进程内实现恒在；缺席时显式失败而非静默 undefined。
+        if (!zcodeAgentService.generateAcpAgentText) {
+          throw new Error("当前 Agent 服务不支持一次性 ACP 文本生成。");
+        }
+        return await zcodeAgentService.generateAcpAgentText({
+          workspacePath: params.workspacePath,
+          ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+          agentBackendId: params.agentBackendId,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          ...(params.thoughtLevel ? { thoughtLevel: params.thoughtLevel } : {}),
+          prompt: params.prompt,
+          querySource: params.querySource,
+        });
+      },
+    },
     logger: createServiceLogger("git-commit-message"),
   });
   const gitService = createGitService({
     commitMessageGenerator: gitCommitMessageGenerator,
   });
+  const pullRequestService = createPullRequestService();
+  const reviewScopeService = createReviewScopeService({
+    gitService,
+    // MR 来源（S2）的 diff 端口：复用同一 pullRequestService 实例（评审 §8.1）。
+    getPullRequestFiles: async ({ workspacePath, ref }) =>
+      await pullRequestService.getPullRequestFiles({ workspacePath, ref }),
+    // 项目 roots 经窄端口读取，不直接依赖 project-storage 实现（评审菜单 §6.3）。
+    getProjectRoots: async ({ hostId, projectId }) => {
+      const repository = await taskIndexRepo.getProjectRepository();
+      const tree = repository.readTree();
+      const project = tree.projects.find((candidate) => candidate.id === projectId);
+      // 多 Host 时各 Host 有自己的项目行；hostId 不匹配按项目不存在处理。
+      if (!project || project.hostId !== hostId) {
+        return null;
+      }
+      return project.roots.map((root) => ({ rootPath: root.rootPath, position: root.position }));
+    },
+  });
+  const reviewHistoryService = createReviewHistoryService();
   // 终端实例需要同时注册给 renderer 与供 worktree 删除前的占用检查使用，必须是同一个实例。
   const terminalService = createTerminalService({
     settingService,
@@ -2800,6 +2873,9 @@ export function createLocalServices(options: {
         count > 0 ? [{ kind: "worktree-creating", count }] : [],
       ),
     afterChange: publishProjectChange,
+    // v7 §3.1d：worktree 删除联动清理评审记录（遍历全部 workspace，见 reviewHistoryStore）。
+    deleteReviewsByWorktree: (worktreePath) =>
+      deleteReviewsByWorktreeEverywhere(worktreePath),
   });
   // task wrapper 由 ZCode task service adapter 提供；核心 session 状态由 ZCode agent server 维护。
   const zcodeTaskService = createZCodeTaskServiceAdapter({
@@ -2808,6 +2884,13 @@ export function createLocalServices(options: {
     taskIndexSyncer: zcodeTaskIndexSyncer,
     settingService,
     cuaProductMcpServerResolver,
+    // v7 §3.1d：任务归档 / 删除联动清理 origin=session 的评审记录（会话发起的 CR）。
+    deleteReviewsByOriginSession: (target) =>
+      reviewHistoryService.deleteReviewsByOriginSession({
+        workspacePath: target.workspacePath,
+        ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
+        originSessionId: target.sessionId,
+      }),
   });
   appControlService = createAppControlService({
     sourceServerId: options?.projectStorageHostId ?? "local",
@@ -3011,6 +3094,9 @@ export function createLocalServices(options: {
       }),
     )
     .register(IGitService, gitService)
+    .register(IPullRequestService, pullRequestService)
+    .register(IReviewScopeService, reviewScopeService)
+    .register(IReviewHistoryService, reviewHistoryService)
     .register(IManagedWorktreeService, managedWorktreeService)
     .register(IGitCheckpointService, gitCheckpointService)
     .register(ISystemService, systemService)

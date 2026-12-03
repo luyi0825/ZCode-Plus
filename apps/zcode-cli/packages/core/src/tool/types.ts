@@ -371,6 +371,11 @@ export interface ToolInputResolutionContext {
    * 不静默放行一个宿主解不了的字符串。
    */
   modelCatalogPort?: ModelCatalogPort;
+  /**
+   * 技能端口：CreateWorkflow 的 saved 来源解析声明式工作流时用它加载步骤点名的技能
+   * （与 GUI 中枢启动同一个合流点）。缺席时带技能的声明式档在确认窗之前被拒。
+   */
+  skillPort?: SkillPort;
   sessionId?: string;
   /**
    * 「这个会话此刻加载着某个技能吗」的探针（handlers/workflow-skill-gate.ts）。由 runtime 用

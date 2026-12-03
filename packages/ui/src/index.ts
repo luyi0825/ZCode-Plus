@@ -37,6 +37,7 @@ export type { TestActions } from "./test-actions.js";
 export { StoreProvider, useZCodeStore } from "./store/StoreProvider.js";
 export type { ZCodeState } from "./store/index.js";
 export {
+  bindRemoteWorkspaceIdentity,
   bindRemoteWorkspacePath,
   getRemoteWorkspaceSession,
   registerBaseWorkspaceServices,

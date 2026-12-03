@@ -31,10 +31,15 @@ export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
   "plugin-creator@zcode-plugins-official",
   "zcode-guide@zcode-plugins-official",
   "zcode-site@zcode-plugins-official",
+  // CR 插件化 P1（docs/plugins/code-review-plugin.md）：/cr 就地评审 + UI 门控插件。
+  "code-review@zcode-plugins-official",
   // 电脑控制和交互视图默认关闭，故 computer-use、visualize 不在此名单内。
   // 该集合必须与 official-plugin-definitions.ts 里标了 defaultEnabled 的插件逐一对应，
   // bootstrap 的「Settings 默认启用集合与 CLI 的官方插件声明一致」单测机械对照两者。
 ]);
+
+/** CR 内置插件：UI 的 CR 独占入口按其 enabled 状态门控（useCodeReviewPluginGate）。 */
+export const ZCODE_CODE_REVIEW_OFFICIAL_PLUGIN_ID = `code-review@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`;
 
 export const DEFAULT_PLUGIN_MARKETPLACES: DefaultPluginMarketplace[] = [
   {

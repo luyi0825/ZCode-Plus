@@ -85,6 +85,28 @@ export {
   serializeShortcutBinding,
 } from "./shortcutCommands.js";
 export {
+  ACP_AGENT_CATALOG,
+  ACP_ZCODE_MODE_TO_AGENT_MODE,
+  ACP_REASONING_EFFORT_FLAGS,
+  acpAgentLaunchFor,
+  resolveAcpAgentMode,
+  acpCustomAgentSchema,
+  acpCustomAgentSaveInputSchema,
+  acpAgentsFileSchema,
+  acpDefaultAgentSelectionSchema,
+  acpCommitMessageConfigSchema,
+  acpSubagentBackendSelectionSchema,
+  acpResolvedBackendSchema,
+  type AcpAgentCatalogEntry,
+  type AcpCustomAgent,
+  type AcpCustomAgentSaveInput,
+  type AcpAgentsFile,
+  type AcpDefaultAgentSelection,
+  type AcpCommitMessageConfig,
+  type AcpSubagentBackendSelection,
+  type AcpResolvedBackend,
+} from "./acp-agent-catalog.js";
+export {
   ZCODE_ENV,
   ZCODE_PRODUCT_FLAVOR,
   ZCODE_APP_VERSION_ENV,
@@ -339,6 +361,7 @@ export * from "./process-names.js";
 export * from "./mcp.js";
 export * from "./runtime-tool-runtime.js";
 export * from "./git.js";
+export * from "./pull-request/index.js";
 export * from "./bots.js";
 export * from "./assistant-message-parts.js";
 export * from "./zcodePersistedMessageMerge.js";
@@ -371,6 +394,7 @@ export * from "./coding-plan-reset.js";
 export * from "./highspeed.js";
 export {
   parseSubagentMarkdownSelection,
+  parseSubagentMarkdownAcpSelection,
   formatSubagentMarkdownModel,
 } from "./subagent-markdown-selection.js";
 export * from "./memoryDiagnostics.js";

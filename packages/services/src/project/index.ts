@@ -129,12 +129,19 @@ export function createProjectService(options: {
   directories?: ProjectDirectoryPort;
   /** 只解析现有连接；连接缺失拒绝，不创建替代 Host。 */
   resolveHost?: (hostId: string) => Promise<IProjectService>;
+  /** 独立 Server 装配专用：Web 客户端的「此电脑」(hostId=local) 指 Server 自身，
+   *  别名到 owner 本地处理；桌面装配不启用，local 仍按本机语义。 */
+  allowLocalHostAlias?: boolean;
   afterChange?: () => Promise<void>;
   /** 彻底删除数据：副作用端口与同一 Host 的行操作；缺省时两条命令报 project.data-unavailable。 */
   data?: { port: ProjectDataPort; repository(): Promise<ProjectDataRepositoryContract> };
 }): IProjectService {
   const route = async (hostId?: string) => {
     if (!hostId || hostId === (options.ownerHostId ?? "local")) return null;
+    // Bug 根因（2026-11-20 用户报"添加项目失败 project.host-offline"）：独立 Server 的
+    // owner 是远端身份，Web 创建项目对话框固定发 hostId=local，route 误判为离线远程 Host。
+    // standalone-server 装配下 local 即 Server 自身，别名到本地处理。
+    if (options.allowLocalHostAlias && hostId === "local") return null;
     if (!options.resolveHost) throw new Error("project.host-offline");
     return options.resolveHost(hostId);
   };
@@ -199,6 +206,11 @@ export function createProjectService(options: {
         throw new Error("project.invalid-directory-open");
       const remote = await route(input.hostId);
       if (remote) return remote.saveProject(input);
+      // 别名命中本地时，仓库按 ownerHostId 校验 input.hostId（host-immutable）；
+      // Web「此电脑」发来的 local 必须归一为 owner 身份，否则独立 Server 上保存仍失败。
+      if (options.allowLocalHostAlias && input.hostId === "local" && options.ownerHostId) {
+        input = { ...input, hostId: options.ownerHostId };
+      }
       const roots = input.roots
         ? [
             ...new Set(

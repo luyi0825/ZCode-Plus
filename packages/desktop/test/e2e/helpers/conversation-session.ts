@@ -216,7 +216,7 @@ export async function loginWithApiKey() {
 export async function startNewTask() {
   await clickTestIdByDom(TID_TASK_NEW_BUTTON, {
     timeout: 15000,
-    timeoutMsg: "侧栏新任务按钮没有出现或不可点击",
+    timeoutMsg: "顶部浮层新建任务按钮没有出现或不可点击",
   });
   await waitForConversationDraftReady("新建任务后没有进入空草稿态");
 }

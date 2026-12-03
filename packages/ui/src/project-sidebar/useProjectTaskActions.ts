@@ -2,7 +2,7 @@ import { useCallback, useContext, useMemo } from "react";
 import { mutateProjectTask, type ProjectTaskMutation } from "@/project-sidebar/task-mutation.js";
 import type { ProjectTask } from "@/project-sidebar/contract.js";
 import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
-import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useResolvedRemoteWorkspaceSessionId } from "@/hooks/useResolvedRemoteWorkspaceSessionId.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -11,8 +11,6 @@ import { logger } from "@/logger.js";
 
 /** UI 命令适配：复用原 Host 入口，成功后仅处理本窗口展示，不保存会话事实。 */
 export function useProjectTaskActions(task: ProjectTask, refresh: () => Promise<void>) {
-  const { zcodeTaskService: service, windowControllerService: controller } =
-    useBaseWorkspaceServices();
   const { onPin } = useContext(ProjectTaskListContext);
   const removeTaskState = useZCodeSessionStore((state) => state.removeTaskState);
   const { intl } = useZCodeIntl();
@@ -21,6 +19,20 @@ export function useProjectTaskActions(task: ProjectTask, refresh: () => Promise<
     undefined,
     task.workspaceIdentity,
   );
+  // Bug 根因（2026-11-20 用户报"归档任务失败/session not found"）：此前一律用 base
+  // services，Web 无 Controller 时远程任务的归档/改名等会落到本机 store，报
+  // task/session 不存在。直连服务按任务身份解析：已连接远程走对应 attachment，
+  // 断连保持断连代理（与 useWorkspaceServices 注释所述误路由防护同一模式）。
+  const { zcodeTaskService: service } = useWorkspaceServices(
+    task.workspacePath,
+    remoteSessionId,
+    task.workspaceIdentity,
+  );
+  // CR F1：controller 只信 base 装配——桌面/手机有真实 Controller，按完整地址路由
+  // （含 Source）；远程 attachment 的惰性 controller 代理在 Source Core 没有
+  // window-controller 频道，若按任务解析 controller，桌面 Source 行操作会超时。
+  // Web 无 controller 时 mutateProjectTask 回退上面的按身份直连服务。
+  const { windowControllerService: controller } = useBaseWorkspaceServices();
   const target = useMemo(
     () => ({
       workspacePath: task.workspacePath,

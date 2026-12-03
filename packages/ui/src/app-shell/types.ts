@@ -78,7 +78,7 @@ export interface CreateTaskOptions {
   createSource?: SessionCreateSource;
   /** 新草稿输入框预填文本；只写草稿，不自动发送。 */
   initialPrompt?: string;
-  /** 创建项目后的当前草稿交接，仅在 renderer 内存中传递。 */
+  /** 为当前草稿显式选择/新建项目时的草稿交接，仅在 renderer 内存中传递。 */
   initialComposerDraft?: ComposerDraftHandoff;
   /**
    * 在新的受管 worktree 中准备草稿（docs/git/worktree.md §3.2）：Host 立即创建 worktree，
@@ -212,7 +212,7 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "task-status" | "review";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -232,6 +232,14 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   onOpenAutomationConsumed: () => void;
   handleOpenAutomations: OpenAutomationsMain;
   handleOpenPluginStore: () => void;
+  /** 任务状态扩展主视图入口（docs/task-lifecycle/spec.md）。 */
+  handleOpenTaskStatus: () => void;
+  /**
+   * 审查中心入口（docs/git/code-review-menu-design.md §4）：左上角独立入口。
+   * 可选：code-review 插件停用 / 卸载时 App 不传（docs/plugins/code-review-plugin.md §2），
+   * 侧栏「审查」按钮按 ProjectSidebarNavigation 的可选 prop 语义整块隐藏。
+   */
+  handleOpenReview?: () => void;
   workspaceShellZCodeState: WorkspaceShellZCodeState;
   theme: Theme;
   isMacFullscreen: boolean;

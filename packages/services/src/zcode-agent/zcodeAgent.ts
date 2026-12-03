@@ -21,6 +21,11 @@ import type {
   BackgroundBashOutputResult,
   SessionDebugSnapshot,
   ZCodeSessionContentProfile,
+  AcpCustomAgent,
+  AcpCustomAgentSaveInput,
+  AcpDefaultAgentSelection,
+  AcpCommitMessageConfig,
+  ZCodeAcpProbeModelsResult,
 } from "@zcode/shared";
 /* eslint-disable max-lines -- ZCode agent service 接口集中声明 protocol/session/workspace 方法，拆分会增加 service descriptor 迁移成本。 */
 import type { RemoteConversationTelemetryEvent } from "@zcode/shared/conversation-telemetry";
@@ -71,6 +76,7 @@ import type {
   ZCodeWorkflowsGetResult,
   ZCodeWorkflowsListResult,
   ZCodeWorkflowsMoveResult,
+  ZCodeWorkflowsPutResult,
   ZCodeWorkflowsRunsResult,
   ZCodeWorkflowsSaveResult,
   ZCodeWorkflowsUpdateMetaResult,
@@ -205,9 +211,23 @@ import type {
   ZCodeAgentListSavedWorkflowRunsParams,
   ZCodeAgentListSavedWorkflowsParams,
   ZCodeAgentMoveSavedWorkflowParams,
+  ZCodeAgentPutSavedWorkflowParams,
   ZCodeAgentSaveSavedWorkflowFromRunParams,
   ZCodeAgentUpdateSavedWorkflowMetaParams,
 } from "./zcodeAgentWorkflowParams.js";
+
+/** ACP agent 版本行（docs/acp-agent-backend.md §20）：设置页版本显示与升级判定。 */
+export interface AcpAgentVersionInfo {
+  id: string;
+  displayName: string;
+  installed: boolean;
+  localVersion: string | null;
+  registryVersion: string | null;
+  launchSource: "local" | "registry" | "missing";
+  upgradeCommand: { command: string; args: string[] } | null;
+  /** 启停开关（§21）：false = 新建会话候选隐藏；已创建会话回显/运行不受影响。 */
+  enabled: boolean;
+}
 
 export interface ZCodeAgentSessionTarget extends ZCodeAgentWorkspaceTarget {
   sessionId: string;
@@ -403,12 +423,22 @@ export interface ZCodeAgentGenerateWorkspaceTextParams extends ZCodeAgentWorkspa
   maxOutputTokens?: number;
   signal?: AbortSignal;
   /**
+   * 调用方生成的取消关联 id。UI 经 RPC 无法传递 AbortSignal，用它与
+   * `cancelWorkspaceGenerateText` 配对取消；Host 侧若未提供且传入 signal，仍自动生成。
+   * operationId 在请求结束前必须唯一。
+   */
+  operationId?: string;
+  /**
    * 协议层 RPC 超时。thinking 模型的长请求会超过协议 client 默认的
    * 3 分钟；调用方必须把自身 deadline 透传到这里，否则默认超时先触发、
    * 还会被 onRequestTimeout 误判 stale 杀进程。
    */
   requestTimeoutMs?: number;
 }
+
+export type ZCodeAgentGenerateWorkspaceTextCancelParams = ZCodeAgentWorkspaceTarget & {
+  operationId: string;
+};
 
 export interface ZCodeAgentTestModelConnectivityParams extends ZCodeAgentWorkspaceTarget {
   selection: ZCodeProviderTestModelConnectivityParams["selection"];
@@ -758,6 +788,65 @@ export interface IZCodeAgentService {
    * renderer 据此决定是否提供选区“批注”入口；未实现（旧 Host / 远端）按不支持处理。
    */
   supportsConversationQuoteComment?(target: ZCodeAgentWorkspaceTarget): Promise<boolean>;
+  /**
+   * 该 workspace 的 CLI 是否在 runtime/capabilities 中声明 agentBackendAcp。
+   * renderer 据此决定是否提供 ACP 会话后端选择入口；未实现（旧 Host / 远端）按不支持处理
+   * （docs/acp-agent-backend.md §13.2）。
+   */
+  supportsAgentBackendAcp?(target: ZCodeAgentWorkspaceTarget): Promise<boolean>;
+  /**
+   * 用户注册 ACP agent 的 CRUD（docs/acp-agent-backend.md §14.3）：持久化归 Host
+   * （~/.zcode/v2/acp-agents.json），renderer 经设置页读写；创建会话仍只选 id。
+   * 未实现（旧 Host / 远端）按无自定义条目处理。
+   */
+  listCustomAcpAgents?(): Promise<AcpCustomAgent[]>;
+  saveCustomAcpAgent?(input: AcpCustomAgentSaveInput): Promise<AcpCustomAgent>;
+  deleteCustomAcpAgent?(id: string): Promise<void>;
+  /**
+   * 探测 ACP agent 暴露的模型清单（docs/acp-agent-backend.md §15.2）：Host 从受控注册表
+   * 解析启动配置后经 acp/probeModels 下发；需要 agentBackendAcp 能力，失败可读回传。
+   */
+  listAcpAgentModels?(
+    params: ZCodeAgentWorkspaceTarget & { agentBackendId: string },
+  ): Promise<ZCodeAcpProbeModelsResult>;
+  /**
+   * ACP agent 版本清单（docs/acp-agent-backend.md §20）：本地 agentInfo 版本 +
+   * 官方 registry 最新版本 + 升级命令；设置页据此显示版本与升级入口。
+   */
+  listAcpAgentVersions?(
+    params: ZCodeAgentWorkspaceTarget,
+  ): Promise<AcpAgentVersionInfo[]>;
+  /** 执行升级/安装命令（设置页用户确认后调用）；输出回传 UI。 */
+  upgradeAcpAgent?(
+    params: ZCodeAgentWorkspaceTarget & { agentBackendId: string },
+  ): Promise<{ ok: boolean; output: string }>;
+  /** 停用名单（§21）：新建会话后端选择器据此隐藏；缺席方法按全启用处理。 */
+  listAcpAgentDisabledIds?(): Promise<string[]>;
+  /** 启停开关（§21）：Host 持久化；已创建会话不受影响。 */
+  setAcpAgentEnabled?(params: { agentBackendId: string; enabled: boolean }): Promise<void>;
+  /** 默认智能体三元组（§24：后端+模型+思考程度）：null = ZCode 原生；缺席方法（旧 Host）按无默认处理。 */
+  getDefaultAcpAgent?(): Promise<AcpDefaultAgentSelection | null>;
+  /** 设置默认智能体（§24）：null = 清除默认；设置前 Host 校验后端候选存在。 */
+  setDefaultAcpAgent?(params: { agent: AcpDefaultAgentSelection | null }): Promise<void>;
+  /**
+   * 提交消息生成配置（docs/git/commit-message-generation-config.md）：null = 清除并回到现状行为；
+   * 缺席方法（旧 Host）按无配置处理，生成保持现状。设置前 Host 校验 acp 后端候选存在。
+   */
+  getCommitMessageConfig?(): Promise<AcpCommitMessageConfig | null>;
+  setCommitMessageConfig?(params: { config: AcpCommitMessageConfig | null }): Promise<void>;
+  /**
+   * 一次性 ACP 文本生成（docs/git/commit-message-generation-config.md §3）：Host 从受控注册表
+   * 解析启动配置后经 acp/generateText 下发；需要 agentBackendAcp 能力，失败可读回传。
+   */
+  generateAcpAgentText?(
+    params: ZCodeAgentWorkspaceTarget & {
+      agentBackendId: string;
+      modelId?: string;
+      thoughtLevel?: string;
+      prompt: string;
+      querySource: string;
+    },
+  ): Promise<{ text: string }>;
   getTaskTokenUsage(params: ZCodeAgentTaskTokenUsageParams): Promise<ZCodeTaskTokenUsageResult>;
   readSession(params: ZCodeAgentReadSessionParams): Promise<ZCodeSessionStateSnapshot>;
   readSessionMessages(
@@ -851,6 +940,8 @@ export interface IZCodeAgentService {
   updateSavedWorkflowMeta(
     params: ZCodeAgentUpdateSavedWorkflowMetaParams,
   ): Promise<ZCodeWorkflowsUpdateMetaResult>;
+  /** 声明式工作流的创建 / 全量更新（GUI 编辑器保存）；只写 `.workflow.yaml`。 */
+  putSavedWorkflow(params: ZCodeAgentPutSavedWorkflowParams): Promise<ZCodeWorkflowsPutResult>;
   deleteSavedWorkflow(
     params: ZCodeAgentDeleteSavedWorkflowParams,
   ): Promise<ZCodeWorkflowsDeleteResult>;
@@ -926,6 +1017,14 @@ export interface IZCodeAgentService {
   generateWorkspaceText(
     params: ZCodeAgentGenerateWorkspaceTextParams,
   ): Promise<ZCodeWorkspaceGenerateTextResult>;
+  /**
+   * 取消一次 `generateWorkspaceText`。UI 经 RPC 无法传 AbortSignal，改用调用方生成的
+   * operationId 关联；CLI 已按 operationId 注册 AbortController。
+   * 见 docs/ui/composer-prompt-optimize.md。
+   */
+  cancelWorkspaceGenerateText(
+    params: ZCodeAgentGenerateWorkspaceTextCancelParams,
+  ): Promise<{ operationId: string; cancelled: boolean }>;
   testModelConnectivity(
     params: ZCodeAgentTestModelConnectivityParams,
   ): Promise<ZCodeProviderTestModelConnectivityResult>;

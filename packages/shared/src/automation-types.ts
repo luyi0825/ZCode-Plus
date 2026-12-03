@@ -28,6 +28,13 @@ export type ZCodeAutomationDispatchStatus =
 /** workspace 位置；本期恒为 local，远端预留。 */
 export type ZCodeAutomationLocationKind = "local" | "remote";
 
+/**
+ * 定时任务展示分型（docs/ui/session-scheduled-send.md）。session-delayed=会话延迟发送
+ * （一次性、绑定会话语境、胶囊直控）；automation=长期自动化（可周期，进自动化体系）。
+ * 仅 service 层按创建入口写入；「转为自动化」升级路径是唯一允许变更 tier 的写入口。
+ */
+export type ZCodeAutomationTier = "session-delayed" | "automation";
+
 /** 触发来源：定时 or 立即运行。 */
 export type ZCodeAutomationTrigger = "schedule" | "manual";
 
@@ -83,6 +90,12 @@ export interface ZCodeAutomation {
   /** 会话内创建的 cron 绑定到当前 task；后续触发都投递回该 task，不再新建 session。 */
   targetTaskId?: string;
   locationKind: ZCodeAutomationLocationKind;
+  /**
+   * 展示分型（见 docs/ui/session-scheduled-send.md）：会话延迟发送 vs 长期自动化。
+   * service 层按创建入口写入，UI 只读；缺省（旧记录/未传）按 automation 归组，
+   * 不做内存推导。agent CronCreate 工具创建的记录固定归 automation tier。
+   */
+  tier?: ZCodeAutomationTier;
   /** true=无限循环；false=有限次（配合 maxRuns）。 */
   recurring: boolean;
   maxRuns?: number;
@@ -168,6 +181,8 @@ export interface ZCodeAutomationCreateParams {
   targetTaskId?: string;
   /** Bot 会话创建时由 Host 注入；仅供 scheduler 终态回推，不进入 UI 展示模型。 */
   botDeliveryTarget?: ZCodeAutomationBotDeliveryTarget;
+  /** 展示分型；composer 定时入口传 session-delayed，其余入口缺省归 automation。 */
+  tier?: ZCodeAutomationTier;
   recurring: boolean;
   maxRuns?: number;
   endAt?: number;
@@ -207,6 +222,8 @@ export interface ZCodeAutomationUpdateParams {
   interval?: number;
   /** 仅由管理页在用户实际修改调度时写入；undefined=保留原来源状态。 */
   scheduleEditedByUser?: boolean;
+  /** 仅「转为自动化」升级路径写入；undefined=不修改。普通编辑不得携带。 */
+  tier?: ZCodeAutomationTier;
 }
 
 /** Host 在定义创建时解析的执行目录；派发只读取此快照，不重新解析项目 roots。 */

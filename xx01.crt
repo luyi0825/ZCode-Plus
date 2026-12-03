@@ -1,0 +1,75 @@
+-----BEGIN CERTIFICATE-----
+MIIEYzCCA0ugAwIBAgIUR4Xj9OmYdhv8Dba7r+KAf+rRr1IwDQYJKoZIhvcNAQEL
+BQAwdDELMAkGA1UEBhMCQ04xEDAOBgNVBAgTB0JlaWppbmcxEDAOBgNVBAcTB0Jl
+aWppbmcxFDASBgNVBAoTC1hpYW9taSBJbmMuMRIwEAYDVQQLEwlYaWFvbWkgQ0Ex
+FzAVBgNVBAMTDlhpYW9taSBSb290IENBMCAXDTIwMTAyODA2MTcwMFoYDzIwNTAx
+MDIxMDYxNzAwWjB8MQswCQYDVQQGEwJDTjEQMA4GA1UECBMHQmVpamluZzEQMA4G
+A1UEBxMHQmVpamluZzEUMBIGA1UEChMLWGlhb21pIEluYy4xEjAQBgNVBAsTCVhp
+YW9taSBDQTEfMB0GA1UEAxMWWGlhb21pIEludGVybWVkaWF0ZSBDQTCCASIwDQYJ
+KoZIhvcNAQEBBQADggEPADCCAQoCggEBAJdzzgirggV6zVinoJaUbT88+S3wfKPL
+FtJncjqZTyDgnWoSIIXX1YsjJxS/VVcfK5SH+4xyjkegsNnjz6Hyv8Chiu26KShn
+j+7yLUmFNVLMlFJuPMMgNABOyArm0oO9P0W5z2521s39skZZaqiXZBzWoHVdLqF/
+0mZnZvZVyy1N5FPWnMBZjluRxLQ/aVsC2bZXSxpmR9vQ/fqY51fdP8UJEoDjQBtE
+IobOd369mLoQYVtOyUOSTAzr2V1xPkK2o/aPjFO30usBvHL9I1Vj1lWTSCIDya9S
+pa+8jjXmyH/ma5i3JD1TwtDZ4oK0iHBd664ZMg7tG5bqX9mL66LSPjMCAwEAAaOB
+4jCB3zAOBgNVHQ8BAf8EBAMCAaYwEgYDVR0TAQH/BAgwBgEB/wIBADAdBgNVHQ4E
+FgQUfwPgeDnzLx9TagOWsy+rEgfXcw4wHwYDVR0jBBgwFoAUD6zWDicWldXvrHhE
+A4uNYNyH81IwQQYIKwYBBQUHAQEENTAzMDEGCCsGAQUFBzAChiVodHRwOi8vY2Eu
+bWlvZmZpY2UuY24vY2FkYXRhL3Jvb3QucGVtMDYGA1UdHwQvMC0wK6ApoCeGJWh0
+dHA6Ly9jYS5taW9mZmljZS5jbi9jYWRhdGEvcm9vdC5jcmwwDQYJKoZIhvcNAQEL
+BQADggEBADXORtXuhAByCyUhgLOWfUhdG/rwSSOhe0OqI/l0NdJlkMbc2sdtLSXw
+XwVIeJYf/lqOfgu2sdqasFWY3VhpWCbgTKhPSOUK7TivQVK2s9gcg+U4Ayzpvbgs
+3gSLQrtGWFYq+y6Qh4bEkmAagT5XwiB/0d2GZGxCRDkjit+HjqJpMOj/Mkd/ZHKE
+GLTYSCr/CGTSad2/DpNNuaa+jiHepT+islfjAk5btW8GahmW9QUCuQo8kMdQScH5
+VVGduzNGYJNeJeI0cDWP11fd3OiAUS+u2vwkzFxtZ11sNqEecRRErI3KIQa1u4l0
+3hCg8PoLkWJDR1slG0UzD4XWixMHXB0=
+-----END CERTIFICATE-----
+---
+Server certificate
+subject=C=CN, ST=Beijing, L=Beijing, O=xiaomi, OU=ITP, CN=ai_proxy_two_years
+issuer=C=CN, ST=Beijing, L=Beijing, O=Xiaomi Inc., OU=Xiaomi CA, CN=Xiaomi Intermediate CA
+---
+No client certificate CA names sent
+Peer signing digest: SHA256
+Peer signature type: RSA-PSS
+Server Temp Key: X25519, 253 bits
+---
+SSL handshake has read 4163 bytes and written 425 bytes
+Verification error: unable to get local issuer certificate
+---
+New, TLSv1.2, Cipher is ECDHE-RSA-CHACHA20-POLY1305
+Server public key is 2048 bit
+Secure Renegotiation IS supported
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-RSA-CHACHA20-POLY1305
+    Session-ID: F434295630F5A52D914F52C053DA3029BFACBF42190BA8160702B8C548107772
+    Session-ID-ctx: 
+    Master-Key: 47C92765DF7CED6FDB915FD631609A5CA559146319261AE93E616A96563AE205666BCA9D15A4E6A6EFF13477554BD61B
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 300 (seconds)
+    TLS session ticket:
+    0000 - 82 0a 42 c4 38 38 a8 f6-4e 10 8f 52 4b 20 1c 87   ..B.88..N..RK ..
+    0010 - 9c 67 94 88 ea eb 1a ec-3a bb ea 88 e9 7f 1f cf   .g......:.......
+    0020 - b3 86 3f 42 fb 64 e4 26-1e 1f ef 30 b9 4c ae 02   ..?B.d.&...0.L..
+    0030 - e6 b0 fd ad 11 34 30 c5-cb 1b 13 15 f7 84 47 87   .....40.......G.
+    0040 - df 29 93 1b 23 bb 2b 50-06 21 a8 45 a1 45 11 73   .)..#.+P.!.E.E.s
+    0050 - 1f 6b 27 0e 22 5a 17 c9-28 b7 8d 14 45 66 ff ae   .k'."Z..(...Ef..
+    0060 - 16 7a f0 4c 32 90 f7 27-fd 42 5a ee b2 37 f8 cb   .z.L2..'.BZ..7..
+    0070 - 92 30 2f 34 92 66 bf f5-d2 07 ee 86 66 c4 75 32   .0/4.f......f.u2
+    0080 - 4d 75 dc 7c 57 61 c1 d5-ea 6d bc 97 f2 ae 1e 7a   Mu.|Wa...m.....z
+    0090 - 7f 4e ec b4 b5 60 f0 43-33 7c 50 6c f4 6f 52 b7   .N...`.C3|Pl.oR.
+    00a0 - 01 c1 b4 72 b4 85 c3 55-3c ee a1 b4 7c a9 03 e6   ...r...U<...|...
+    00b0 - c8 27 cc de b3 7e 1e 02-ca a9 49 f8 ec 46 6b 21   .'...~....I..Fk!
+    00c0 - 4a f7 f5 59 51 90 ea 6c-44 bf 27 01 26 d4 a2 66   J..YQ..lD.'.&..f
+
+    Start Time: 1796016028
+    Timeout   : 7200 (sec)
+    Verify return code: 20 (unable to get local issuer certificate)
+    Extended master secret: yes
+---

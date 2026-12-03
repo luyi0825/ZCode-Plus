@@ -73,6 +73,17 @@ export async function getUpstreamRequestRecordCount() {
 }
 
 /**
+ * 读取匹配请求实际发送的请求头（名称已由 Node 规范化为小写）。
+ * 用于验证供应商自定义请求头透传，而不是只核对 UI 配置落盘。
+ */
+export async function getUpstreamRequestHeaders(
+  query: UpstreamRequestQuery,
+): Promise<Record<string, string> | null> {
+  const record = await findUpstreamRequestRecord(query);
+  return record ? { ...record.requestHeaders } : null;
+}
+
+/**
  * 返回已经脱敏的 replay 请求证据，供 fault-stream E2E 同时核对 fixture、请求历史和
  * capture 状态。不能只看 UI 完成文案，否则一次未命中 fixture 的 500 retry 也可能被误判。
  */

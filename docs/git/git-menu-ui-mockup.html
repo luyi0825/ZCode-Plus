@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ZCode · Git 评审菜单与仓库分类 · 方案与 UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f0ece2;
+    --ink:#14171e; --ink-2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --primary-soft:rgba(47,111,94,.09);
+    --warn:#c97b3f; --warn-soft:rgba(201,123,63,.11);
+    --danger:#b06367; --danger-soft:rgba(176,99,103,.11);
+    --app-bg:#f4f5f7; --app-line:#e3e5ea; --app-ink:#1c1f26; --app-muted:#71757f;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Outfit',"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:15px; line-height:1.62; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1040px;margin:0 auto;padding:48px 24px 96px}
+  .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+
+  h1{font-family:'DM Serif Display',serif;font-weight:400;font-size:34px;line-height:1.22;margin:0 0 14px;letter-spacing:-.005em}
+  h2{font-family:'DM Serif Display',serif;font-weight:400;font-size:24px;margin:0 0 8px;letter-spacing:-.003em}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+  .lede{font-size:16px;color:var(--ink-2);margin:0 0 8px;max-width:74ch}
+  p{margin:0 0 10px}
+  a{color:var(--primary)}
+  code{font-family:'JetBrains Mono',monospace;font-size:.86em;background:rgba(47,111,94,.07);
+      padding:1px 5px;border-radius:5px;color:#28594c;word-break:break-all}
+
+  section{margin-top:48px}
+  .sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:16px}
+  .sec-head svg{flex:none;transform:translateY(3px)}
+  .sec-head .n{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--primary);font-weight:500}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  @media (max-width:820px){.grid2,.grid3{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+        padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.035)}
+  .card h3{font-size:15px;font-weight:600;margin:0 0 6px;color:var(--ink)}
+  .card p{font-size:14px;color:var(--ink-2);margin:0}
+  .card .tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;
+        padding:2px 8px;border-radius:999px;background:var(--primary-soft);color:var(--primary);margin-bottom:9px}
+  .card .tag.warn{background:var(--warn-soft);color:#9c5a26}
+  .card .tag.danger{background:var(--danger-soft);color:#8f4a4e}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);
+        border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{font-size:12px;letter-spacing:.04em;color:var(--muted);font-weight:600;background:#fbfaf7}
+  tr:last-child td{border-bottom:none}
+  td code{white-space:nowrap}
+  .yes{color:var(--primary);font-weight:600}
+  .no{color:var(--danger);font-weight:600}
+  .mid{color:var(--warn);font-weight:600}
+
+  /* ── app mock frame ─────────────────────────── */
+  .app{background:var(--app-bg);border:1px solid var(--line);border-radius:var(--radius);
+       overflow:hidden;box-shadow:0 4px 16px -2px rgba(0,0,0,.06)}
+  .app-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#fff;border-bottom:1px solid var(--app-line)}
+  .app-title{font-size:12.5px;color:var(--app-muted);font-weight:500}
+  .win-dots{display:flex;gap:5px;margin-right:4px}
+  .win-dots i{width:9px;height:9px;border-radius:50%;background:#dfe1e6;display:block}
+  .pill{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--app-line);
+        border-radius:9px;padding:5px 9px;font-size:12.5px;color:var(--app-ink);font-weight:500;
+        box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .pill .split{border-left:1px solid var(--app-line);margin-left:1px;padding-left:7px;color:var(--app-muted)}
+  .pill .add{color:#1f7a4d;font-weight:600}
+  .pill .del{color:#b3403f;font-weight:600}
+  .ico{width:15px;height:15px;stroke:var(--app-muted);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .ico.on{stroke:var(--app-ink)}
+
+  .menu{background:#fff;border:1px solid var(--app-line);border-radius:12px;padding:6px;
+        box-shadow:0 8px 28px -6px rgba(0,0,0,.16);min-width:268px}
+  .menu-label{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#a3a6ae;
+             padding:8px 10px 5px;font-weight:600}
+  .menu-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;font-size:13px;color:var(--app-ink)}
+  .menu-item .ico{width:14px;height:14px}
+  .menu-item.dis{color:#b9bcc4}
+  .menu-item.dis .ico{stroke:#c6c9d0}
+  .menu-item .badge{margin-left:auto;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;
+                    background:var(--primary);color:#fff}
+  .menu-item .kbd{margin-left:auto;font-size:10.5px;color:#a8abb2;font-family:'JetBrains Mono',monospace}
+  .menu-sep{height:1px;background:var(--app-line);margin:5px 8px}
+
+  .hint{font-size:12px;color:var(--app-muted);background:#fbfaf7;border:1px dashed var(--app-line);
+        border-radius:9px;padding:8px 10px;display:flex;gap:8px;align-items:flex-start;line-height:1.5}
+  .hint .ico{width:14px;height:14px;margin-top:2px;stroke:var(--warn)}
+
+  /* ── review panel mock ─────────────────────── */
+  .rev{background:#fff;border:1px solid var(--app-line);border-radius:12px;overflow:hidden}
+  .rev-head{display:flex;align-items:center;gap:8px;padding:11px 13px;border-bottom:1px solid var(--app-line)}
+  .rev-head .t{font-size:13px;font-weight:600}
+  .rev-head .s{font-size:12px;color:var(--app-muted)}
+  .seg{display:flex;gap:3px;padding:9px 13px;border-bottom:1px solid var(--app-line);background:#fbfbfc}
+  .seg span{font-size:11.5px;padding:3.5px 9px;border-radius:7px;color:var(--app-muted)}
+  .seg span.on{background:#fff;color:var(--app-ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.07)}
+  .seg span.dis{color:#c6c9d0}
+  .seg-lbl{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#a3a6ae;
+           font-weight:600;padding:8px 13px 4px;background:#fbfbfc}
+  .finding{display:flex;gap:10px;padding:12px 13px;border-bottom:1px solid var(--line-soft)}
+  .finding:last-of-type{border-bottom:none}
+  .cb{width:15px;height:15px;border:1.5px solid #c4c7ce;border-radius:4px;flex:none;margin-top:2px}
+  .cb.on{background:var(--primary);border-color:var(--primary);position:relative}
+  .cb.on::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;
+                border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+  .sev{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;flex:none;height:fit-content;margin-top:1px}
+  .sev.b{background:var(--danger-soft);color:#8f4a4e}
+  .sev.m{background:var(--warn-soft);color:#9c5a26}
+  .sev.l{background:rgba(0,0,0,.05);color:#5d6169}
+  .st{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:5px;flex:none;height:fit-content;margin-top:1px}
+  .st.open{background:rgba(0,0,0,.05);color:#5d6169}
+  .st.fixing{background:var(--warn-soft);color:#9c5a26}
+  .st.recheck{background:var(--primary-soft);color:var(--primary)}
+  .st.fixed{background:rgba(31,122,77,.11);color:#1f6b45}
+  .st.ghost{background:var(--danger-soft);color:#8f4a4e}
+  .srcnote{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--app-ink-2);
+           background:#fbfbfc;border-bottom:1px solid var(--app-line);padding:8px 13px;line-height:1.55}
+  .srcnote .ico{width:14px;height:14px;flex:none;margin-top:2px;stroke:var(--app-muted)}
+  .srcnote b{color:var(--app-ink);font-weight:600}
+  .srcnote.warn{background:#fdf6f0}
+  .srcnote.warn .ico{stroke:var(--warn)}
+  .readonly{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;
+            color:#5d6169;background:rgba(0,0,0,.05);border-radius:5px;padding:2px 7px}
+  .readonly .ico{width:12px;height:12px;stroke:#5d6169;fill:none;stroke-width:2}
+  .f-title{font-size:13px;font-weight:600;color:var(--app-ink);margin-bottom:2px}
+  .f-loc{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--app-muted)}
+  .f-detail{font-size:12.5px;color:var(--app-ink-2);margin-top:6px;line-height:1.55}
+  .f-acts{display:flex;gap:12px;margin-top:7px;font-size:12px;color:var(--primary);font-weight:500}
+  .rgroup{display:flex;align-items:center;gap:8px;padding:8px 13px;background:#fbfbfc;
+          border-top:1px solid var(--app-line);border-bottom:1px solid var(--app-line);
+          font-size:12px;font-weight:600;color:var(--app-ink)}
+  .rgroup:first-of-type{border-top:none}
+  .rgroup .repo{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--app-ink)}
+  .rgroup .meta{margin-left:auto;font-size:11.5px;color:var(--app-muted);font-weight:400}
+  .rgroup.skip{font-weight:500;color:var(--app-muted);background:#fbfbfc}
+  .rgroup.skip .repo{color:var(--app-muted)}
+  .rev-foot{display:flex;align-items:center;gap:9px;padding:11px 13px;border-top:1px solid var(--app-line);background:#fbfbfc}
+  .btn{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:6px 12px;
+       border-radius:8px;border:1px solid var(--app-line);background:#fff;color:var(--app-ink)}
+  .btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn .ico{width:13px;height:13px;stroke:currentColor}
+  .rev-foot .count{font-size:12px;color:var(--app-muted);margin-right:auto}
+
+  /* ── diff mock ─────────────────────────────── */
+  .diff{border:1px solid var(--app-line);border-radius:10px;overflow:hidden;background:#fff;font-family:'JetBrains Mono',monospace;font-size:12px}
+  .diff .row{display:flex;align-items:stretch}
+  .diff .ln{padding:3px 9px;color:#a8abb2;text-align:right;user-select:none;min-width:42px;background:#fbfbfc;
+            border-right:1px solid var(--line-soft)}
+  .diff .tx{padding:3px 10px;white-space:pre;overflow-x:auto}
+  .diff .row.add{background:rgba(31,122,77,.08)}
+  .diff .row.add .tx{color:#1f6b45}
+  .diff .row.del{background:rgba(179,64,63,.07)}
+  .diff .row.del .tx{color:#a13a39}
+  .diff .row.cmt{background:rgba(47,111,94,.06)}
+  .diff .row.anc{box-shadow:inset 2px 0 0 var(--primary)}
+  .diff .row.anc .ln{background:var(--primary-soft);color:var(--primary);font-weight:600}
+  .anchor-chip{display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;
+               font-size:11px;color:var(--primary);background:var(--primary-soft);
+               border-radius:5px;padding:1px 6px}
+  .degrade{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--app-ink-2);
+           background:#fbfaf7;border:1px dashed var(--app-line);border-radius:9px;padding:9px 11px;line-height:1.55}
+  .degrade .ico{width:14px;height:14px;flex:none;margin-top:2px;stroke:var(--warn)}
+  .bubble{border-left:2px solid var(--primary);margin:6px 0 8px 42px;padding:8px 11px;background:#fbfaf7;
+          border-radius:0 8px 8px 0;font-family:'Outfit',sans-serif;font-size:12.5px;color:var(--app-ink-2)}
+  .bubble b{color:var(--app-ink);font-weight:600}
+  .bubble .meta{font-size:11.5px;color:var(--app-muted);margin-top:4px}
+
+  /* ── sidebar mock ──────────────────────────── */
+  .side{background:#fff;border:1px solid var(--app-line);border-radius:12px;overflow:hidden;width:100%}
+  .side-search{margin:9px 11px;border:1px solid var(--app-line);border-radius:8px;padding:6px 10px;
+               font-size:12.5px;color:#a8abb2;display:flex;gap:7px;align-items:center}
+  .grp{display:flex;align-items:center;gap:7px;padding:7px 11px;font-size:12px;color:var(--app-muted);font-weight:600}
+  .grp .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .grp .cnt{margin-left:auto;font-weight:400;font-size:11.5px}
+  .prow{display:flex;align-items:center;gap:8px;padding:6px 11px 6px 26px;font-size:13px;color:var(--app-ink)}
+  .prow .ico{width:14px;height:14px}
+  .prow.pin{font-weight:600}
+  .prow .tagml{margin-left:auto;font-size:10.5px;color:var(--app-muted);background:#f2f3f5;padding:1px 6px;border-radius:5px}
+
+  /* ── table mock (project mgmt) ─────────────── */
+  .tbl{border:1px solid var(--app-line);border-radius:11px;overflow:hidden;background:#fff}
+  .tbl .tr{display:grid;grid-template-columns:1.6fr 1fr .8fr .6fr;gap:10px;padding:9px 13px;
+           border-bottom:1px solid var(--line-soft);font-size:12.5px;align-items:center}
+  .tbl .tr.hd{background:#fbfbfc;font-size:11px;letter-spacing:.05em;color:var(--app-muted);font-weight:600;text-transform:uppercase}
+  .tbl .tr:last-child{border-bottom:none}
+  .cat-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--app-ink)}
+  .cat-chip i{width:7px;height:7px;border-radius:50%;display:block}
+
+  /* ── flow ──────────────────────────────────── */
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:0}
+  .step{flex:1 1 150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative}
+  .step .k{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--primary);font-weight:500}
+  .step .h{font-size:13.5px;font-weight:600;margin:3px 0 4px}
+  .step .d{font-size:12.5px;color:var(--ink-2);line-height:1.5}
+  .arrow{display:flex;align-items:center;justify-content:center;width:34px;color:#c3c6cc;flex:none}
+  @media (max-width:820px){.arrow{width:100%;height:28px;transform:rotate(90deg)}}
+
+  .kv{display:grid;grid-template-columns:118px 1fr;gap:0 16px;font-size:13.5px;margin:0}
+  .kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding:8px 0}
+  .kv dd{margin:0;border-bottom:1px dashed var(--line);padding:8px 0;color:var(--ink-2)}
+  .kv dt:last-of-type,.kv dd:last-of-type{border-bottom:none}
+
+  .foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+  .foot code{font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="kicker">ZCode · 产品方案</p>
+    <h1>Git 评审菜单 + 仓库分类</h1>
+    <p class="lede">把「AI 改完代码 → 评审 → 修复 → 评论回 PR」这条链从 GitHub / GitLab 收回 ZCode；同时给项目加一层用户自定义分类，让侧栏从平铺长列表变成可分组的工作视图。</p>
+    <p class="lede">评审对象不限于你自己的项目——同事甩过来的 PR 链接可以直接 CR；修复由人点一次发起，agent 自主完成这一批修改。</p>
+    <p class="lede">评审作用域可切「当前仓库」或「当前项目」：一个项目下的多个仓库能一次聚合评审，发现项按仓库分组；修复仍按仓库拆开。</p>
+    <p class="lede" style="color:var(--muted);font-size:13.5px">2026-11-28 · 依据当前源码核对现状 · 配套 spec：<code>docs/git/code-review-menu-design.md</code>、<code>docs/git/project-catalog-design.md</code></p>
+  </header>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+      <h2>结论</h2>
+      <span class="n">01</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <span class="tag">菜单落点</span>
+        <h3>扩展现有 GitActionMenu</h3>
+        <p>不新增入口。主按钮仍是开 / 关 Git pane；下拉扩成「变更 / 评审 / 协作 / 仓库」四组。commit、push、建分支已经是真功能，直接复用。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">远端接入</span>
+        <h3>走 gh / glab CLI</h3>
+        <p>不新建 API 客户端、不托管 Token。凭据由 CLI 自己管，和仓库既有 <code>zcode-mr</code> 约定一致；CLI 缺失时明确禁用并给指引。</p>
+      </div>
+      <div class="card">
+        <span class="tag">评审执行</span>
+        <h3>评审 = 一个只读会话</h3>
+        <p>不新增模型通道。复用现有 agent 运行时、权限审批与事件流，评审过程用户可见、可进会话。<b>只读靠机制强制</b>：<code>toolDenylist</code> + Bash 只读判定，resume 必须沿用同一工具面。</p>
+      </div>
+      <div class="card">
+        <span class="tag">自主修复</span>
+        <h3>v1 只做单次，后续走技能</h3>
+        <p>人点一次「修复选中」，agent 自主完成这批修改。自动多轮循环与预算留到后面，由技能或声明式工作流承载，产品侧不新增内置工作流 kind。</p>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">v1 做</span>
+        <h3>本地、单设备、人工触发</h3>
+        <p>本地工作区评审 → 发现项 → 人点修复 → 人工发布评论（草稿落数据目录，发布后清除）。<b>评论三级全做</b>：PR 级、文件级、行级，GitHub / GitLab 两平台都支持。外部 PR 可直接评审，不必加进项目。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">v1 不做</span>
+        <h3>远程、跨设备、预算、自动循环</h3>
+        <p>不做远程工作区（SSH / WSL / Docker / 独立 Server）评审；不做跨设备同步（评论草稿、评审历史、分类都是本机状态）；不做修复预算与自动多轮修复。</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <span class="tag">评审作用域</span>
+      <h3>按仓库 CR，也能按项目 CR</h3>
+      <p>「发起代码评审」先选<b>作用域</b>（当前仓库 / 当前项目）与<b>变更来源</b>（未暂存 / 已暂存 / 分支差异 / 当前 PR）。项目的多个 roots 可分属不同 git 仓库：项目级评审把有变更的仓库聚合成<b>一次</b>评审，发现项按 <code>repoRoot</code> 分组；<b>修复仍按仓库拆开</b>，一个仓库一个会话，产物可单独提交。</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <span class="tag warn">闭环与发布</span>
+      <h3>发现项有状态，发布有门槛</h3>
+      <p>发现项走 <code>open → fixing → recheck → fixed</code> 五态机，复查靠显式 <code>resolves</code> 或兜底规则关闭，锚点失效不猜。评论分三级发布，<b>发布资格按评审来源限定</b>：只有「当前 PR」来源能发文件级 / 行级，本地 diff 来源仅可发 PR 级。</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <h2>现状核对</h2>
+      <span class="n">02</span>
+    </div>
+    <table>
+      <thead><tr><th style="width:30%">能力</th><th style="width:16%">现状</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>提交 / 推送 / 建分支</td><td class="yes">已实现</td><td><code>GitActionMenu.tsx</code> 1405 行，挂 <code>ConversationStatusPanel.tsx:1555</code>，真实调 <code>IGitService</code></td></tr>
+        <tr><td>变更列表 + inline diff</td><td class="yes">已实现</td><td><code>GitPane.tsx</code>，来源：未暂存 / 已暂存 / 分支差异</td></tr>
+        <tr><td>暂存 / 取消暂存 / 丢弃</td><td class="mid">服务层有，界面无</td><td><code>IGitService</code> 已实现，产品里只在提交流程中被顺带调用，没有独立入口</td></tr>
+        <tr><td>模型行级评论 → 只读展示</td><td class="yes">已实现</td><td><code>assistantCodeComment.ts</code> → <code>previewPaneCodeReview.ts</code>，锚点模型可直接复用</td></tr>
+        <tr><td>用户在 diff 上写评论</td><td class="no">不存在</td><td><code>selection-comment/</code> 是对话正文选区注释，只发模型、不外发</td></tr>
+        <tr><td>发布评论到 PR</td><td class="no">不存在</td><td>无 GitHub / GitLab API 客户端，无预置 MCP server</td></tr>
+        <tr><td>一键 Code Review</td><td class="no">不存在</td><td>仓库里只有 superpowers 插件的评审提示词，不是产品功能</td></tr>
+        <tr><td>PR / MR 数据模型</td><td class="no">不存在</td><td><code>IGitService</code> 完全没有远端概念</td></tr>
+        <tr><td>项目分类 / 标签</td><td class="no">不存在</td><td>既有的 <code>pinned</code>、任务组、插件市场分类语义都不同</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <h2>Git 菜单信息架构</h2>
+      <span class="n">03</span>
+    </div>
+    <div class="app" style="padding:18px">
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1 1 300px;min-width:270px">
+          <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">顶部工具栏</p>
+          <div class="app-bar" style="border-radius:10px;border:1px solid var(--app-line)">
+            <div class="win-dots"><i></i><i></i><i></i></div>
+            <span class="app-title" style="margin-right:auto">zcode · packages/services</span>
+            <span class="pill">
+              <svg class="ico on" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg>
+              <span class="add">+128</span><span class="del">−34</span>
+              <span class="split">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </span>
+          </div>
+          <p style="font-size:12px;color:var(--app-muted);margin:9px 0 0;line-height:1.55">胶囊主区显示 Git 图标 + <code>+/-</code> 统计，点击开 / 关 Git pane；右侧 <code>▾</code> 展开下面的「Git 中心」菜单。</p>
+        </div>
+
+        <div style="flex:1 1 268px;min-width:262px">
+          <div class="menu">
+            <div class="menu-label">变更</div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h12"/></svg>查看工作区变更</div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>暂存所选 / 取消暂存</div>
+            <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>丢弃所选<span class="kbd">需确认</span></div>
+
+            <div class="menu-sep"></div>
+            <div class="menu-label">评审</div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>发起代码评审<span class="badge">新</span></div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/></svg>评审整个项目…<span class="kbd">3 个仓库</span></div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v3a6 6 0 0 1-6 6H9"/></svg>修复选中问题</div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>评审其他 PR / 仓库…</div>
+            <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9"/></svg>自主修复…<span class="kbd">后续走技能 / 工作流</span></div>
+            <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>评审历史</div>
+
+            <div class="menu-sep"></div>
+            <div class="menu-label">协作</div>
+            <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>发布评论到 PR</div>
+            <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>创建 PR / MR</div>
+
+            <div class="menu-sep"></div>
+            <div class="menu-label">仓库</div>
+            <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>分类管理…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:14px">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+      <span><b>禁用要带原因。</b>非 Git 仓库整组禁用；未检测到 <code>gh</code> / <code>glab</code> 时「评审 / 协作」组禁用并给安装与登录指引；当前分支没有关联 PR 时禁用发布与创建；当前工作区不属于任何项目时禁用「评审整个项目…」。不允许静默失败。</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>
+      <h2>评审面板与修复闭环</h2>
+      <span class="n">04</span>
+    </div>
+    <div class="app" style="padding:18px">
+      <div class="rev">
+        <div class="rev-head">
+          <svg class="ico on" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          <span class="t">审查</span>
+          <span class="s">已暂存变更 · 3 项发现</span>
+          <span class="readonly" style="margin-left:auto"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>只读会话</span>
+          <span class="btn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>重新评审</span>
+        </div>
+        <div class="seg">
+          <span>未暂存</span><span class="on">已暂存</span><span>分支差异</span><span>当前 PR</span>
+        </div>
+        <div class="srcnote warn">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span><b>来源：已暂存变更</b> · 仅可发 PR 级评论；文件级 / 行级需先用「当前 PR」来源重新评审</span>
+        </div>
+
+        <div class="finding">
+          <span class="cb on"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev b">阻断 P0</span>
+              <span class="f-title">鉴权失败被降级成默认配置</span>
+              <span class="st recheck">待复查</span>
+            </div>
+            <div class="f-loc">packages/services/src/git/gitService.ts:258</div>
+            <div class="f-detail">读取 provider 配置失败时直接返回默认模板，用户看到的是一份「看起来正常」的配置。建议向上抛错并标记配置不可用。</div>
+            <div class="f-acts"><span>定位</span><span>修复</span><span>写评论</span></div>
+          </div>
+        </div>
+
+        <div class="finding">
+          <span class="cb"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev m">严重 P1</span>
+              <span class="f-title">commit 失败后索引未同步</span>
+              <span class="st fixing">修复中</span>
+            </div>
+            <div class="f-loc">packages/services/src/zcode-agent/zcodeTaskServiceAdapter.ts:958</div>
+            <div class="f-detail">写库失败只 warn 后 return，内存状态已更新但索引未更新，任务列表会长期停在「运行中」。</div>
+            <div class="f-acts"><span>定位</span><span>写评论</span></div>
+          </div>
+        </div>
+
+        <div class="finding">
+          <span class="cb"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev l">轻微 P3</span>
+              <span class="f-title">事件订阅 effect 依赖过多</span>
+              <span class="st fixed">已修复</span>
+            </div>
+            <div class="f-loc">packages/ui/src/hooks/useTaskStreamEvents.ts:624</div>
+            <div class="f-detail">42 项依赖，任一 setter 变化都会重建整个流订阅，期间事件靠 seq 兜底。建议收敛到 3 项以内。</div>
+          </div>
+        </div>
+
+        <div class="rev-foot">
+          <span class="count">已选 1 项 · 1 项待复查 · 1 项修复中 · 1 项已修复</span>
+          <span class="btn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>写评论</span>
+          <span class="btn pri"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>修复选中</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flow" style="margin-top:18px">
+      <div class="step"><div class="k">STEP 1</div><div class="h">发起评审</div><div class="d">选评审对象 → 建只读会话（工具面收口），后台跑</div></div>
+      <div class="arrow"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div class="step"><div class="k">STEP 2</div><div class="h">产出发现项</div><div class="d">shared 事实模型 → UI 投影为锚点，带文件与行区间</div></div>
+      <div class="arrow"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div class="step"><div class="k">STEP 3</div><div class="h">勾选并修复</div><div class="d">结构化发现清单进新会话，走普通权限</div></div>
+      <div class="arrow"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div class="step"><div class="k">STEP 4</div><div class="h">人点重新评审</div><div class="d">显式 resolves 或兜底命中才置已修复；不自动循环</div></div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">状态机</span>
+        <h3>发现项走五态，不是开关</h3>
+        <p><code>open → fixing → recheck → fixed</code>，外加人标的 <code>ignored</code> / <code>dismissed</code>。修复会话失败或中断时 <code>fixing</code> 回退 <code>open</code>；<code>fixed</code> 是终态，只有人能拉回。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">复查匹配</span>
+        <h3>显式优先，兜底其次，绝不猜</h3>
+        <p>复查时模型对已修复项输出带 <code>resolves</code> 的新发现，显式命中即关闭；未被引用且同文件行区间无新发现，走兜底置 <code>fixed</code>。<b>锚点失效（文件被删）保持 open</b>，提示人工确认。</p>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:14px">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span><b>评审是只读的，靠机制不靠自觉。</b>三层强制：评审会话带 <code>toolDenylist</code> 拒掉写类工具（冷恢复 resume 必须沿用同一工具面）；Bash 走只读判定，写命令直接拒绝而不是弹审批挂起；prompt 约束只是第三道。</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/></svg>
+      <h2>评审作用域：按仓库，也能按项目</h2>
+      <span class="n">05</span>
+    </div>
+
+    <div class="grid2">
+      <div class="app" style="padding:16px">
+        <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">发起代码评审 · 选评审对象</p>
+        <div class="menu" style="margin-top:0;min-width:0">
+          <div class="menu-label">作用域 · 覆盖哪些仓库</div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>当前仓库<span class="kbd">zcode-core</span></div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/></svg>当前项目<span class="kbd">3 个仓库 · 2 个有变更</span></div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v.01M11 12h1v4h1"/></svg>指定仓库…</div>
+          <div class="menu-sep"></div>
+          <div class="menu-label">变更来源 · 跟什么比</div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>未暂存变更<span class="badge">当前</span></div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>已暂存变更</div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v3a6 6 0 0 1-6 6H9"/></svg>分支差异</div>
+          <div class="menu-item dis"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>当前 PR<span class="kbd">项目级不可选</span></div>
+        </div>
+        <div class="hint" style="margin-top:11px">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span><b>体量提示先于会话创建。</b>聚合 diff 超软阈值时先提示「N 个仓库 · M 行变更，可能较慢」，确认后才建会话；超硬阈值直接拒绝，并给「按仓库拆开评」的入口。<b>不做静默截断</b>——被截掉的代码会变成评审盲区。</span>
+        </div>
+      </div>
+
+      <div class="app" style="padding:16px">
+        <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">项目 zcode · root → 仓库解析</p>
+        <div class="tbl">
+          <div class="tr hd" style="grid-template-columns:1.6fr .9fr .8fr"><span>root</span><span>解析结果</span><span>命中</span></div>
+          <div class="tr" style="grid-template-columns:1.6fr .9fr .8fr"><span class="mono">~/dev/zcode-core</span><span>zcode-core</span><span>+48 −12</span></div>
+          <div class="tr" style="grid-template-columns:1.6fr .9fr .8fr"><span class="mono">~/dev/payments-api</span><span>payments-api</span><span>+9 −3</span></div>
+          <div class="tr" style="grid-template-columns:1.6fr .9fr .8fr"><span class="mono">~/dev/infra-terraform</span><span>infra-terraform</span><span style="color:var(--app-muted)">无变更</span></div>
+          <div class="tr" style="grid-template-columns:1.6fr .9fr .8fr"><span class="mono">~/dev/docs</span><span style="color:var(--app-muted)">非仓库</span><span style="color:var(--app-muted)">跳过</span></div>
+        </div>
+        <div class="hint" style="margin-top:11px">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span>按 <code>repoRoot</code> 去重，非仓库 root 跳过并留痕；linked worktree 与主工作树分开算。<b>范围计数在确认前可见</b>——用户要先知道这次评审扫多大范围。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="app" style="padding:16px;margin-top:18px">
+      <div class="rev">
+        <div class="rev-head">
+          <svg class="ico on" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          <span class="t">审查</span>
+          <span class="s">项目 zcode · 未暂存 · 1 个聚合会话 · 2 个仓库有变更 · 5 项发现</span>
+          <span class="readonly" style="margin-left:auto"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>只读会话</span>
+          <span class="btn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>重新评审</span>
+        </div>
+        <div class="seg">
+          <span class="on">按仓库</span><span>全部</span><span>仅 P0 / P1</span>
+        </div>
+        <div class="srcnote warn">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span><b>来源：未暂存变更</b> · 仅可发 PR 级评论；文件级 / 行级需先用「当前 PR」来源重新评审</span>
+        </div>
+
+        <div class="rgroup">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>
+          <span class="repo">zcode-core</span>
+          <span class="meta">2 项发现 · +48 −12</span>
+        </div>
+        <div class="finding">
+          <span class="cb on"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev b">阻断 P0</span>
+              <span class="f-title">鉴权失败被降级成默认配置</span>
+            </div>
+            <div class="f-loc">packages/services/src/git/gitService.ts:258</div>
+            <div class="f-detail">读取 provider 配置失败时直接返回默认模板，用户看到的是一份「看起来正常」的配置。</div>
+            <div class="f-acts"><span>定位</span><span>修复</span><span>写评论</span></div>
+          </div>
+        </div>
+        <div class="finding">
+          <span class="cb on"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev m">严重 P1</span>
+              <span class="f-title">事件订阅 effect 依赖过多</span>
+            </div>
+            <div class="f-loc">packages/ui/src/hooks/useTaskStreamEvents.ts:624</div>
+            <div class="f-detail">42 项依赖，任一 setter 变化都会重建整个流订阅。</div>
+          </div>
+        </div>
+
+        <div class="rgroup">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>
+          <span class="repo">payments-api</span>
+          <span class="meta">2 项发现 · +9 −3</span>
+        </div>
+        <div class="finding">
+          <span class="cb on"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev b">阻断 P0</span>
+              <span class="f-title">重试没有上限，失败会打满下游配额</span>
+            </div>
+            <div class="f-loc">internal/charge/charge.go:141</div>
+            <div class="f-detail">下游 5xx 时无限重试，没有退避也没有上限，单次故障会把整批配额耗尽。</div>
+            <div class="f-acts"><span>定位</span><span>修复</span><span>写评论</span></div>
+          </div>
+        </div>
+        <div class="finding">
+          <span class="cb"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev l">轻微 P3</span>
+              <span class="f-title">错误信息里带上了请求体</span>
+            </div>
+            <div class="f-loc">internal/charge/charge.go:88</div>
+            <div class="f-detail">日志里原样打印了完整请求体，可能带上卡号字段。</div>
+          </div>
+        </div>
+
+        <div class="rgroup" style="color:#8f4a4e">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#8f4a4e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span class="repo" style="color:#8f4a4e">归属不明</span>
+          <span class="meta">1 项 · 需人工指定仓库</span>
+        </div>
+        <div class="finding">
+          <span class="cb"></span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+              <span class="sev m">严重 P1</span>
+              <span class="f-title">对账任务缺少幂等键</span>
+              <span class="st ghost">归属不明</span>
+            </div>
+            <div class="f-loc">src/billing/settle.go:212</div>
+            <div class="f-detail">模型输出的 <code>repo</code> 参数没有命中评审计划里的任何仓库，两个仓库都有同名目录——不按文件名猜，等人来定。</div>
+            <div class="f-acts"><span>指定仓库…</span><span>忽略</span></div>
+          </div>
+        </div>
+
+        <div class="rgroup skip">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>
+          <span class="repo">infra-terraform</span>
+          <span class="meta">无变更 · 未评审</span>
+        </div>
+
+        <div class="rgroup skip">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>
+          <span class="repo">docs</span>
+          <span class="meta">非仓库目录 · 已跳过</span>
+        </div>
+
+        <div class="rev-foot">
+          <span class="count">已选 3 项 · 跨 2 个仓库 · 1 项归属不明待指定</span>
+          <span class="btn">写评论</span>
+          <span class="btn pri"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>修复选中 · 拆 2 个会话</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">评审</span>
+        <h3>跨仓库聚合成一次</h3>
+        <p>已定：项目级 CR 用<b>一次聚合会话</b>。评审是<b>只读</b>的，一个会话覆盖 N 个仓库不会扩大写操作面；各仓库的 diff 按仓库分节喂给 agent，产出一次整体风险视图。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">修复</span>
+        <h3>按仓库拆开</h3>
+        <p>agent 的写操作发生在具体工作区里。跨仓库的发现项按 <code>repoRoot</code> 分组，<b>一个仓库一个会话</b>，产物能单独提交、单独复查。</p>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:14px">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+      <span><b>归属不明就由人定，不按文件名猜。</b>模型每条发现要带 <code>repo</code> 参数指明属于哪个仓库；参数缺失或不命中计划里的 <code>repoRoot</code> 时标「归属不明」，UI 上由人指定。跨仓库同名文件太常见，猜错的代价是修错仓库。</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <h2>评论：本地先落，发布是显式动作</h2>
+      <span class="n">06</span>
+    </div>
+    <div class="grid2">
+      <div class="app" style="padding:0">
+        <div class="seg-lbl">评论级别 · 来源「当前 PR #418」</div>
+        <div class="seg" style="border-bottom:1px solid var(--app-line)">
+          <span>PR 级</span><span>文件级</span><span class="on">行级</span>
+        </div>
+        <div class="srcnote">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span><b>来源：当前 PR #418</b> · PR 级 / 文件级 / 行级 均可发布</span>
+        </div>
+      </div>
+
+      <div class="app" style="padding:0">
+        <div class="seg-lbl">评论级别 · 来源「已暂存变更」</div>
+        <div class="seg" style="border-bottom:1px solid var(--app-line)">
+          <span class="dis">行级</span><span class="dis">文件级</span><span class="on">PR 级</span>
+        </div>
+        <div class="degrade" style="border:none;border-radius:0;background:#fdf6f0">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span><b>本地变更尚未与 PR diff 对齐。</b>行号恰好落在 PR hunk 里纯属巧合，不能作为发布依据——文件级 / 行级入口禁用。</span>
+        </div>
+        <div class="rev-foot">
+          <span class="count">正确路径：提交推送 → 用「当前 PR」重新评审</span>
+          <span class="btn">去重新评审</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="app" style="padding:18px;margin-top:16px">
+      <div class="diff">
+        <div class="row"><span class="ln">246</span><span class="tx">  const config = await readProviderConfig(id);</span></div>
+        <div class="row del"><span class="ln">247</span><span class="tx">- return config ?? defaultConfig;</span></div>
+        <div class="row add anc"><span class="ln">247</span><span class="tx">+ return config;</span></div>
+        <div class="row add"><span class="ln">248</span><span class="tx">+</span></div>
+        <div class="row add"><span class="ln">249</span><span class="tx">+ // 读取失败直接抛错，由上层标记配置不可用</span></div>
+        <div class="row"><span class="ln">250</span><span class="tx">  return normalize(config);</span></div>
+      </div>
+      <div class="bubble">
+        <b>这里的兜底会让配置丢失变成静默行为。</b>建议向上抛错，并让 UI 显示「配置不可用」而不是默认模板。
+        <div class="meta">本地草稿 · 未发布 · <span class="anchor-chip">packages/services/src/git/gitService.ts:247 · 新侧</span></div>
+      </div>
+      <div class="rev-foot" style="border:1px solid var(--app-line);border-radius:10px;margin-top:12px">
+        <span class="count">2 条草稿待发布 · 存于数据目录</span>
+        <span class="btn">放弃</span>
+        <span class="btn pri">发布到 PR #418</span>
+      </div>
+    </div>
+    <div class="app" style="padding:16px;margin-top:16px">
+      <p style="font-size:12px;color:var(--app-muted);margin:0 0 9px;font-weight:600">落位校验不过时的降级提示</p>
+      <div class="degrade">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+        <span><b>该行不在本次改动范围，已作为文件级评论发布。</b>目标行 <code>gitService.ts:258</code> 不在 PR diff 的任何 hunk 内，平台不接受行级锚点——降级为文件级，而不是挂到猜测的行上。</span>
+      </div>
+      <div class="degrade" style="margin-top:9px">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+        <span><b>PR 已有新提交，行级评论先不发了。</b>评审时基于 <code class="mono">a1b2c3d</code>，PR head 现在是 <code class="mono">e4f5a6b</code>，行号会漂移。请先「重新评审」，再发布这条评论。</span>
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">v1 做到哪</span>
+        <h3>三级全做，两平台都做</h3>
+        <p>PR 级、文件级、行级。GitHub 的文件级与行级<b>共用一个端点</b>（<code>gh api .../pulls/{n}/comments</code>，靠 <code>subject_type</code> 区分）；GitLab 用 <code>glab mr note create --file --line</code>。草稿先落数据目录，<b>由人点「发布」</b>才发；发布成功后草稿删除，失败保留可重试。agent 不代发。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">发布资格</span>
+        <h3>按评审来源限定，不给绕过口子</h3>
+        <p>本地 diff（未暂存 / 已暂存 / 分支差异）与 PR diff 是<b>两份不同的变更集</b>，本地行号落在 PR hunk 里纯属巧合。只有「当前 PR」来源能发文件级 / 行级；本地来源<b>仅可发 PR 级</b>，禁用提示直接给出「提交推送 → 用当前 PR 重新评审」的路径。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <span class="tag">落位校验</span>
+      <h3>不重算行号，只做两道校验</h3>
+      <p>GitHub 的 <code>line</code> 与 GitLab 的 <code>new_line</code> 都是<b>文件新侧行号</b>，与本地锚点同一坐标系——<b>不需要把本地行号映射到 diff 行号</b>。要校验的只有：<b>①</b> PR head 与评审时的 commit 是否一致（不一致则行号漂移，拦截并给「重新评审」）；<b>②</b> 目标行是否落在 hunk 内（不在则降级为文件级）。任一不过都<b>明确降级并提示</b>，不猜行、不静默降级。</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+      <h2>不在项目里的代码</h2>
+      <span class="n">07</span>
+    </div>
+    <div class="grid2">
+      <div class="app" style="padding:16px">
+        <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">命令中心 · 粘贴链接</p>
+        <div class="app-bar" style="border-radius:10px;border:1px solid var(--app-line);padding:8px 12px">
+          <div class="side-search" style="margin:0;border:0;padding:0;flex:1;background:transparent">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/></svg>
+            <span style="color:var(--app-ink);font-family:'JetBrains Mono',monospace;font-size:11.5px">github.com/acme/payments-api/pull/418</span>
+          </div>
+        </div>
+        <div class="menu" style="margin-top:10px;min-width:0">
+          <div class="menu-label">识别到</div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>acme/payments-api #418 · Open · +412 −88 · 7 文件</div>
+          <div class="menu-sep"></div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="2.6"/></svg>只读评审<span class="kbd">不克隆</span></div>
+          <div class="menu-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>克隆到评审工作区并评审</div>
+        </div>
+      </div>
+
+      <div class="app" style="padding:16px">
+        <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">四种评审目标</p>
+        <div class="tbl">
+          <div class="tr hd" style="grid-template-columns:1.15fr .75fr .7fr"><span>目标</span><span>要克隆</span><span>要项目</span></div>
+          <div class="tr" style="grid-template-columns:1.15fr .75fr .7fr"><span>工作区变更</span><span>否</span><span>是</span></div>
+          <div class="tr" style="grid-template-columns:1.15fr .75fr .7fr"><span>关联 PR</span><span>否</span><span>是</span></div>
+          <div class="tr" style="grid-template-columns:1.15fr .75fr .7fr"><span><b>外部 PR</b></span><span>修复才要</span><span><b>否</b></span></div>
+          <div class="tr" style="grid-template-columns:1.15fr .75fr .7fr"><span><b>外部仓库</b></span><span>是</span><span><b>否</b></span></div>
+        </div>
+        <div class="hint" style="margin-top:11px">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+          <span>只读评审走 <code>gh pr diff</code>，<b>不落任何本地克隆</b>；要动手修才浅克隆到 <code>&lt;dataBaseDir&gt;/reviews/…</code>，它不是项目、不会出现在侧栏，可一键「保存为项目」并同时选分类。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9"/></svg>
+      <h2>自主修复：v1 只做单次</h2>
+      <span class="n">08</span>
+    </div>
+
+    <table>
+      <thead><tr><th style="width:20%">环节</th><th style="width:38%">v1 怎么做</th><th>v1 不做</th></tr></thead>
+      <tbody>
+        <tr><td>发起修复</td><td>人勾选发现 → 点「修复选中」→ 新建会话</td><td>无强度档位选择器</td></tr>
+        <tr><td>执行修改</td><td>agent 自主完成这批修改，中途不逐条要人确认</td><td>—</td></tr>
+        <tr><td>复查</td><td>人点「重新评审」，问题消失即置为已修复</td><td>不自动多轮循环</td></tr>
+        <tr><td>预算</td><td>—</td><td>不做轮次 / token / 成本上限</td></tr>
+        <tr><td>承载方式</td><td>后续由<b>技能或声明式工作流</b>承载</td><td>不新增内置工作流 kind</td></tr>
+      </tbody>
+    </table>
+
+    <div class="app" style="padding:16px;margin-top:16px">
+      <div class="rev">
+        <div class="rev-head">
+          <svg class="ico on" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+          <span class="t">修复会话</span>
+          <span class="s">2 项发现 · agent 自主执行</span>
+          <span style="margin-left:auto" class="btn">查看会话</span>
+        </div>
+        <div class="finding">
+          <span class="sev b">阻断</span>
+          <div style="flex:1;min-width:0">
+            <div class="f-title">鉴权失败被降级成默认配置</div>
+            <div class="f-loc">packages/services/src/git/gitService.ts:258</div>
+            <div class="f-detail">agent 正在改这一处：把读取失败从「返回默认模板」改为向上抛错，让上层标记配置不可用。</div>
+          </div>
+        </div>
+        <div class="finding">
+          <span class="sev m">严重</span>
+          <div style="flex:1;min-width:0">
+            <div class="f-title">commit 失败后索引未同步</div>
+            <div class="f-loc">packages/services/src/zcode-agent/zcodeTaskServiceAdapter.ts:958</div>
+            <div class="f-detail">agent 正在改这一处：写库失败不再只 warn 后 return，改为可观测错误状态，避免任务列表长期停在「运行中」。</div>
+          </div>
+        </div>
+        <div class="rev-foot">
+          <span class="count">完成后发现项转为「待复查」</span>
+          <span class="btn pri">重新评审</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">后续承载</span>
+        <h3>技能 / 工作流已具备条件</h3>
+        <p><code>WorkflowDefinition</code> 是通用契约，阶段行为支持 <code>agent | critic | complete</code>；<code>/expert</code> 的 critic 回环（<code>verdict=fail</code> → <code>reopen_node</code> → 下一轮带 blockers）已跑通。v1 只需让发现项可被读取、状态可被回写。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">现在就写死</span>
+        <h3>三条边界，技能与工作流也要守</h3>
+        <p>agent 不 push、不 merge、不建 PR；agent 不发评论，评论永远由人点「发布」；修复只落本地工作区，产物由人决定是否 commit。</p>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:14px">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span><b>硬边界：</b>自动修复全程不 push、不 merge、不发评论、不改远端 PR 状态。远端可见的动作永远要人确认；轮次、token、时间都有上限，连续失败达上限就停下出报告，不无限循环。</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/></svg>
+      <h2>仓库分类</h2>
+      <span class="n">09</span>
+    </div>
+    <div class="grid2">
+      <div class="app" style="padding:16px">
+        <div class="side">
+          <div class="side-search"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>搜索项目…</div>
+          <div class="grp">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.3 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>
+            置顶<span class="cnt">2</span>
+          </div>
+          <div class="prow pin"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>zcode-core<span class="tagml">12 会话</span></div>
+          <div class="prow pin"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>zcode-web<span class="tagml">4 会话</span></div>
+
+          <div class="grp">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            <i class="dot" style="background:#2f6f5e"></i>工作<span class="cnt">6</span>
+          </div>
+          <div class="prow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>payments-api<span class="tagml">8 会话</span></div>
+          <div class="prow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>infra-terraform</div>
+
+          <div class="grp">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            <i class="dot" style="background:#c97b3f"></i>客户 · 厦门地铁<span class="cnt">3</span>
+          </div>
+          <div class="prow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>amtr-platform</div>
+
+          <div class="grp">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            <i class="dot" style="background:#c3c6cc"></i>未分类<span class="cnt">4</span>
+          </div>
+          <div class="prow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/></svg>scratch-playground</div>
+        </div>
+      </div>
+
+      <div class="app" style="padding:16px">
+        <p style="font-size:12px;color:var(--app-muted);margin:0 0 8px;font-weight:600">设置 → 项目管理</p>
+        <div class="tbl">
+          <div class="tr hd"><span>项目</span><span>分类</span><span>会话</span><span>最近活动</span></div>
+          <div class="tr"><span>zcode-core</span><span class="cat-chip"><i style="background:#2f6f5e"></i>工作</span><span>12</span><span>今天</span></div>
+          <div class="tr"><span>payments-api</span><span class="cat-chip"><i style="background:#2f6f5e"></i>工作</span><span>8</span><span>昨天</span></div>
+          <div class="tr"><span>amtr-platform</span><span class="cat-chip"><i style="background:#c97b3f"></i>客户 · 厦门地铁</span><span>3</span><span>3 天前</span></div>
+          <div class="tr"><span>scratch-playground</span><span style="color:var(--app-muted)">未分类</span><span>1</span><span>从未</span></div>
+        </div>
+        <div style="display:flex;gap:9px;margin-top:11px;align-items:center;flex-wrap:wrap">
+          <span class="btn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>管理分类…</span>
+          <span class="btn">行菜单 → 移动到分类…</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <span class="tag">数据模型</span>
+        <h3>独立成员表，不动权威行</h3>
+        <p><code>project_categories</code> 存分类定义；<code>project_category_members</code> 以 <code>(host_id, project_id)</code> 为主键存归属——单分类约束直接编码在主键里。远程项目在本机没有 <code>projects</code> 行，独立表才能统一覆盖。</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">归属</span>
+        <h3>分类是本机组织态</h3>
+        <p>分类存在本机库，不写回远端——与「移除项目只从本机移除」一致。代价是多设备用户看不到同一套分类，这是需要你拍板的点。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg>
+      <h2>落地顺序</h2>
+      <span class="n">10</span>
+    </div>
+    <table>
+      <thead><tr><th style="width:8%">阶段</th><th style="width:34%">内容</th><th style="width:16%">成本</th><th>产出</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">P0</td><td>PR Provider 抽象 + <code>gh</code> / <code>glab</code> 适配 + 可用性探测</td><td>中</td><td>菜单能知道「有没有 PR 能力」，并能列出 PR</td></tr>
+        <tr><td class="mono">P0</td><td>发起评审（本地 diff）+ 评审会话 + 发现项结构</td><td>中</td><td>一键 CR 跑通，复用既有锚点渲染</td></tr>
+        <tr><td class="mono">P0</td><td>评审只读强制：<code>toolDenylist</code> + resume 沿用 + Bash 只读判定</td><td>中</td><td>评审会话改不动代码，冷恢复也不能绕过</td></tr>
+        <tr><td class="mono">P1</td><td>修复选中问题（人发起一次，agent 自主完成）+ 重新评审</td><td>中</td><td>评审 → 修复闭环</td></tr>
+        <tr><td class="mono">P1</td><td><code>findingId</code> 生成与持久化 + 复查匹配（显式 <code>resolves</code> / 兜底 / 不猜）</td><td>中</td><td>复查能准确关掉已修的问题，锚点失效不误关</td></tr>
+        <tr><td class="mono">P1</td><td>评论草稿落数据目录 + 人工发布 + 发布后清除</td><td>中</td><td>不必再去 GitHub 看评论</td></tr>
+        <tr><td class="mono">P1</td><td>行级评论：PR files 快照 + 可锚定行校验 + 两平台载荷</td><td>中</td><td>评论能精确落到行；落位校验不过时降级并告知</td></tr>
+        <tr><td class="mono">P1</td><td>发布资格按评审来源限定（本地来源仅 PR 级）</td><td>低</td><td>不把本地行号当 PR 行号发出去</td></tr>
+        <tr><td class="mono">P1</td><td>Git pane 第五个来源「当前 PR」+ 暂存 / 取消暂存 / 丢弃入口</td><td>低</td><td>变更与评审在同一处看</td></tr>
+        <tr><td class="mono">P1</td><td>外部 PR 评审目标：链接识别 + 只读 diff + 评审工作区克隆</td><td>中</td><td>不用把别人的仓库加进项目也能 CR</td></tr>
+        <tr><td class="mono">P1</td><td>评审作用域解析（项目 → 仓库集合）+ 按项目 CR + 发现项按仓库分组 + 归属校验</td><td>中</td><td>能一次 CR 整个项目，修复仍按仓库拆开</td></tr>
+        <tr><td class="mono">P2</td><td>分类表 + 成员表 + 侧栏分组 + 项目管理页 + 编辑器</td><td>中</td><td>仓库分类落地；评审工作区可一键转正并归类</td></tr>
+        <tr><td class="mono">后续</td><td>自主修复循环与预算：走技能 / 声明式工作流</td><td>—</td><td>产品侧不新增内置工作流 kind</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <svg class="ico on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.2-3 4"/><path d="M12 17h.01"/></svg>
+      <h2>需要你拍板的五件事</h2>
+      <span class="n">11</span>
+    </div>
+    <div class="card">
+      <dl class="kv">
+        <dt>远端接入方式</dt><dd>是否要内置 GitHub Token 托管？如果目标用户是「没装 CLI 的企业团队」，走 <code>gh</code> / <code>glab</code> 的方案就不成立，得提前改成自建 API 客户端。</dd>
+        <dt>发布的落点</dt><dd>「发布」是直接调 <code>gh</code> / <code>glab</code> 发出去，还是只把评论复制出来让人自己去贴？前者体验好但要 CLI，后者零依赖但多一步。</dd>
+        <dt>分类是否跨设备</dt><dd>v1 明确不做同步，分类是纯本机状态。要确认这能接受，还是现在就上账号级组织态。</dd>
+        <dt>评审工作区放哪</dt><dd><code>&lt;dataBaseDir&gt;/reviews/</code> 持久但占磁盘、需清理；系统临时目录用完即走，但重启后找不到、无法续跑。</dd>
+        <dt>项目级评审的体量上限</dt><dd>一次评审的 diff 总量要不要设上限？超限时拒绝并提示「按仓库拆开评」，还是允许继续（上下文与成本压力上升）？v1 明确<b>不做静默截断</b>，截断会让评审悄悄漏掉代码。</dd>
+      </dl>
+    </div>
+  </section>
+
+  <div class="foot">
+    <p>spec：<code>docs/git/code-review-menu-design.md</code> · <code>docs/git/project-catalog-design.md</code>　UI 稿：本页（<code>docs/git/git-menu-ui-mockup.html</code>）</p>
+  </div>
+
+</div>
+</body>
+</html>

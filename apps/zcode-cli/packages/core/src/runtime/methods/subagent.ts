@@ -97,6 +97,7 @@ export function createDefaultSubagentPort(
     findTranscriptAgentOutputFile: (agentId) => this.transcriptAgentOutputFiles.get(agentId),
     getAgentDefinitions: this.getAgentDefinitions,
     builtInModelSelectionOverrides: this.config.subagents?.builtInModelSelectionOverrides,
+    builtInAcpOverrides: this.config.subagents?.builtInAcpOverrides,
     runtimeTaskRegistry: this.runtimeTaskRegistry,
     emitParentEvent: async (event, traceContext) => {
       if (isStaleBranchRuntimeTaskEvent(this, event)) return;
@@ -117,6 +118,90 @@ export function createDefaultSubagentPort(
       });
     },
     runExploreAgent: async (request, options) => {
+      if (request.profile.agentBackend) {
+        request.reportActivity?.();
+        const executor = deps.acpChildExecutor;
+        if (!executor) {
+          throw createCoreError(
+            CoreErrorType.ConfigurationError,
+            "ACP 子智能体执行器不可用，请升级 Host/Agent 后重试。",
+            { recoverable: true },
+          );
+        }
+        const parentToolCallId = traceStringAttribute(request.traceContext, "parentToolCallId");
+        const childClientPorts = deriveChildClientPorts(
+          {
+            permissionBroker: this.permissionBroker,
+            ...(this.providerRuntimeHeadersPort === undefined
+              ? {}
+              : { providerRuntimeHeadersPort: this.providerRuntimeHeadersPort }),
+          },
+          {
+            agentId: request.agentId,
+            agentType: request.agentType,
+            childSessionId: request.sessionId,
+            description: request.description,
+            parentSessionId: this.sessionId,
+            parentToolCallId,
+            ...(request.traceContext.turnId === undefined
+              ? {}
+              : { parentTurnId: request.traceContext.turnId }),
+          },
+        );
+        const mirroredToolNameByChildToolCallId = new Map<string, string>();
+        return executor.run({
+          agentId: request.agentId,
+          executionId: request.executionId,
+          agentType: request.agentType,
+          backendId: request.profile.agentBackend.backendId,
+          modelId: request.profile.agentBackend.modelId,
+          sessionId: request.sessionId,
+          parentSessionId: this.sessionId,
+          systemPrompt: request.systemPrompt,
+          prompt: request.prompt,
+          workingDirectory: request.workingDirectory,
+          workspaceRoot: request.workspaceRoot,
+          workspaceIdentity: this.config.memory?.workspaceIdentity,
+          traceContext: request.traceContext,
+          signal: options?.signal,
+          permissionBroker: childClientPorts.permissionBroker,
+          resumeFromStore: request.resumeFromStore,
+          onSessionReady: request.onSessionReady,
+          reportActivity: request.reportActivity,
+          onEvent: (event) => {
+            request.reportActivity?.();
+            request.onEvent?.(event);
+            noteSubagentActivity(
+              this.runtimeTaskRegistry,
+              request.agentId,
+              event,
+              Date.now(),
+              request.executionId,
+            );
+            void this.notifyEventSinks(event, {
+              ...request.traceContext,
+              sessionId: request.sessionId,
+            });
+            const mirroredEvent = mirrorSubagentToolEvent(event, {
+              agentId: request.agentId,
+              agentType: request.agentType,
+              background: request.background,
+              childSessionId: request.sessionId,
+              description: request.description,
+              parentSessionId: this.sessionId,
+              parentToolCallId,
+              parentTurnId: request.traceContext.turnId,
+              toolNameByChildToolCallId: mirroredToolNameByChildToolCallId,
+            });
+            if (mirroredEvent) {
+              void this.notifyEventSinks(mirroredEvent, {
+                ...request.traceContext,
+                sessionId: this.sessionId,
+              });
+            }
+          },
+        });
+      }
       const offPeak = getOffPeakExecution(this);
       const childBinding = offPeak?.createChildBinding();
       if (offPeak && !offPeak.lifecycle.terminal) {

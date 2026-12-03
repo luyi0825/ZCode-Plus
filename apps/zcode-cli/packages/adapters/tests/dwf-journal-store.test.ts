@@ -945,6 +945,64 @@ describe("SQLite dwf journal store — countNodesByStatus", () => {
   });
 });
 
+describe("SQLite dwf journal store — getRunProgressSummary", () => {
+  it("阶段声明给稳定总数，节点三态与最后 phase-entered 给实时进度", async () => {
+    const { db, journal } = openIntrospectableJournal();
+    seedRun(db, journal, { runId: "run_progress", cwd: "/repo" });
+    journal.appendEvent("run_progress", {
+      type: "run-launched",
+      inputId: "input-1",
+      phaseNames: ["collect", "judge", "report"],
+    });
+    journal.appendEvent("run_progress", { type: "phase-entered", name: "collect", ordinal: 1 });
+    journal.appendEvent("run_progress", { type: "phase-entered", name: "judge", ordinal: 1 });
+    journal.putNode({
+      runId: "run_progress",
+      siteId: "ask#1",
+      ordinal: 1,
+      kind: "ask",
+      inputHash: "h1",
+      status: "completed",
+    });
+    journal.putNode({
+      runId: "run_progress",
+      siteId: "ask#2",
+      ordinal: 1,
+      kind: "ask",
+      inputHash: "h2",
+      status: "running",
+    });
+
+    expect(journal.getRunProgressSummary("run_progress")).toEqual({
+      totalSteps: 3,
+      settledSteps: 1,
+      runningSteps: 1,
+      failedSteps: 0,
+      currentPhase: "judge",
+    });
+  });
+
+  it("没有阶段声明时回落到已落库节点数", async () => {
+    const { db, journal } = openIntrospectableJournal();
+    seedRun(db, journal, { runId: "run_progress", cwd: "/repo" });
+    journal.putNode({
+      runId: "run_progress",
+      siteId: "ask#1",
+      ordinal: 1,
+      kind: "ask",
+      inputHash: "h1",
+      status: "failed",
+    });
+
+    expect(journal.getRunProgressSummary("run_progress")).toEqual({
+      totalSteps: 1,
+      settledSteps: 1,
+      runningSteps: 0,
+      failedSteps: 1,
+    });
+  });
+});
+
 describe("SQLite dwf journal store — listRecentLogEvents", () => {
   it("只取 log 事件的末 N 条，按时序回", async () => {
     const { db, journal } = openIntrospectableJournal();

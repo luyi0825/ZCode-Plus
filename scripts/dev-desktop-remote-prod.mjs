@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveDevIsolatedHomeEnv } from "./dev-isolated-home-env.mjs";
 
 function pathApiForPlatform(platform) {
   return platform === "win32" ? win32 : posix;
@@ -54,7 +55,8 @@ export function runDesktopRemoteProdDev() {
   const child = spawn(resolvePnpmCommand(), ["--filter", "@zcode/desktop", "dev"], {
     cwd: repoRoot,
     stdio: "inherit",
-    env: buildDesktopRemoteProdEnv(),
+    // 业务数据仍隔离到 dev home；上面显式指定的生产 remote-assets-cache 只读复用不受影响。
+    env: { ...buildDesktopRemoteProdEnv(), ...resolveDevIsolatedHomeEnv() },
     windowsHide: true,
   });
 

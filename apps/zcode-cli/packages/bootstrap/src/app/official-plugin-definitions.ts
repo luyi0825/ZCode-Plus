@@ -388,6 +388,33 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
   },
   {
+    // CR 插件化 P1（docs/plugins/code-review-plugin.md）：纯内容型（commands + skills），
+    // 默认启用；UI 的 CR 独占入口（侧栏「审查」/ review 主视图 / GitActionMenu 评审组）
+    // 按本插件 enabled 门控（useCodeReviewPluginGate）。版本四处对齐：
+    // package.json / plugin.json / 本文件 / sea-official-plugin-assets.mjs。
+    defaultEnabled: true,
+    listing: {
+      author: ZAI_AUTHOR,
+      category: "utilities",
+      displayName: "Code Review",
+      displayName_i18n: { "zh-CN": "代码评审" },
+      description_i18n: {
+        "zh-CN": "在会话里用 /cr 就地评审工作区变更，产出结构化发现项；关闭后审查中心与 Git 中心的评审入口一并隐藏。",
+      },
+      examplePrompts: ["/cr", "Review my uncommitted changes"],
+      examplePrompts_i18n: { "zh-CN": ["/cr", "帮我评审当前工作区的未提交变更"] },
+    },
+    name: "code-review",
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
+    rootCandidates: [
+      "packages/code-review-plugin",
+      "../code-review-plugin",
+      "../../code-review-plugin",
+      "../../../code-review-plugin",
+    ],
+    version: "0.1.0",
+  },
+  {
     defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,

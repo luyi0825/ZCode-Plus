@@ -102,6 +102,7 @@ export function ProjectEditor({
   onDeleted,
   devices,
   defaultDeviceId,
+  localSingleRoot = false,
   suspended = false,
   onBeforeSave,
   onConnectDevice,
@@ -118,6 +119,8 @@ export function ProjectEditor({
   onPrepareExisting?(hostId: string, isCurrent: () => boolean): Promise<RemoteProjectHost>;
   devices?: ProjectDevice[];
   defaultDeviceId?: string;
+  /** 独立 Web「此电脑」：owner 是远端身份，仓库执行远程单 root 策略；UI 同口径（CR F5）。 */
+  localSingleRoot?: boolean;
   suspended?: boolean;
   onBeforeSave?(hostId: string): Promise<void>;
   onConnectDevice?(device: ProjectDevice): Promise<boolean>;
@@ -140,6 +143,9 @@ export function ProjectEditor({
   const hostId =
     project?.hostId ?? fixedFolder?.hostId ?? host?.id ?? (devices ? selectedDeviceId : undefined);
   const remote = Boolean(hostId && hostId !== "local");
+  // 单 root 策略与 remote 解耦：standalone Web 的 local 设备落库到远端 owner，
+  // 仓库按远程单 root 校验；目录浏览/信任文案仍按本机语义，不能整体翻成 remote。
+  const singleRoot = remote || localSingleRoot;
   const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
   const [name, setName] = useState(
     project?.name ?? (fixedFolder ? getPathLeaf(fixedFolder.path) : ""),
@@ -206,12 +212,12 @@ export function ProjectEditor({
     setSelectedDeviceId(next);
   };
   const addRoots = (values: string[]) => {
-    if (remote && project) return;
-    const next = remote
+    if (singleRoot && project) return;
+    const next = singleRoot
       ? values.filter(Boolean).slice(0, 1)
       : [...new Set([...roots, ...values.filter(Boolean)])];
     setRoots(next);
-    if (remote || !roots.length) setPrimary(next[0] ?? "");
+    if (singleRoot || !roots.length) setPrimary(next[0] ?? "");
     setBrowsing(false);
   };
   const browse = async () => {
@@ -273,7 +279,10 @@ export function ProjectEditor({
         if (canCommit()) onClose();
         return;
       }
-      if (remote && (roots.length !== 1 || (project && project.roots[0]?.rootPath !== roots[0]))) {
+      if (
+        singleRoot &&
+        (roots.length !== 1 || (project && project.roots[0]?.rootPath !== roots[0]))
+      ) {
         throw new Error("project.remote-single-root-required");
       }
       let restoreProject: VirtualProject | undefined;
@@ -699,7 +708,9 @@ export function ProjectEditor({
                     onClick={() => {
                       void save();
                     }}
-                    disabled={busy || (remote && (roots.length !== 1 || legacyDeviceId === hostId))}
+                    disabled={
+                      busy || (singleRoot && (roots.length !== 1 || legacyDeviceId === hostId))
+                    }
                   >
                     {project ? msg("save") : msg("create")}
                   </Button>

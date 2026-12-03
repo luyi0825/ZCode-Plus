@@ -1971,11 +1971,6 @@ body {
 .wf-slide {
   animation: wf-slide 320ms var(--wf-ease);
 }
-/* 轮尾摘要（追记「轮尾摘要」）：展开 / 收起时外框高度在两个值之间过渡；展开时药丸挂载、依次
- * 落地（wf-arrive + 30 ms 错位），收起时只收高度。 */
-.wf-digest-plot {
-  transition: height var(--wf-t-ink) var(--wf-ease);
-}
 /* 边檐（docs/dynamic-workflow/presentation.md「Overflow: the ledge」）：时间线自由滚动，原生滚动条隐藏；
  * 折到檐上的站在内容里淡出（160 ms 后 visibility 才切，淡出期间不可点也不可聚焦）；檐上的灯悬停
  * 放大 1.25；底部 2px 滚动条静止时隐形，指针在时间线上或正在滚 / 拖时露出，悬停轨道加粗到 4px。 */
@@ -2376,7 +2371,6 @@ body {
   .wf-line,
   .wf-line-icon,
   .wf-meter-seg,
-  .wf-digest-plot,
   .wf-foldable,
   .wf-folded,
   .wf-ledge-lamp,

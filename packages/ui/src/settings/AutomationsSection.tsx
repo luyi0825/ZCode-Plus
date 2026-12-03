@@ -27,6 +27,7 @@ import {
   TID_AUTOMATIONS_STATUS_FILTER,
   TID_OFFPEAK_CREATE_BUTTON,
   TID_OFFPEAK_TAB,
+  TID_SCHEDULE_UPGRADE,
 } from "@zcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -144,6 +145,7 @@ import {
   type SavedWorkflowsOpenRunParams,
   type SavedWorkflowsOpenTarget,
 } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
+import { WorkflowPlusSection } from "@/settings/saved-workflows/WorkflowPlusSection.js";
 import { AutomationTemplateSkeletonGrid } from "@/settings/AutomationTemplateSkeletonGrid.js";
 
 interface AutomationsSectionProps {
@@ -397,10 +399,13 @@ interface AutomationActionsMenuProps {
   busy: boolean;
   canRestart: boolean;
   canToggle: boolean;
+  /** 会话延迟发送的一次性条目可升级为长期自动化（session-scheduled-send.md）。 */
+  canUpgrade: boolean;
   onRunNow: (automation: ZCodeAutomation) => void;
   onEdit: (automation: ZCodeAutomation) => void;
   onToggle: (automation: ZCodeAutomation, enabled: boolean) => void;
   onRestart: (automation: ZCodeAutomation) => void;
+  onUpgrade: (automation: ZCodeAutomation) => void;
   onDelete: (automation: ZCodeAutomation) => void;
 }
 
@@ -409,10 +414,12 @@ function AutomationActionsMenu({
   busy,
   canRestart,
   canToggle,
+  canUpgrade,
   onRunNow,
   onEdit,
   onToggle,
   onRestart,
+  onUpgrade,
   onDelete,
 }: AutomationActionsMenuProps) {
   const { intl } = useZCodeIntl();
@@ -495,6 +502,20 @@ function AutomationActionsMenu({
           </span>
           {intl.formatMessage({ id: "automations.form.editTitle" })}
         </DropdownMenuItem>
+        {/* 转为自动化：补周期规则后迁移到自动化分型（automationId 与 run 历史保持连续）。 */}
+        {canUpgrade ? (
+          <DropdownMenuItem
+            data-testid={TID_SCHEDULE_UPGRADE}
+            className="gap-1"
+            disabled={busy}
+            onSelect={() => void onUpgrade(automation)}
+          >
+            <span className="flex size-5 items-center justify-center">
+              <AutomationRefreshIcon className="size-4" aria-hidden="true" />
+            </span>
+            {intl.formatMessage({ id: "automations.upgrade" })}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           data-testid={TID_AUTOMATION_ACTION_DELETE}
@@ -592,6 +613,9 @@ export function AutomationsSection({
 
   const [refreshing, setRefreshing] = useState(false);
   const [view, setView] = useState<AutomationsView>({ mode: "list" });
+  // 「转为自动化」升级流：菜单进入编辑视图时记录 automationId，本次保存附带 tier="automation"
+  // 完成 migration；保存后清除（session-scheduled-send.md，automationId 与 run 历史保持连续）。
+  const [upgradingAutomationId, setUpgradingAutomationId] = useState<string | null>(null);
   // tab 与状态筛选同居一个状态：所有 setTab 调用都经 resolveAutomationTabState 归约，
   // tab 一变筛选即回到全部，切走再切回也不会恢复旧筛选。
   const [tabState, setTabState] = useState<AutomationTabState<AutomationsTab>>({
@@ -1026,7 +1050,14 @@ export function AutomationsSection({
       workspaceIdentity: targetIdentity,
     }: AutomationEditSubmit) => {
       if (view.mode === "edit") {
-        const ok = await updateAutomation(view.automation.automationId, input, zcodeAgentService);
+        // 升级流：本次保存把会话排期条目迁移到自动化分型（tier 与周期规则同事务落库）。
+        const isUpgrade = upgradingAutomationId === view.automation.automationId;
+        const ok = await updateAutomation(
+          view.automation.automationId,
+          isUpgrade ? { ...input, tier: "automation" } : input,
+          zcodeAgentService,
+        );
+        if (isUpgrade) setUpgradingAutomationId(null);
         if (!ok) {
           toast(
             intl.formatMessage({
@@ -1081,6 +1112,7 @@ export function AutomationsSection({
       providerSettingsView,
       showAutomationCreateLimitToast,
       updateAutomation,
+      upgradingAutomationId,
       view,
       zcodeAgentService,
     ],
@@ -1474,9 +1506,11 @@ export function AutomationsSection({
           id:
             pageTab === "workflow"
               ? "workflows.hub.description"
-              : hasAnyTasks
-                ? "automations.description.populated"
-                : "automations.description",
+              : pageTab === "workflowPlus"
+                ? "workflows.plus.description"
+                : hasAnyTasks
+                  ? "automations.description.populated"
+                  : "automations.description",
         })}
       </p>
     </div>
@@ -1494,6 +1528,19 @@ export function AutomationsSection({
         onOpenWorkflowArtifact={onOpenWorkflowArtifact}
         openWorkflow={openWorkflow}
         onOpenWorkflowConsumed={onOpenWorkflowConsumed}
+      />
+    );
+  }
+
+  // 「工作流plus」独立菜单：只管理声明式工作流，与原「工作流」中枢隔离
+  // （docs/declarative-workflows.md「独立菜单」）。
+  if (pageTab === "workflowPlus") {
+    return (
+      <WorkflowPlusSection
+        header={pageHeader}
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+        onOpenWorkflowRun={onOpenWorkflowRun}
       />
     );
   }
@@ -1719,8 +1766,21 @@ export function AutomationsSection({
                             )}
                           >
                             <div className="flex h-full min-w-0 flex-1 flex-col gap-3">
-                              <span className="block truncate pr-12 text-ui-base font-medium leading-5 text-foreground">
-                                {automation.title}
+                              <span className="flex min-w-0 items-center gap-1.5 pr-12">
+                                <span className="block min-w-0 truncate text-ui-base font-medium leading-5 text-foreground">
+                                  {automation.title}
+                                </span>
+                                {/* 展示分型（session-scheduled-send.md）：会话延迟发送条目与长期自动化区分。 */}
+                                {automation.tier === "session-delayed" ? (
+                                  <span
+                                    data-testid={`${TID_AUTOMATION_CARD}-session-tier`}
+                                    className="shrink-0 rounded bg-background-secondary px-1.5 py-0.5 text-ui-xs font-normal text-foreground-subtle"
+                                  >
+                                    {intl.formatMessage({
+                                      id: "automations.tier.sessionDelayed",
+                                    })}
+                                  </span>
+                                ) : null}
                               </span>
                               <p className="text-wrap-phrase line-clamp-2 h-10 text-ui-base font-normal leading-5 text-foreground-subtle">
                                 {automationPromptSummary(automation.prompt)}
@@ -1818,10 +1878,17 @@ export function AutomationsSection({
                                 busy={busy}
                                 canRestart={canRestart}
                                 canToggle={canToggle}
+                                canUpgrade={
+                                  automation.tier === "session-delayed" && !automation.recurring
+                                }
                                 onRunNow={handleRunNow}
                                 onEdit={(target) => setView({ mode: "edit", automation: target })}
                                 onToggle={handleToggle}
                                 onRestart={handleRestart}
+                                onUpgrade={(target) => {
+                                  setUpgradingAutomationId(target.automationId);
+                                  setView({ mode: "edit", automation: target });
+                                }}
                                 onDelete={handleDelete}
                               />
                             </div>

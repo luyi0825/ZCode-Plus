@@ -155,12 +155,66 @@ export const useSavedWorkflowStore = create<SavedWorkflowStoreState>((set) => ({
   },
 }));
 
+// 声明式格式扩展名：坏文件没有 kind，只能按落点扩展名归类（与 CLI 侧
+// SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION 同值；UI 不引 CLI 契约，沿用字面量）。
+const DECLARATIVE_WORKFLOW_EXTENSION = ".workflow.yaml";
+
+/**
+ * 按 kind 把同一份缓存投影成「脚本档 / 声明式档」两个视图（docs/declarative-workflows.md
+ * 「独立菜单」）。原「工作流」中枢读脚本视图（== HEAD：当时后端只枚举 .dwf.ts），
+ * 「工作流plus」读声明式视图。两者同源同缓存，不另建加载路径。
+ *
+ * 投影必须保持引用稳定：useSyncExternalStore 的 getSnapshot 每次返回新对象会触发
+ * 重渲染循环。源 state 对象在两次 load 之间不变，故用 WeakMap 按源对象 memo，
+ * 同一源对象只算一次，load 产生新源对象时自然重算。
+ */
+const projectionCache = new WeakMap<
+  SavedWorkflowWorkspaceState,
+  { script: SavedWorkflowWorkspaceState; declarative: SavedWorkflowWorkspaceState }
+>();
+
+function projectByKind(state: SavedWorkflowWorkspaceState): {
+  script: SavedWorkflowWorkspaceState;
+  declarative: SavedWorkflowWorkspaceState;
+} {
+  const cached = projectionCache.get(state);
+  if (cached) return cached;
+  const isDeclarativeEntry = (entry: ZCodeSavedWorkflowEntry) => entry.kind === "declarative";
+  const isDeclarativeInvalid = (invalid: ZCodeSavedWorkflowInvalidEntry) =>
+    invalid.path.endsWith(DECLARATIVE_WORKFLOW_EXTENSION);
+  const projected = {
+    script: {
+      ...state,
+      entries: state.entries.filter((entry) => !isDeclarativeEntry(entry)),
+      invalid: state.invalid.filter((invalid) => !isDeclarativeInvalid(invalid)),
+    },
+    declarative: {
+      ...state,
+      entries: state.entries.filter(isDeclarativeEntry),
+      invalid: state.invalid.filter(isDeclarativeInvalid),
+    },
+  };
+  projectionCache.set(state, projected);
+  return projected;
+}
+
 export function selectSavedWorkflowState(
   state: SavedWorkflowStoreState,
   target: ZCodeAgentSavedWorkflowTarget | null,
 ): SavedWorkflowWorkspaceState {
   if (!target) return EMPTY_SAVED_WORKFLOW_STATE;
-  return state.byWorkspaceKey[savedWorkflowStoreKey(target)] ?? EMPTY_SAVED_WORKFLOW_STATE;
+  const raw = state.byWorkspaceKey[savedWorkflowStoreKey(target)] ?? EMPTY_SAVED_WORKFLOW_STATE;
+  return projectByKind(raw).script;
+}
+
+/** 「工作流plus」专用：只投影声明式档（kind === "declarative"）。 */
+export function selectDeclarativeWorkflowState(
+  state: SavedWorkflowStoreState,
+  target: ZCodeAgentSavedWorkflowTarget | null,
+): SavedWorkflowWorkspaceState {
+  if (!target) return EMPTY_SAVED_WORKFLOW_STATE;
+  const raw = state.byWorkspaceKey[savedWorkflowStoreKey(target)] ?? EMPTY_SAVED_WORKFLOW_STATE;
+  return projectByKind(raw).declarative;
 }
 
 /** 测试用：清掉 in-flight 去重表。 */

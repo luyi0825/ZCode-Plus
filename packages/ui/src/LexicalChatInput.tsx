@@ -90,6 +90,11 @@ export interface LexicalChatInputHandle {
   getEditorState: () => EditorState;
   getMarkdown: () => string;
   getText: () => string;
+  /**
+   * 草稿是否含结构化 mention 节点。提示词优化只处理纯文本，有 mention 时禁用，
+   * 避免替换正文丢失引用（docs/ui/composer-prompt-optimize.md）。
+   */
+  hasPromptMentions: () => boolean;
   appendText: (text: string) => void;
   /**
    * 语音输入：用识别快照替换「语音文字」，首次在光标处插入（docs/chat/composer-voice-input.md）。
@@ -1625,6 +1630,14 @@ function EditorApiPlugin({
       getEditorState: () => editor.getEditorState(),
       getMarkdown: () => getEditorMarkdown(editor.getEditorState()),
       getText: () => getEditorMarkdown(editor.getEditorState()),
+      hasPromptMentions: () => {
+        // PromptMentionNode 继承 TextNode，getAllTextNodes 能覆盖到；只读遍历，不改编辑器状态。
+        let hasMention = false;
+        editor.getEditorState().read(() => {
+          hasMention = $getRoot().getAllTextNodes().some($isPromptMentionNode);
+        });
+        return hasMention;
+      },
       appendText: (text: string) => appendEditorPlainText(editor, text),
       appendFileMention: (
         label: string,

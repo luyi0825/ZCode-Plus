@@ -105,6 +105,7 @@ export function WorkflowAgentPill({
   className,
   enterDelayMs,
   inertTitle,
+  label,
   laneClass,
   name,
   open,
@@ -118,6 +119,11 @@ export function WorkflowAgentPill({
   enterDelayMs?: number;
   /** 已本地化的显示名（运行时名 > 车道显示名）。 */
   name: string;
+  /**
+   * 药丸正文显示的文字；缺省用 `name`，`null` 表示不画文字（头像/字形与附属信息仍在）。
+   * 运行卡用它：执行者与阶段同名时不把名字说第二遍，只画模型 · 耗时。
+   */
+  label?: ReactNode | null;
   laneClass: LaneClass;
   status: StepRunStatus | undefined;
   title?: string;
@@ -161,14 +167,16 @@ export function WorkflowAgentPill({
           tinted ? "text-[var(--wf-avatar)]" : "text-foreground-subtle",
         )}
       />
-      <span
-        className={cn(
-          "wf-pill-name min-w-0 flex-1 truncate",
-          settled ? "text-foreground" : "text-foreground-subtle",
-        )}
-      >
-        {name}
-      </span>
+      {label === null ? null : (
+        <span
+          className={cn(
+            "wf-pill-name min-w-0 flex-1 truncate",
+            settled ? "text-foreground" : "text-foreground-subtle",
+          )}
+        >
+          {label ?? name}
+        </span>
+      )}
       {children}
       {completedAgent ? (
         <span className="sr-only">

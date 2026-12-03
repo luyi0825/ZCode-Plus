@@ -41,6 +41,12 @@ const MAX_RECENT_PROJECTS = 10;
 const SETTINGS_PARSE_RETRY_DELAY_MS = 300;
 const SETTINGS_PARSE_RETRY_COUNT = 3;
 
+/**
+ * 设置文件的显式路径覆盖。只由 Desktop 主进程按产品身份注入（Plus Dev 隔离自己的设置），
+ * 不允许用户 shell 或安装包外环境自行指向别的文件。
+ */
+export const ZCODE_SETTINGS_FILE_ENV = "ZCODE_SETTINGS_FILE";
+
 const log = (...args: unknown[]) =>
   console.log(formatLogPrefix("settingService", process.pid), ...args);
 const debugLog = (...args: unknown[]) => {
@@ -252,7 +258,11 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
 } {
   // 原因：每次 IO 动态读 HOME 会让旧异步投影写进后来实例的目录。
   // 在实例创建时取值，既支持测试/Host 注入，也让读取、文件锁与替换始终同源。
-  const settingsFile = join(resolveUserHomeDir(), ".zcode", "v2", "setting.json");
+  // 默认固定在 HOME 下，保证切换 dataBaseDir 不丢设置；显式覆盖来自 Desktop 的身份隔离（Plus Dev），
+  // 否则开发实例的 dataBaseDir 写入会落到所有身份共用的这份文件上，把生产数据根一起切走。
+  const settingsFile =
+    process.env[ZCODE_SETTINGS_FILE_ENV]?.trim() ||
+    join(resolveUserHomeDir(), ".zcode", "v2", "setting.json");
   // 个性化指令文件与 settingsFile 同理：实例创建时取值，读取与写入始终同源。
   const userInstructionsFile = getAgentUserInstructionsFilePath();
   // 修复原因（评审 CR-01）：atomicWriteText 只保证单次替换完整，不保证多次保存的提交顺序；

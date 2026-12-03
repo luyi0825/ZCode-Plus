@@ -194,7 +194,10 @@ async function releaseSessionRecord(
     failed("projection_release", error);
   }
   context.sessions.delete(sessionId);
-  if (mode === "close" || mode === "delete") {
+  // ACP 会话不持有 MCP UI 订阅，且 unsubscribeMcpResourcesForUi 在其显式拒绝矩阵内
+  // （docs/acp-agent-backend.md §12.3）：清理阶段调用它会让 deleteSession 以
+  // resourceReleaseFailed 失败、lifecycle 判 faulted（prewarm 重建删除旧 ACP 会话即触发）。
+  if ((mode === "close" || mode === "delete") && record.app.agentBackendKind !== "acp") {
     try {
       abortMcpUiToolCallsForSession(sessionId);
       clearMcpUiAppToolsForSession(context, sessionId);

@@ -12,7 +12,8 @@
 // 结构：生命周期收敛在纯控制器 startDraftSessionPrewarm（可单测，无 React 依赖），
 // useDraftSessionPrewarm 只做 effect 接线与 owner-scoped binding 暴露。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { CommandAck, CommandType, SessionConfigState } from "@zcode/shared/zcode-protocol-v4";
+import type { CommandAck, CommandType } from "@zcode/shared/zcode-protocol-v4";
+import type { DraftCreateConfig } from "./useDraftConfigControl.js";
 import { logger } from "@/logger.js";
 
 type DispatchCommand = (
@@ -43,7 +44,7 @@ export function startDraftSessionPrewarm(params: {
   /** single-flight owner 用于等待不可取消的 createSession 收口；无论成功失败都只调用一次。 */
   onSettled?: () => void;
   /** 预热会话初始 config（全局「上次选择」，同步解析）；让投影首帧即全局、不闪。 */
-  resolveInitialConfig?: () => Partial<SessionConfigState> | undefined;
+  resolveInitialConfig?: () => DraftCreateConfig | undefined;
 }): DraftPrewarmController {
   const { workspaceKey, dispatchCommand, onReady, onSettled, resolveInitialConfig } = params;
   let disposed = false;
@@ -207,12 +208,12 @@ class DraftSessionPrewarmCoordinator {
   private cleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private dispatchCommand: DispatchCommand;
-  private resolveInitialConfig: (() => Partial<SessionConfigState> | undefined) | undefined;
+  private resolveInitialConfig: (() => DraftCreateConfig | undefined) | undefined;
 
   constructor(
     private readonly workspaceKey: string,
     dispatchCommand: DispatchCommand,
-    resolveInitialConfig: (() => Partial<SessionConfigState> | undefined) | undefined,
+    resolveInitialConfig: (() => DraftCreateConfig | undefined) | undefined,
     private readonly onEmpty: () => void,
   ) {
     this.dispatchCommand = dispatchCommand;
@@ -221,7 +222,7 @@ class DraftSessionPrewarmCoordinator {
 
   update(
     dispatchCommand: DispatchCommand,
-    resolveInitialConfig: (() => Partial<SessionConfigState> | undefined) | undefined,
+    resolveInitialConfig: (() => DraftCreateConfig | undefined) | undefined,
   ): void {
     this.dispatchCommand = dispatchCommand;
     this.resolveInitialConfig = resolveInitialConfig;
@@ -523,7 +524,7 @@ function getDraftSessionPrewarmCoordinator(params: {
   paneId: string;
   transportIdentity: unknown;
   dispatchCommand: DispatchCommand;
-  resolveInitialConfig: (() => Partial<SessionConfigState> | undefined) | undefined;
+  resolveInitialConfig: (() => DraftCreateConfig | undefined) | undefined;
 }): DraftSessionPrewarmCoordinator {
   let transportCoordinators = draftPrewarmCoordinatorsByTransport.get(params.transportIdentity);
   if (!transportCoordinators) {
@@ -585,7 +586,7 @@ export function useDraftSessionPrewarm(params: {
   transportIdentity: unknown;
   dispatchCommand: DispatchCommand;
   /** 预热会话初始 config（全局「上次选择」，同步解析）；让投影首帧即全局、不闪。 */
-  resolveInitialConfig?: () => Partial<SessionConfigState> | undefined;
+  resolveInitialConfig?: () => DraftCreateConfig | undefined;
 }): DraftSessionPrewarm {
   const {
     enabled,

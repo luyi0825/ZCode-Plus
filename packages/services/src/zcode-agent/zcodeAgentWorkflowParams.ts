@@ -1,4 +1,5 @@
 import type {
+  ZCodeDeclarativeWorkflow,
   ZCodeSavedWorkflowMeta,
   ZCodeSavedWorkflowScope,
   ZCodeWorkflowsForRunCandidate,
@@ -27,6 +28,15 @@ export type ZCodeAgentGetSavedWorkflowParams = ZCodeAgentSavedWorkflowTarget & {
 export type ZCodeAgentUpdateSavedWorkflowMetaParams = ZCodeAgentSavedWorkflowTarget & {
   name: string;
   meta: ZCodeSavedWorkflowMeta;
+};
+
+// workflows/put：声明式工作流的创建 / 全量更新（GUI 编辑器保存，docs/declarative-workflows.md）。
+// 只写 `.workflow.yaml`；同名脚本档即使 overwrite 也不覆盖。
+export type ZCodeAgentPutSavedWorkflowParams = ZCodeAgentSavedWorkflowTarget & {
+  name: string;
+  definition: ZCodeDeclarativeWorkflow;
+  /** 只有在已经把覆盖警告摆给用户看过之后才传 true。 */
+  overwrite?: boolean;
 };
 
 export type ZCodeAgentDeleteSavedWorkflowParams = ZCodeAgentSavedWorkflowTarget & {

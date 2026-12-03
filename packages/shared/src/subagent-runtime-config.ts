@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { modelSelectionSchema } from "./model-selection.js";
+import {
+  acpResolvedBackendSchema,
+  acpSubagentBackendSelectionSchema,
+} from "./acp-agent-catalog.js";
 import { agentProfileSchema, type AgentProfile } from "./subagent-profile.js";
 import { createAgentStateId } from "./subagents-types.js";
 
@@ -13,6 +17,14 @@ export const subagentRuntimeStateSchema = z
       })
       .strict(),
     pluginAgentModelSelectionOverrides: z.record(z.string(), modelSelectionSchema),
+    builtInAcpOverrides: z
+      .object({
+        Explore: acpSubagentBackendSelectionSchema.optional(),
+        "general-purpose": acpSubagentBackendSelectionSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    pluginAgentAcpOverrides: z.record(z.string(), acpSubagentBackendSelectionSchema).optional(),
   })
   .strict();
 export type SubagentRuntimeState = z.infer<typeof subagentRuntimeStateSchema>;
@@ -27,6 +39,9 @@ export const subagentRuntimeConfigSchema = z.discriminatedUnion("kind", [
         subagentRuntimeStateSchema.shape.builtInModelSelectionOverrides,
       pluginAgentModelSelectionOverrides:
         subagentRuntimeStateSchema.shape.pluginAgentModelSelectionOverrides,
+      builtInAcpOverrides: subagentRuntimeStateSchema.shape.builtInAcpOverrides,
+      pluginAgentAcpOverrides: subagentRuntimeStateSchema.shape.pluginAgentAcpOverrides,
+      acpBackends: z.record(z.string(), acpResolvedBackendSchema).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("built-in-fallback") }).strict(),
@@ -47,5 +62,30 @@ export function resolveSubagentRuntimeProfiles(
     ),
     builtInModelSelectionOverrides: state.builtInModelSelectionOverrides,
     pluginAgentModelSelectionOverrides: state.pluginAgentModelSelectionOverrides,
+    builtInAcpOverrides: state.builtInAcpOverrides ?? {},
+    pluginAgentAcpOverrides: state.pluginAgentAcpOverrides ?? {},
   };
+}
+
+export function normalizeBuiltInAcpOverrides(value: unknown) {
+  const record =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const result: NonNullable<SubagentRuntimeState["builtInAcpOverrides"]> = {};
+  const generalPurpose = acpSubagentBackendSelectionSchema.safeParse(record["general-purpose"]);
+  const explore = acpSubagentBackendSelectionSchema.safeParse(record.Explore);
+  if (generalPurpose.success) result["general-purpose"] = generalPurpose.data;
+  if (explore.success) result.Explore = explore.data;
+  return result;
+}
+
+export function normalizePluginAcpOverrides(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([id, candidate]) => {
+      const parsed = acpSubagentBackendSelectionSchema.safeParse(candidate);
+      return id.startsWith("plugin:") && parsed.success ? [[id, parsed.data]] : [];
+    }),
+  );
 }

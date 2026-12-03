@@ -28,6 +28,9 @@ const CONNECTIVITY_PROBE_MAX_OUTPUT_TOKENS = 512;
 const CONNECTIVITY_PROBE_SYSTEM = "You are ZCode connectivity probe.";
 const CONNECTIVITY_PROBE_USER = "hi";
 const GIT_COMMIT_MESSAGE_QUERY_SOURCE = "git_commit_message";
+// 输入框提示词优化是一次性辅助请求（docs/ui/composer-prompt-optimize.md），
+// 与提交消息生成一样只需要最低推理档与受限输出预算，不使用会话完整模型预算。
+const PROMPT_OPTIMIZATION_QUERY_SOURCE = "prompt_optimization";
 
 export interface WorkspaceGenerateTextInput {
   selection: ModelSelection;
@@ -152,7 +155,9 @@ async function generateWorkspaceTextImpl(
   // 辅助请求需要的是最低公开档位，不是扫描 off/nothink 等名称后强制关闭。
   // 输入预测按键触发、要求低延迟，同样走最低档位。
   const model =
-    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE || querySource === INPUT_PREDICTION_QUERY_SOURCE
+    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||
+    querySource === INPUT_PREDICTION_QUERY_SOURCE ||
+    querySource === PROMPT_OPTIMIZATION_QUERY_SOURCE
       ? baseModel.bind(auxiliaryModelOptions(baseModel))
       : baseModel;
   const baseTraceContext = options?.traceContext ?? this.rootTraceContext;
@@ -188,8 +193,13 @@ async function generateWorkspaceTextImpl(
     options?.abortSignal ?? AbortSignal.timeout(WORKSPACE_GENERATE_TEXT_TIMEOUT_MS);
   // Git Commit 调用方曾传入固定 256，Core 又按 querySource 丢弃，形成虚假接口。
   // 通用生成入口只处理调用方真实提供的预算；Git 辅助调用不再由上游伪造固定上限。
+  // 提示词优化与 Git 提交消息都由 auxiliaryModelOptions 提供统一输出预算，
+  // 调用方传入的 maxOutputTokens 不能绕过该上限。
   const requestMaxOutputTokens =
-    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ? undefined : input.maxOutputTokens;
+    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||
+    querySource === PROMPT_OPTIMIZATION_QUERY_SOURCE
+      ? undefined
+      : input.maxOutputTokens;
 
   const modelRequest = {
     abortSignal,

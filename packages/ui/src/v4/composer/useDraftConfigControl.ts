@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast.js";
 // Workspace presentation 水合只提供 mode 与 slash commands；模型候选、能力和首选值
 // 统一来自目标 Host ModelSelectionView。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ZCODE_AGENT_PROVIDER, resolveExecutionState } from "@zcode/shared";
+import { ACP_AGENT_CATALOG, ZCODE_AGENT_PROVIDER, resolveExecutionState } from "@zcode/shared";
 import type {
   DraftModelMigrationNotice,
   DraftModelMigrationRule,
@@ -108,14 +108,25 @@ export interface ComposerSubmissionDraftTransaction {
   matchesTarget: (scopeToken: symbol) => boolean;
 }
 
+/**
+ * createSession 携带的草稿配置。agentBackendId 是创建时事实（docs/acp-agent-backend.md §13.3），
+ * 不进入 SessionConfigState 冻结快照面；Host 解析成 agentBackend 后剥掉。
+ */
+export type DraftCreateConfig = Partial<SessionConfigState> & {
+  agentBackendId?: string;
+  agentBackendModelId?: string;
+  agentBackendThoughtLevel?: string;
+  agentBackendMode?: string;
+};
+
 export interface DraftConfigControl {
   modelSelectionRead: ModelSelectionRead;
   /** Renderer 下一次提交的配置；恢复采用当前权限，在线授权只同步对应字段。 */
-  draftConfig: Partial<SessionConfigState>;
+  draftConfig: DraftCreateConfig;
   /** 草稿已选 config（partial）；createSession 时经 buildDraftCreateConfigPayload 携带。 */
-  draftConfigRef: React.RefObject<Partial<SessionConfigState>>;
+  draftConfigRef: React.RefObject<DraftCreateConfig>;
   /** 当前草稿生命周期冻结的初始化 config；只供 prewarm/createSession 建立时使用。 */
-  resolveInitialDraftConfig: () => Partial<SessionConfigState> | undefined;
+  resolveInitialDraftConfig: () => DraftCreateConfig | undefined;
   composerDraft: V4ComposerDraft;
   /** 当前 scope incarnation；Root promotion 沿用同一 token，离开再返回会生成新 token。 */
   composerDraftScopeToken: symbol;
@@ -141,6 +152,14 @@ export interface DraftConfigControl {
   handleDraftSelectModel: (modelProvider: string, model: string, reasoningLevel?: string) => void;
   handleDraftSelectThought: (thought: string) => void;
   handleDraftSwitchMode: (mode: string) => void;
+  /** 选择 ACP 会话后端候选 id；undefined = ZCode 原生。仅草稿期有效（§13.3）。 */
+  handleDraftSelectAgentBackend: (agentBackendId: string | undefined) => void;
+  /** 选择 ACP 后端暴露的模型 id；undefined = agent 默认模型。仅草稿期有效（§15.5）。 */
+  handleDraftSelectAgentBackendModel: (agentBackendModelId: string | undefined) => void;
+  /** 选择 ACP 思考程度（§18/§19）：thought_level 取值或登记 agent 的 effort 取值。仅草稿期。 */
+  handleDraftSelectAgentBackendThoughtLevel: (value: string | undefined) => void;
+  /** 选择 ACP 模式（§18）：ZCode 词表 id，创建后映射 agent modes。仅草稿期。 */
+  handleDraftSelectAgentBackendMode: (zcodeMode: string | undefined) => void;
   /** composer 编辑提交已结算：退出编辑态回到原草稿时保留编辑态的模型与 mode（Plan 不保留）。 */
   keepEditConfigOnExit: (editScopeId: string) => void;
   /** 预热身份就绪后观察所属草稿的新授权，不改变 Composer 的 root scope。 */
@@ -419,7 +438,7 @@ export function useDraftConfigControl(params: {
     modelSelectionView && !sessionConfigPending
       ? (modelSelectionView.effectiveSelection ?? undefined)
       : draft.modelSelection;
-  const draftConfig = useMemo<Partial<SessionConfigState>>(
+  const draftConfig = useMemo<DraftCreateConfig>(
     () => ({
       mode:
         currentState.initialization === "session" && !currentState.observedConfig
@@ -430,10 +449,18 @@ export function useDraftConfigControl(params: {
       provider: effectiveSelection?.providerId ?? "",
       model: effectiveSelection?.modelId ?? "",
       thought: effectiveSelection?.options?.reasoningLevel ?? "",
+      agentBackendId: draft.agentBackendId,
+      agentBackendModelId: draft.agentBackendModelId,
+      agentBackendThoughtLevel: draft.agentBackendThoughtLevel,
+      agentBackendMode: draft.agentBackendMode,
     }),
     [
       draft.mode,
       draft.planEnabled,
+      draft.agentBackendId,
+      draft.agentBackendModelId,
+      draft.agentBackendThoughtLevel,
+      draft.agentBackendMode,
       effectiveSelection,
       currentState.initialization,
       currentState.observedConfig,
@@ -607,6 +634,9 @@ export function useDraftConfigControl(params: {
         provider: selection?.providerId ?? "",
         model: selection?.modelId ?? "",
         thought: selection?.options?.reasoningLevel ?? "",
+        // 后端/模型是创建期事实，正文编辑重建 ref 时必须保留，否则提交会丢失 ACP 选择（§15.5）。
+        agentBackendId: next.agentBackendId,
+        agentBackendModelId: next.agentBackendModelId,
       };
       setStoredState(nextState);
       persistDraft(next);
@@ -805,7 +835,7 @@ export function useDraftConfigControl(params: {
     },
     [scopeKey, updateComposerDraft],
   );
-  const resolveInitialDraftConfig = useCallback((): Partial<SessionConfigState> | undefined => {
+  const resolveInitialDraftConfig = useCallback((): DraftCreateConfig | undefined => {
     if (!draftConfigRef.current.mode) return undefined;
     const config = { ...draftConfigRef.current };
     if (appFollowupMode) {
@@ -1232,6 +1262,112 @@ export function useDraftConfigControl(params: {
     [updateComposerDraft],
   );
 
+  const handleDraftSelectAgentBackend = useCallback(
+    (agentBackendId: string | undefined) => {
+      // 后端是会话创建时事实：仅草稿期可切换。预热会话已按旧配置创建，
+      // 递增 invalidationVersion 让 owner 回收重建（docs/acp-agent-backend.md §13.3）。
+      if (sessionId !== null) return;
+      if (draftConfigRef.current.agentBackendId === agentBackendId) return;
+      // 模型清单属于具体后端：切换后端（含切回原生）必须清空已选模型（§15.3）。
+      // 思考/模式同属后端能力面：一并清空，避免跨后端串配置（§18）。
+      updateComposerDraft((current) => ({
+        ...current,
+        agentBackendId,
+        agentBackendModelId: undefined,
+        agentBackendThoughtLevel: undefined,
+        agentBackendMode: undefined,
+      }));
+      useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+    },
+    [sessionId, updateComposerDraft, workspacePath, workspaceIdentity],
+  );
+
+  const handleDraftSelectAgentBackendModel = useCallback(
+    (agentBackendModelId: string | undefined) => {
+      // 模型同属创建期事实：仅草稿期可选；改模型与切后端同语义，重建 prewarm（§15.3/§15.5）。
+      if (sessionId !== null) return;
+      if (draftConfigRef.current.agentBackendModelId === agentBackendModelId) return;
+      updateComposerDraft((current) => ({ ...current, agentBackendModelId }));
+      useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+    },
+    [sessionId, updateComposerDraft, workspacePath, workspaceIdentity],
+  );
+
+  const handleDraftSelectAgentBackendThoughtLevel = useCallback(
+    (value: string | undefined) => {
+      // 思考程度是创建期事实（§18/§19）：effort flag 随 spawn 生效，改值重建 prewarm。
+      if (sessionId !== null) return;
+      if (draftConfigRef.current.agentBackendThoughtLevel === value) return;
+      updateComposerDraft((current) => ({ ...current, agentBackendThoughtLevel: value }));
+      useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+    },
+    [sessionId, updateComposerDraft, workspacePath, workspaceIdentity],
+  );
+
+  const handleDraftSelectAgentBackendMode = useCallback(
+    (zcodeMode: string | undefined) => {
+      // 模式映射在创建后 set_mode（§18）：草稿改值重建 prewarm 以携带创建期配置。
+      if (sessionId !== null) return;
+      if (draftConfigRef.current.agentBackendMode === zcodeMode) return;
+      updateComposerDraft((current) => ({ ...current, agentBackendMode: zcodeMode }));
+      useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+    },
+    [sessionId, updateComposerDraft, workspacePath, workspaceIdentity],
+  );
+
+  // 默认智能体预填（§24）：新任务草稿按注册表默认配置预选。native 分支预填默认原生
+  // 模型（含 reasoningLevel）；acp 分支预填后端+模型+思考三元组。仅预选不锁定：用户
+  // 手动改选只影响当前草稿，下一个新草稿仍按默认预填；默认 ACP 后端被停用或已删除时
+  // 回落原生；旧 Host 缺方法按无默认处理。
+  useEffect(() => {
+    if (sessionId !== null) return;
+    if (!agentService.getDefaultAcpAgent) return;
+    // 捕获本次 scope 打开时的初始配置：RPC 返回后仅当用户未改动时才预填；
+    // navigationInitialization/持久化草稿的显式配置由此一并视为「本次初始值」。
+    const capturedBackendId = draftConfigRef.current.agentBackendId;
+    const capturedModelSelection = draftConfigRef.current.modelSelection;
+    const incarnationToken = incarnation;
+    let disposed = false;
+    void Promise.all([
+      agentService.getDefaultAcpAgent(),
+      agentService.listAcpAgentDisabledIds?.() ?? Promise.resolve([]),
+      agentService.listCustomAcpAgents?.() ?? Promise.resolve([]),
+    ]).then(
+      ([defaultAgent, disabledIds, customAgents]) => {
+        if (disposed || stateRef.current.incarnation !== incarnationToken) return;
+        if (draftConfigRef.current.agentBackendId !== capturedBackendId) return;
+        if (defaultAgent?.kind === "acp") {
+          const backendId = defaultAgent.agentBackendId;
+          if (!backendId || disabledIds.includes(backendId)) return;
+          const exists =
+            ACP_AGENT_CATALOG.some((entry) => entry.id === backendId) ||
+            customAgents.some((agent) => agent.id === backendId);
+          if (!exists) return;
+          // 三元组一次写入，不经过 handleDraftSelectAgentBackend（它会清空模型/思考）。
+          updateComposerDraft((current) => ({
+            ...current,
+            agentBackendId: backendId,
+            agentBackendModelId: defaultAgent.modelId,
+            agentBackendThoughtLevel: defaultAgent.thoughtLevel,
+          }));
+          useZCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
+          return;
+        }
+        const preset = defaultAgent?.kind === "native" ? defaultAgent.modelSelection : undefined;
+        if (!preset) return;
+        if (draftConfigRef.current.modelSelection !== capturedModelSelection) return;
+        updateComposerDraft((current) => ({ ...current, modelSelection: preset }));
+      },
+      () => {
+        // 读取失败（离线/旧 Host）按无默认处理，不阻断草稿初始化。
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+    // 依赖保持与选择处理器一致：updateComposerDraft 沿用草稿 owner 的 scope 校验。
+  }, [agentService, incarnation, sessionId, updateComposerDraft, workspaceIdentity, workspacePath]);
+
   const keepEditConfigOnExit = useCallback(
     (editScopeId: string) => {
       // 只认当前仍在的 edit scope；ACK 迟到时已离开该 scope，不能改写回到的原草稿。
@@ -1259,6 +1395,10 @@ export function useDraftConfigControl(params: {
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    handleDraftSelectAgentBackend,
+    handleDraftSelectAgentBackendModel,
+    handleDraftSelectAgentBackendThoughtLevel,
+    handleDraftSelectAgentBackendMode,
     keepEditConfigOnExit,
     observeDraftPermissionGrant,
     modelMigrationNotice: visibleMigrationNotice?.notice ?? null,
@@ -1279,10 +1419,10 @@ function withKeptEditConfig(draft: V4ComposerDraft, edit: V4ComposerDraft | null
 
 /** createSession payload 的草稿 config 片段（无选择时返回空对象，不携带 config 键）。 */
 export function buildDraftCreateConfigPayload(
-  draftConfig: Partial<SessionConfigState>,
+  draftConfig: DraftCreateConfig,
   appFollowupMode?: SessionConfigState["followupMode"] | null,
-): { config?: Partial<SessionConfigState> } {
-  const config: Partial<SessionConfigState> = { ...draftConfig };
+): { config?: DraftCreateConfig } {
+  const config: DraftCreateConfig = { ...draftConfig };
   if (appFollowupMode) {
     config.followupMode = appFollowupMode;
   }

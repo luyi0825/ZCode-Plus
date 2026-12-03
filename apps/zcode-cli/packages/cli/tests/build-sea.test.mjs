@@ -825,6 +825,12 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
     await writeTestFile(root, "packages/design-plugin/.zcode-plugin/plugin.json", "{}");
     for (const seedPath of designPlugin?.requiredSeedPaths ?? [])
       await writeTestFile(root, join("packages/design-plugin", seedPath), "");
+    // code-review（CR 插件化 P1，docs/plugins/code-review-plugin.md）：commands + skills
+    // 纯内容型，requiresRuntime:false，只需 manifest 与 requiredSeedPaths。
+    const codeReviewPlugin = officialSeaPlugins.find((plugin) => plugin.name === "code-review");
+    await writeTestFile(root, "packages/code-review-plugin/.zcode-plugin/plugin.json", "{}");
+    for (const seedPath of codeReviewPlugin?.requiredSeedPaths ?? [])
+      await writeTestFile(root, join("packages/code-review-plugin", seedPath), "");
 
     const { manifest } = await collectSeaOfficialPluginAssets({
       requireRuntime: true,
@@ -837,6 +843,7 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
     const skillCreatorPlugin = manifest.plugins.find((item) => item.name === "skill-creator");
     const pluginCreatorPlugin = manifest.plugins.find((item) => item.name === "plugin-creator");
     const designSeaPlugin = manifest.plugins.find((item) => item.name === "design");
+    const codeReviewSeaPlugin = manifest.plugins.find((item) => item.name === "code-review");
     assert.equal(
       designSeaPlugin?.files.find((file) => file.path === "hooks/design-rules")?.mode,
       0o755,
@@ -866,6 +873,21 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
     );
     assert.equal(
       pluginCreatorPlugin.files.some((file) => file.path === "dist/mcp/server.js"),
+      false,
+    );
+
+    // code-review（CR 插件化 P1）：commands 与 skills 都是必需 seed 资产，且不带 runtime 产物。
+    assert.ok(codeReviewSeaPlugin);
+    assert.equal(
+      codeReviewSeaPlugin.files.some((file) => file.path === "commands/cr.md"),
+      true,
+    );
+    assert.equal(
+      codeReviewSeaPlugin.files.some((file) => file.path === "skills/zcode-code-review/SKILL.md"),
+      true,
+    );
+    assert.equal(
+      codeReviewSeaPlugin.files.some((file) => file.path === "dist/mcp/server.js"),
       false,
     );
 

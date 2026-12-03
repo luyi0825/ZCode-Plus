@@ -6,7 +6,7 @@ import type { ModelSelectionState } from "@/hooks/useModelSelectionView.js";
 import type { ZCodeUiError } from "@/lib/zcodeUiError.js";
 
 export interface ComposerSubmissionConfig {
-  modelSelection: ModelSelection;
+  modelSelection?: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;
 }
@@ -42,6 +42,19 @@ export function createComposerSubmissionConfig(
       modelId: selection.modelId,
       options: Object.freeze({ reasoningLevel: selection.options!.reasoningLevel! }),
     }),
+  });
+}
+
+// ACP 会话由外部 agent 管模型，原生 Registry 无 Selection 时也必须允许后续提交。
+export function createAcpComposerSubmissionConfig(
+  composer: { mode?: string } | null | undefined,
+): ComposerSubmissionConfig | null {
+  if (!composer) return null;
+  const mode = submissionModeSchema.safeParse(composer.mode);
+  if (!mode.success) return null;
+  return Object.freeze({
+    mode: mode.data === "plan" ? "build" : mode.data,
+    planEnabled: false,
   });
 }
 

@@ -77,7 +77,7 @@ for (const width of [430, 1250])
               return clone.apply(this, args);
             };
           });
-          await page.goto(`${origin}fixture?theme=${theme}&locale=${locale}`);
+          await page.goto(`${origin}fixture?theme=${theme}&locale=${locale}`, { timeout: 60_000 });
           const toolbar = page.getByTestId("fit-toolbar");
           const container = page.getByTestId("fit-container");
           const model = page.getByTestId("fit-model");
@@ -124,6 +124,61 @@ for (const width of [430, 1250])
           await page.waitForFunction(
             () => !document.querySelector('[data-testid="fit-toolbar"]').dataset.composerModelIcon,
           );
+
+          const backend = page.getByTestId("chat-agent-backend-select-trigger");
+          const selectLabel = locale === "zh-CN" ? "选择会话后端" : "Select agent backend";
+          const nativeLabel = locale === "zh-CN" ? "ZCode 原生" : "ZCode native";
+          await backend.waitFor();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-testid="chat-agent-backend-select-trigger"]').dataset
+                .composerCompact === "true",
+          );
+          await page.waitForFunction(() =>
+            document
+              .querySelector('[data-testid="chat-agent-backend-select-trigger"]')
+              ?.getAttribute("aria-label")
+              ?.includes("Fixture Agent"),
+          );
+          assert.equal(await backend.getAttribute("aria-label"), `${selectLabel}: Fixture Agent`);
+          assert.equal(await backend.locator("span").first().isVisible(), false);
+
+          await backend.hover();
+          await page.getByRole("tooltip", { name: "Fixture Agent", exact: true }).waitFor();
+          await backend.focus();
+          await page.getByRole("tooltip", { name: "Fixture Agent", exact: true }).waitFor();
+
+          await backend.click();
+          await page.getByRole("menu").waitFor();
+          await page.getByRole("tooltip").waitFor({ state: "hidden" });
+          await page.getByTestId("chat-agent-backend-select-item-native").click();
+          await page.waitForFunction(
+            (expected) =>
+              document
+                .querySelector('[data-testid="chat-agent-backend-select-trigger"]')
+                ?.getAttribute("aria-label") === expected,
+            `${selectLabel}: ${nativeLabel}`,
+          );
+          assert.equal(await backend.getAttribute("aria-label"), `${selectLabel}: ${nativeLabel}`);
+
+          await page.getByRole("button", { name: "Use fixture agent" }).click();
+          await page.waitForFunction(
+            (expected) =>
+              document
+                .querySelector('[data-testid="chat-agent-backend-select-trigger"]')
+                ?.getAttribute("aria-label") === expected,
+            `${selectLabel}: Fixture Agent`,
+          );
+          assert.equal(await backend.getAttribute("aria-label"), `${selectLabel}: Fixture Agent`);
+          await page.getByRole("button", { name: "Use missing agent" }).click();
+          await page.waitForFunction(() =>
+            document
+              .querySelector('[data-testid="chat-agent-backend-select-trigger"]')
+              ?.getAttribute("aria-label")
+              ?.includes("custom:missing"),
+          );
+          assert.equal(await backend.getAttribute("aria-label"), `${selectLabel}: custom:missing`);
+
           assert.deepEqual(errors, []);
           await page.screenshot({ path: join(artifacts, `${width}-${theme}-${locale}.png`) });
         } finally {

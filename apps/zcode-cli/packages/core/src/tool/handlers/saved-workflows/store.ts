@@ -20,17 +20,21 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION,
   SAVED_WORKFLOW_FILE_EXTENSION,
   SAVED_WORKFLOW_GLOBAL_DIR,
   SAVED_WORKFLOW_MAX_NAME_CHARS,
   SAVED_WORKFLOW_PROJECT_DIR,
   isValidSavedWorkflowName,
+  type DeclarativeWorkflow,
   type SavedWorkflowEntry,
   type SavedWorkflowInvalidEntry,
+  type SavedWorkflowStepSummary,
   type SavedWorkflowMeta,
   type SavedWorkflowScope,
   type SavedWorkflowShadowing,
 } from "@zcode/contracts";
+import { parseDeclarativeWorkflow, serializeDeclarativeWorkflow } from "./declarative.js";
 import { parseSavedWorkflow, serializeSavedWorkflow } from "./frontmatter.js";
 
 /** 一个查找根：作用域标签 + 绝对目录。 */
@@ -74,8 +78,9 @@ export function savedWorkflowRoot(
   return root!;
 }
 
-/** 一个解析成功的保存定义。 */
+/** 一个解析成功的保存定义（脚本档）。 */
 export interface ResolvedSavedWorkflow {
+  kind: "script";
   name: string;
   path: string;
   scope: SavedWorkflowScope;
@@ -91,6 +96,17 @@ export interface ResolvedSavedWorkflow {
   bodyLineOffset: number;
 }
 
+/** 一个解析成功的声明式定义（`.workflow.yaml`）。启动时经 declarative-run 编译为脚本。 */
+export interface ResolvedDeclarativeWorkflow {
+  kind: "declarative";
+  name: string;
+  path: string;
+  scope: SavedWorkflowScope;
+  definition: DeclarativeWorkflow;
+  /** 文件原文，逐字节。 */
+  source: string;
+}
+
 export type SavedWorkflowResolveFailure =
   | { ok: false; reason: "invalid_name"; detail: string }
   | { ok: false; reason: "not_found" }
@@ -98,7 +114,7 @@ export type SavedWorkflowResolveFailure =
   | { ok: false; reason: "read_error"; path: string; detail: string };
 
 export type SavedWorkflowResolveResult =
-  | ({ ok: true } & ResolvedSavedWorkflow)
+  | ({ ok: true } & (ResolvedSavedWorkflow | ResolvedDeclarativeWorkflow))
   | SavedWorkflowResolveFailure;
 
 export interface SavedWorkflowListResult {
@@ -111,12 +127,22 @@ export function savedWorkflowFileName(name: string): string {
   return `${name}${SAVED_WORKFLOW_FILE_EXTENSION}`;
 }
 
+/** 名字 → 声明式文件名。 */
+export function declarativeWorkflowFileName(name: string): string {
+  return `${name}${SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION}`;
+}
+
 /**
  * 名字在给定根下的落点。写侧与读侧共用它——两处各自拼路径正是「保存成功但读不出来」的
  * 经典成因。
  */
 export function savedWorkflowPath(root: SavedWorkflowRoot, name: string): string {
   return join(root.dir, savedWorkflowFileName(name));
+}
+
+/** 声明式档在给定根下的落点。 */
+export function declarativeWorkflowPath(root: SavedWorkflowRoot, name: string): string {
+  return join(root.dir, declarativeWorkflowFileName(name));
 }
 
 /**
@@ -148,31 +174,64 @@ export function resolveSavedWorkflow(options: {
       : [savedWorkflowRoot(cwd, scope, { homeDir })];
 
   for (const root of roots) {
-    const path = savedWorkflowPath(root, name);
-    let source: string;
-    try {
-      source = readFileSync(path, "utf8");
-    } catch (error) {
-      // 这一根没有它，看下一根。其余读错（权限、是目录）是**这个**文件的问题，说出来而不是
-      // 装作没找到——"not found" 会把用户送去检查一个其实存在的名字。
-      if (isNotFound(error)) continue;
-      return { ok: false, reason: "read_error", path, detail: describeError(error) };
-    }
+    // 同名双格式时脚本档先查（文件名排序 `.dwf.ts` < `.workflow.yaml`，与 list 的
+    // first-wins 同向）。文件不存在看下一候选；其余读错是**这个**文件的问题，说出来
+    // 而不是装作没找到——"not found" 会把用户送去检查一个其实存在的名字。
+    const candidates: { path: string; kind: "script" | "declarative" }[] = [
+      { path: savedWorkflowPath(root, name), kind: "script" },
+      { path: declarativeWorkflowPath(root, name), kind: "declarative" },
+    ];
+    for (const candidate of candidates) {
+      let source: string;
+      try {
+        source = readFileSync(candidate.path, "utf8");
+      } catch (error) {
+        if (isNotFound(error)) continue;
+        return {
+          ok: false,
+          reason: "read_error",
+          path: candidate.path,
+          detail: describeError(error),
+        };
+      }
 
-    const parsed = parseSavedWorkflow(source);
-    if (!parsed.ok) {
-      return { ok: false, reason: "parse_error", path, detail: parsed.detail };
+      if (candidate.kind === "declarative") {
+        const parsed = parseDeclarativeWorkflow(source);
+        if (!parsed.ok) {
+          return {
+            ok: false,
+            reason: "parse_error",
+            path: candidate.path,
+            detail: `${parsed.reason}: ${parsed.detail}`,
+          };
+        }
+        return {
+          ok: true,
+          kind: "declarative",
+          name,
+          path: candidate.path,
+          scope: root.scope,
+          definition: parsed.definition,
+          source,
+        };
+      }
+
+      const parsed = parseSavedWorkflow(source);
+      if (!parsed.ok) {
+        return { ok: false, reason: "parse_error", path: candidate.path, detail: parsed.detail };
+      }
+      return {
+        ok: true,
+        kind: "script",
+        name,
+        path: candidate.path,
+        scope: root.scope,
+        meta: parsed.meta,
+        script: parsed.script,
+        source,
+        bodyLineOffset: parsed.bodyLineOffset,
+      };
     }
-    return {
-      ok: true,
-      name,
-      path,
-      scope: root.scope,
-      meta: parsed.meta,
-      script: parsed.script,
-      source,
-      bodyLineOffset: parsed.bodyLineOffset,
-    };
   }
 
   return { ok: false, reason: "not_found" };
@@ -212,10 +271,22 @@ export function listSavedWorkflows(options: {
       continue;
     }
 
-    // readdir 的顺序随文件系统而定；排序让列表在两台机器上一致。
+    // readdir 的顺序随文件系统而定；排序让列表在两台机器上一致。同名双格式时
+    // `.dwf.ts` 排在 `.workflow.yaml` 前，first-wins 与 resolve 的候选顺序同向。
     for (const fileName of [...fileNames].sort()) {
-      if (!fileName.endsWith(SAVED_WORKFLOW_FILE_EXTENSION)) continue;
-      const name = fileName.slice(0, -SAVED_WORKFLOW_FILE_EXTENSION.length);
+      let kind: "script" | "declarative";
+      if (fileName.endsWith(SAVED_WORKFLOW_FILE_EXTENSION)) {
+        kind = "script";
+      } else if (fileName.endsWith(SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION)) {
+        kind = "declarative";
+      } else {
+        continue;
+      }
+      const extension =
+        kind === "script"
+          ? SAVED_WORKFLOW_FILE_EXTENSION
+          : SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION;
+      const name = fileName.slice(0, -extension.length);
       const path = join(root.dir, fileName);
 
       if (!isValidSavedWorkflowName(name)) {
@@ -231,6 +302,45 @@ export function listSavedWorkflows(options: {
       } catch (error) {
         // 目录项存在却读不出来（子目录、权限）——不是"没有"，是"坏了"。
         invalid.push({ path, reason: describeError(error) });
+        continue;
+      }
+
+      if (kind === "declarative") {
+        const parsed = parseDeclarativeWorkflow(source);
+        if (!parsed.ok) {
+          invalid.push({ path, reason: `${parsed.reason}: ${parsed.detail}` });
+          continue;
+        }
+        claimed.add(name);
+        entries.push({
+          name,
+          description: parsed.definition.description,
+          ...(parsed.definition.whenToUse === undefined
+            ? {}
+            : { whenToUse: parsed.definition.whenToUse }),
+          scope: root.scope,
+          path,
+          kind: "declarative",
+          // 卡片缩略链的步骤摘要：只取展示字段，prompt / 技能 / 思考级别不进 list 响应。
+          steps: parsed.definition.steps.map((step): SavedWorkflowStepSummary => ({
+            ...(step.name === undefined ? {} : { name: step.name }),
+            ...(step.execution === undefined ? {} : { execution: step.execution }),
+            ...(step.backend === undefined ? {} : { backend: step.backend }),
+            ...(step.model === undefined ? {} : { model: step.model }),
+            ...(step.acp === undefined
+              ? {}
+              : {
+                  acp: {
+                    backendId: step.acp.backendId,
+                    ...(step.acp.modelId === undefined ? {} : { modelId: step.acp.modelId }),
+                  },
+                }),
+            ...(step.parallelWithPrevious === undefined
+              ? {}
+              : { parallelWithPrevious: step.parallelWithPrevious }),
+            ...(step.timeoutMinutes === undefined ? {} : { timeoutMinutes: step.timeoutMinutes }),
+          })),
+        });
         continue;
       }
 
@@ -279,7 +389,25 @@ export function saveSavedWorkflow(options: {
   return { path, scope: root.scope, overwritten };
 }
 
-/** 目标是否已存在（确认窗要把"覆盖"与"新建"说成两件事）。缺省查项目档。 */
+/** 写入一个声明式定义，返回落点与「这次是不是覆盖」。形状与 saveSavedWorkflow 对齐。 */
+export function saveDeclarativeWorkflow(options: {
+  cwd: string;
+  name: string;
+  definition: DeclarativeWorkflow;
+  scope?: SavedWorkflowScope;
+  homeDir?: string;
+}): { path: string; scope: SavedWorkflowScope; overwritten: boolean } {
+  const root = savedWorkflowRoot(options.cwd, options.scope ?? "project", {
+    homeDir: options.homeDir,
+  });
+  const path = declarativeWorkflowPath(root, options.name);
+  mkdirSync(root.dir, { recursive: true });
+  const overwritten = fileExists(path);
+  writeFileSync(path, serializeDeclarativeWorkflow(options.definition), "utf8");
+  return { path, scope: root.scope, overwritten };
+}
+
+/** 目标是否已存在（确认窗要把"覆盖"与"新建"说成两件事）。缺省查项目档；两种格式都算。 */
 export function savedWorkflowExists(options: {
   cwd: string;
   name: string;
@@ -290,7 +418,10 @@ export function savedWorkflowExists(options: {
   const root = savedWorkflowRoot(options.cwd, options.scope ?? "project", {
     homeDir: options.homeDir,
   });
-  return fileExists(savedWorkflowPath(root, options.name));
+  return (
+    fileExists(savedWorkflowPath(root, options.name)) ||
+    fileExists(declarativeWorkflowPath(root, options.name))
+  );
 }
 
 /**
@@ -308,7 +439,12 @@ export function findSavedWorkflowShadowing(options: {
   if (!isValidSavedWorkflowName(options.name)) return undefined;
   const otherScope: SavedWorkflowScope = options.scope === "project" ? "global" : "project";
   const otherRoot = savedWorkflowRoot(options.cwd, otherScope, { homeDir: options.homeDir });
-  if (!fileExists(savedWorkflowPath(otherRoot, options.name))) return undefined;
+  if (
+    !fileExists(savedWorkflowPath(otherRoot, options.name)) &&
+    !fileExists(declarativeWorkflowPath(otherRoot, options.name))
+  ) {
+    return undefined;
+  }
   return options.scope === "project" ? "hides_global" : "hidden_by_project";
 }
 
@@ -347,11 +483,24 @@ export function moveSavedWorkflow(options: {
 
   const fromRoot = savedWorkflowRoot(cwd, "global", { homeDir });
   const toRoot = savedWorkflowRoot(cwd, "project", { homeDir });
-  const fromPath = savedWorkflowPath(fromRoot, name);
-  const toPath = savedWorkflowPath(toRoot, name);
+  // 全局根里 whichever 格式存在搬哪份（脚本档优先，与查找同向）；扩展名随文件走。
+  const fromPath = [savedWorkflowPath(fromRoot, name), declarativeWorkflowPath(fromRoot, name)].find(
+    fileExists,
+  );
+  if (fromPath === undefined) return { ok: false, reason: "not_found" };
+  const extension = fromPath.endsWith(SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION)
+    ? SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION
+    : SAVED_WORKFLOW_FILE_EXTENSION;
+  const toPath = join(toRoot.dir, `${name}${extension}`);
 
-  if (!fileExists(fromPath)) return { ok: false, reason: "not_found" };
-  if (fileExists(toPath)) return { ok: false, reason: "target_exists", path: toPath };
+  // 目标已存在即拒绝（不覆盖：覆盖是 SaveWorkflow 经确认窗才有的动作）；两种格式都挡，
+  // 否则搬完会出现同名双格式，查找结果随扩展名排序漂移。
+  if (
+    fileExists(savedWorkflowPath(toRoot, name)) ||
+    fileExists(declarativeWorkflowPath(toRoot, name))
+  ) {
+    return { ok: false, reason: "target_exists", path: toPath };
+  }
 
   try {
     mkdirSync(toRoot.dir, { recursive: true });

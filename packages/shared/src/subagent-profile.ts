@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { acpSubagentBackendSelectionSchema } from "./acp-agent-catalog.js";
 import { modelSelectionSchema, type ModelSelection } from "./model-selection.js";
 import type { AgentPermissionMode } from "./subagents-types.js";
 
@@ -15,6 +16,7 @@ export interface AgentProfile {
   mcpServers?: readonly string[];
   memory?: AgentMemoryScope;
   modelSelection?: ModelSelection;
+  agentBackend?: import("./acp-agent-catalog.js").AcpSubagentBackendSelection;
   name: string;
   path?: string;
   permissionMode?: AgentPermissionMode;
@@ -49,6 +51,7 @@ export const agentProfileSchema = z
     systemPrompt: z.string(),
     path: z.string().optional(),
     modelSelection: modelSelectionSchema.optional(),
+    agentBackend: acpSubagentBackendSelectionSchema.optional(),
     background: z.boolean().optional(),
     injectAgentsMd: z.boolean().optional(),
     color: z

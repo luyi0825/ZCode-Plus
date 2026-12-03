@@ -36,7 +36,12 @@ import { openFolderFromWorkspaceEntry } from "@/root/openWorkspaceFolderEntry.js
 import { useConversationWorkspaceActions } from "@/root/useConversationWorkspaceActions.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { notifyTaskNavigationCommitted } from "@/store/zcodeSessionStoreNavigation.js";
-import { type TabStore, type TabStoreState } from "@/store/tabStore.js";
+import {
+  SETTINGS_TAB_ID,
+  isWorkspaceTab,
+  type TabStore,
+  type TabStoreState,
+} from "@/store/tabStore.js";
 import type { RootProps } from "@/root/types.js";
 import {
   hadPersistedPaneLayoutAtModuleLoad,
@@ -197,13 +202,17 @@ export function useRootWorkspaceActions({
           : (savedDraft?.taskGroupId ?? null);
       rememberComposerWorkspaceScope(workspacePath, workspaceIdentity, scope);
       if (options?.draftId) bindPendingTaskDraft(scope, options.draftId, workspacePath);
+      // 目标已有非空草稿优先于交接：选项目不覆盖目标已保存草稿
+      // （docs/ui/project-task-draft-lifecycle.md）；目标无草稿才接纳源草稿交接，
+      // 否则先选 ACP 后选项目会丢选择（docs/acp-agent-backend.md §15.8）。
+      const handoffDraft = savedDraft ? undefined : options?.initialComposerDraft?.draft;
       persistV4ComposerDraft(
         workspacePath,
         workspaceIdentity,
         V4_DRAFT_SCOPE_ROOT,
         {
           text: "",
-          ...(options?.initialComposerDraft?.draft ?? savedDraft),
+          ...(handoffDraft ?? savedDraft),
           projectId,
           taskGroupId,
         },
@@ -219,7 +228,8 @@ export function useRootWorkspaceActions({
           projectId,
           taskGroupId,
         });
-      if (options?.initialComposerDraft) {
+      // 附件只在交接实际被消费时 staged，避免把源附件挂到目标已有草稿（§15.8）。
+      if (options?.initialComposerDraft && handoffDraft) {
         stageV4ComposerDraftAttachments(
           workspacePath,
           workspaceIdentity,
@@ -787,6 +797,31 @@ export function useRootWorkspaceActions({
     }
   }, [activeWorkspaceIdentity, activeWorkspacePath, tabStoreApi]);
 
+  // Bugfix（2026-11-28）：设置页退出动作此前依赖 onBack，而 onBack 只在有活动工作区时才有值；
+  // 无活动工作区（启动页打开的设置）时 onBack 为 undefined，返回按钮也不渲染，
+  // 设置页没有任何退出途径——设置导航「插件市场」等主视图直达入口点击后就卡在设置页。
+  // 这里提供无条件可用的退出：优先回活动工作区，其次激活任意工作区 tab，都没有则关闭设置 tab。
+  const handleCloseSettings = useCallback(() => {
+    if (activeWorkspacePath) {
+      handleBackFromSettings();
+      return;
+    }
+    const state = tabStoreApi.getState();
+    const workspaceTab = state.tabs.find(isWorkspaceTab);
+    if (workspaceTab) {
+      state.activateTabByPath(
+        workspaceTab.workspacePath,
+        workspaceTab.workspaceIdentity
+          ? { workspaceIdentity: workspaceTab.workspaceIdentity }
+          : undefined,
+      );
+      return;
+    }
+    if (state.tabs.some((tab) => tab.id === SETTINGS_TAB_ID)) {
+      state.closeTab(SETTINGS_TAB_ID);
+    }
+  }, [activeWorkspacePath, handleBackFromSettings, tabStoreApi]);
+
   // 设置页（分享管理）跳到指定会话：与自动化「打开会话」共用 workspace 解析，
   // 远程 tab 未打开时 fail-closed，不凭 identity 伪造远程 tab。
   const handleOpenTaskFromSettings = useCallback(
@@ -828,6 +863,7 @@ export function useRootWorkspaceActions({
     handleOpenFolderFromWorkspaceMenu,
     handleCreateTask,
     handleBackFromSettings,
+    handleCloseSettings,
     handleOpenTaskFromSettings,
   };
 }

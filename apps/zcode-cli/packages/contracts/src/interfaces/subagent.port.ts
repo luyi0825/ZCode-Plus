@@ -8,6 +8,8 @@ import type { Model, ModelSelection } from "../model/index.js";
 import type { ModelRequestDependencies } from "../model/invocation-context.js";
 import type { SessionId, ToolCallId, TurnId } from "./shared.js";
 import type { TraceContext } from "../tracing/tracer.js";
+import type { PermissionBrokerPort } from "./permission.port.js";
+import type { SessionEvent } from "../events/session.events.js";
 
 export interface SubagentRunRequest {
   sessionId: SessionId;
@@ -138,6 +140,42 @@ export interface SubagentTaskSnapshot {
   output?: AgentOutput;
   outputFile?: string;
   notified?: boolean;
+}
+
+export interface AcpChildExecutionRequest {
+  agentId: string;
+  executionId?: string;
+  agentType: string;
+  backendId: string;
+  modelId?: string;
+  thoughtLevel?: string;
+  reasoningEffort?: string;
+  sessionId: SessionId;
+  parentSessionId: SessionId;
+  systemPrompt?: string;
+  prompt: string;
+  workingDirectory: string;
+  workspaceRoot: string;
+  workspaceIdentity?: string;
+  traceContext: TraceContext;
+  signal?: AbortSignal;
+  permissionBroker?: PermissionBrokerPort;
+  resumeFromStore?: boolean;
+  onSessionReady?: () => Promise<void>;
+  onEvent?: (event: SessionEvent) => void;
+  reportActivity?: () => void;
+}
+
+export interface AcpChildExecutionResult {
+  response: string;
+  traceId: TraceContext["traceId"];
+  events: SessionEvent[];
+  totalTokens?: number;
+}
+
+/** Core 只提交 backend/model id；bootstrap 实现持有 Host 解析出的启动配置。 */
+export interface AcpChildExecutor {
+  run(request: AcpChildExecutionRequest): Promise<AcpChildExecutionResult>;
 }
 
 export interface SubagentPort {

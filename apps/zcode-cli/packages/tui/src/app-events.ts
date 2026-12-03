@@ -207,8 +207,13 @@ export function applySessionEventToState(
       handlers.setStatus(copy.status.targetChanged(stringField(payload, "action") ?? "changed"));
       break;
     // dwf 实时运行态：缺此 case 时事件落进 default 被静默丢弃。归约走共享 reducer。
+    // 会话事件自己的 timestamp 与桌面投影同源，作为节点耗时的时刻推进镜像。
     case SessionEventType.DynamicWorkflowRunProgress:
-      applyWorkflowProgressEvent(event.payload, handlers.setWorkflowMirror);
+      applyWorkflowProgressEvent(
+        event.payload,
+        handlers.setWorkflowMirror,
+        event.timestamp.getTime(),
+      );
       break;
     default:
       break;

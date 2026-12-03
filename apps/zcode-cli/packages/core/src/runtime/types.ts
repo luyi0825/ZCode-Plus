@@ -9,6 +9,7 @@ import type {
   JsonSchema,
   AgentExecutionTelemetryPort,
   AgentTelemetryCausation,
+  AcpChildExecutor,
   BackgroundResultOriginMeta,
   ContextUsageBreakdownItem,
   CoordinatorResponsePort,
@@ -27,7 +28,7 @@ import type {
   PendingTurnAttachment,
   WorktreeCreationFact,
 } from "@zcode/contracts";
-import type { ZCodeProviderAccountAccess } from "@zcode/shared";
+import type { ZCodeProviderAccountAccess, AcpSubagentBackendSelection } from "@zcode/shared";
 import type { EffectiveModelSelectionResult } from "@zcode/shared/model-selection";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { ProviderToolRound } from "./provider-tool-rounds/contract.js";
@@ -178,6 +179,9 @@ export interface AgentRuntimeConfig {
     outputRootDir?: string;
     profiles?: readonly AgentProfile[];
     builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore", ModelSelection>>;
+    builtInAcpOverrides?: Partial<
+      Record<"general-purpose" | "Explore", AcpSubagentBackendSelection>
+    >;
   };
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];
@@ -419,6 +423,8 @@ export interface AgentRuntimeDeps {
    */
   mcpStartupPolicy?: McpStartupPolicy;
   subagentPort?: SubagentPort;
+  /** ACP profile 分支使用；实现由 bootstrap 注入，Core 不接触启动命令。 */
+  acpChildExecutor?: AcpChildExecutor;
   coordinatorResponsePort?: CoordinatorResponsePort;
   /** 工作流 actor 提交终态结果的端口；存在即作为 submit_result 工具的注册门。 */
   workflowSubmitPort?: WorkflowSubmitPort;

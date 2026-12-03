@@ -20,13 +20,14 @@ import {
   type BuiltInSubagentName,
   type ModelSelection,
   type SubAgentConfig,
+  type AcpSubagentBackendSelection,
 } from "@zcode/shared";
 import {
   TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
   TID_SUBAGENT_ROW,
   testId,
 } from "@zcode/shared/test-ids";
-import type { ModelSelectionView } from "@zcode/services";
+import type { IZCodeAgentService, ModelSelectionView } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import {
@@ -45,6 +46,9 @@ import {
   type ModelSelectFooterAction,
   type ModelSelectGroup,
 } from "@/ModelConfigSelect.js";
+import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
+import { V4ComposerAcpModelSelect } from "@/acp-composer-model/V4ComposerAcpModelSelect.js";
+import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
 import { cn } from "@/components/lib/utils.js";
 import { logger } from "@/logger.js";
 import { settingsResourceRowInteraction } from "@/settings/settingsResourceRowInteraction.js";
@@ -124,6 +128,7 @@ export interface SubagentFormInitialState {
   color: AgentColor;
   model: string;
   thoughtLevel?: string;
+  agentBackend?: AcpSubagentBackendSelection;
   injectAgentsMd: boolean;
   inheritAllTools: boolean;
   selectedTools: string[];
@@ -136,6 +141,15 @@ interface SubagentsSectionProps {
   workspacePath?: string | null;
   workspaceIdentity?: string;
 }
+
+type SubagentAcpService = Pick<
+  IZCodeAgentService,
+  "listCustomAcpAgents" | "listAcpAgentDisabledIds" | "listAcpAgentModels"
+>;
+
+type SubagentExecutionOverrideChange =
+  | { kind: "native"; model?: string; thoughtLevel?: string }
+  | { kind: "acp"; agentBackend?: AcpSubagentBackendSelection };
 
 function isEditableUserAgent(agent: AgentSummary): boolean {
   return (
@@ -287,7 +301,9 @@ export function isSubagentThoughtLevelAvailable(
   );
 }
 
-function resolvedSubagentThoughtLevel(state: SubagentThoughtOptionState): string | undefined {
+export function resolvedSubagentThoughtLevel(
+  state: SubagentThoughtOptionState,
+): string | undefined {
   return state.kind === "supported" && typeof state.option.currentValue === "string"
     ? state.option.currentValue
     : undefined;
@@ -316,6 +332,7 @@ export function createSubagentFormInitialState(
     | "description"
     | "color"
     | "modelSelection"
+    | "agentBackend"
     | "tools"
     | "systemPrompt"
     | "injectAgentsMd"
@@ -327,6 +344,7 @@ export function createSubagentFormInitialState(
     color: initial?.color ?? "yellow",
     model: toSubagentModelValue(initial?.modelSelection),
     thoughtLevel: initial?.modelSelection?.options?.reasoningLevel,
+    agentBackend: initial?.agentBackend,
     injectAgentsMd: initial?.injectAgentsMd ?? true,
     inheritAllTools: initial?.tools === undefined || initial.tools.length === 0,
     selectedTools: getKnownTools(initial?.tools),
@@ -457,7 +475,11 @@ function AgentListRow({
   modelSelectionView,
   modelCatalogStatus,
   modelSelectGroups,
-  onModelOverrideChange,
+  acpService,
+  acpWorkspacePath,
+  acpWorkspaceIdentity,
+  acpCatalogUnavailable,
+  onExecutionOverrideChange,
   onDelete,
   onEdit,
   onToggle,
@@ -469,9 +491,13 @@ function AgentListRow({
   modelSelectionView?: ModelSelectionView | null;
   modelCatalogStatus: SubagentModelCatalogStatus;
   modelSelectGroups: readonly ModelSelectGroup[];
-  onModelOverrideChange: (
+  acpService?: SubagentAcpService;
+  acpWorkspacePath: string;
+  acpWorkspaceIdentity?: string;
+  acpCatalogUnavailable: boolean;
+  onExecutionOverrideChange: (
     agent: AgentSummary,
-    config: { model?: string; thoughtLevel?: string },
+    change: SubagentExecutionOverrideChange,
   ) => Promise<void>;
   onDelete: (agent: AgentSummary) => void;
   onEdit: (agent: AgentSummary) => void;
@@ -487,11 +513,15 @@ function AgentListRow({
   const inheritModelLabel = intl.formatMessage({
     id: "settings.subagents.model.inherit",
   });
-  const modelLabel = resolveSubagentModelLabel({
-    inheritLabel: inheritModelLabel,
-    modelGroups: modelSelectGroups,
-    model: toSubagentModelValue(agent.modelSelection),
-  });
+  const modelLabel = agent.agentBackend
+    ? `${agent.agentBackend.backendId}${
+        agent.agentBackend.modelId ? ` · ${agent.agentBackend.modelId}` : ""
+      }`
+    : resolveSubagentModelLabel({
+        inheritLabel: inheritModelLabel,
+        modelGroups: modelSelectGroups,
+        model: toSubagentModelValue(agent.modelSelection),
+      });
   const toolCount = agent.tools?.length ?? 0;
   const toolsLabel = allowsAllTools(agent.tools)
     ? intl.formatMessage({ id: "settings.subagents.tools.all" })
@@ -582,7 +612,11 @@ function AgentListRow({
             modelGroups={modelGroups}
             modelSelectionView={modelSelectionView}
             modelCatalogStatus={modelCatalogStatus}
-            onModelOverrideChange={onModelOverrideChange}
+            acpService={acpService}
+            acpWorkspacePath={acpWorkspacePath}
+            acpWorkspaceIdentity={acpWorkspaceIdentity}
+            acpCatalogUnavailable={acpCatalogUnavailable}
+            onExecutionOverrideChange={onExecutionOverrideChange}
           />
         ) : null}
         {showEnabledToggle ? (
@@ -622,29 +656,45 @@ function SubagentModelOverrideControl({
   modelGroups,
   modelSelectionView,
   modelCatalogStatus,
-  onModelOverrideChange,
+  acpService,
+  acpWorkspacePath,
+  acpWorkspaceIdentity,
+  acpCatalogUnavailable,
+  onExecutionOverrideChange,
 }: {
   agent: AgentSummary;
   disabled: boolean;
   modelGroups: readonly ModelSelectGroup[];
   modelSelectionView?: ModelSelectionView | null;
   modelCatalogStatus: SubagentModelCatalogStatus;
-  onModelOverrideChange: (
+  acpService?: SubagentAcpService;
+  acpWorkspacePath: string;
+  acpWorkspaceIdentity?: string;
+  acpCatalogUnavailable: boolean;
+  onExecutionOverrideChange: (
     agent: AgentSummary,
-    config: { model?: string; thoughtLevel?: string },
+    change: SubagentExecutionOverrideChange,
   ) => Promise<void>;
 }) {
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView, "subagent");
   const { intl } = useZCodeIntl();
   const [pending, setPending] = useState(false);
+  const [activeConfigPicker, setActiveConfigPicker] = useState<V4ComposerConfigPicker | null>(null);
+  // Radix 回调是 (picker, open)；直接传给 state setter 会把 picker 字符串当值，导致菜单无法关闭。
+  const handleConfigPickerOpenChange = useCallback(
+    (picker: V4ComposerConfigPicker, open: boolean) => setActiveConfigPicker(open ? picker : null),
+    [],
+  );
   const [config, setConfig] = useState<{
     model?: string;
     thoughtLevel?: string;
+    agentBackend?: AcpSubagentBackendSelection;
   }>(() => ({
     model: agent.modelSelectionOverride
       ? toSubagentModelValue(agent.modelSelectionOverride)
       : undefined,
     thoughtLevel: agent.modelSelectionOverride?.options?.reasoningLevel,
+    agentBackend: agent.agentBackendOverride ?? agent.agentBackend,
   }));
   const defaultLabel = intl.formatMessage({
     id: "settings.subagents.model.defaultMain",
@@ -684,40 +734,45 @@ function SubagentModelOverrideControl({
         ? toSubagentModelValue(agent.modelSelectionOverride)
         : undefined,
       thoughtLevel: agent.modelSelectionOverride?.options?.reasoningLevel,
+      agentBackend: agent.agentBackendOverride ?? agent.agentBackend,
     });
-  }, [agent.modelSelectionOverride]);
+  }, [agent.agentBackend, agent.agentBackendOverride, agent.modelSelectionOverride]);
 
-  const persistConfig = useCallback(
-    async (nextConfig: { model?: string; thoughtLevel?: string }) => {
-      if (pending) {
-        return;
-      }
+  const persistChange = useCallback(
+    async (change: SubagentExecutionOverrideChange) => {
+      if (pending) return;
       const previousConfig = config;
-      setConfig(nextConfig);
       setPending(true);
       try {
-        let selectedConfig = nextConfig;
-        if (nextConfig.model && nextConfig.model !== config.model) {
-          const selection = toSubagentModelSelection(nextConfig.model, nextConfig.thoughtLevel);
-          const chosen = selection ? await recommendStartPlan(selection) : null;
-          if (!chosen) {
-            setConfig(previousConfig);
-            return;
+        if (change.kind === "native") {
+          let selected = change;
+          if (change.model && change.model !== config.model) {
+            const selection = toSubagentModelSelection(change.model, change.thoughtLevel);
+            const chosen = selection ? await recommendStartPlan(selection) : null;
+            if (!chosen) return;
+            selected = {
+              kind: "native",
+              model: toSubagentModelValue(chosen),
+              thoughtLevel: chosen.options?.reasoningLevel,
+            };
           }
-          selectedConfig = {
-            model: toSubagentModelValue(chosen),
-            thoughtLevel: chosen.options?.reasoningLevel,
-          };
+          setConfig((current) => ({
+            ...current,
+            model: selected.model,
+            thoughtLevel: selected.thoughtLevel,
+          }));
+          await onExecutionOverrideChange(agent, selected);
+        } else {
+          setConfig((current) => ({ ...current, agentBackend: change.agentBackend }));
+          await onExecutionOverrideChange(agent, change);
         }
-        await onModelOverrideChange(agent, selectedConfig);
-        setConfig(selectedConfig);
       } catch {
         setConfig(previousConfig);
       } finally {
         setPending(false);
       }
     },
-    [agent, config, onModelOverrideChange, pending, recommendStartPlan],
+    [agent, config, onExecutionOverrideChange, pending, recommendStartPlan],
   );
   const handleValueChange = useCallback(
     (nextValue: string) => {
@@ -743,12 +798,13 @@ function SubagentModelOverrideControl({
       });
       // 控件会展示 Registry 的正常默认档位，持久化必须保存同一个值，
       // 不能让界面有值而执行 Selection 缺少 reasoningLevel。
-      void persistConfig({
+      void persistChange({
+        kind: "native",
         model: nextModel,
         thoughtLevel: resolvedSubagentThoughtLevel(nextThoughtState),
       });
     },
-    [config.model, modelGroups, modelCatalogStatus, modelSelectionView, persistConfig],
+    [config.model, modelGroups, modelCatalogStatus, modelSelectionView, persistChange],
   );
   const footerActions = useMemo<ModelSelectFooterAction[]>(
     () => [
@@ -765,45 +821,92 @@ function SubagentModelOverrideControl({
   return (
     <div className="flex min-w-0 max-w-full flex-col items-end gap-1">
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-        <span
-          data-testid={testId(TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER, agent.name)}
-          data-model-current-value={value}
-          className="inline-flex min-w-0"
-        >
-          <ModelConfigSelect
-            modelGroups={modelGroups}
-            normalizedValue={value}
-            triggerLabel={triggerLabel}
-            showManageModelsAction={false}
-            lockReasonMessage=""
-            isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-            onValueChange={handleValueChange}
-            footerActions={footerActions}
-            manageModelsLabel={intl.formatMessage({
-              id: "chat.toolbar.model.manageModels",
-            })}
-            contentSide="top"
-            contentAlign="end"
-            focusSelectorOnClose={null}
-            labelVisibilityClassName="inline-flex min-w-0"
-            triggerClassName="h-8 w-fit max-w-52 min-w-0 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
-            triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-            disabled={disabled || pending}
-          />
-        </span>
-        <SubagentReasoningField
-          intl={intl}
-          state={thoughtLevelState}
-          disabled={disabled || pending}
-          labelVisibilityClassName="hidden sm:inline-flex"
-          onValueCommit={(thoughtLevel) => {
-            if (thoughtLevel === config.thoughtLevel) {
-              return;
-            }
-            void persistConfig({ model: config.model, thoughtLevel });
+        <V4ComposerBackendSwitch
+          agentBackendId={config.agentBackend?.backendId}
+          disabled={disabled || pending || acpCatalogUnavailable}
+          agentService={acpService}
+          returnFocusSelector={null}
+          activeConfigPicker={activeConfigPicker}
+          onConfigPickerOpenChange={handleConfigPickerOpenChange}
+          onSelectAgentBackend={(backendId) => {
+            const current = config.agentBackend;
+            void persistChange({
+              kind: "acp",
+              agentBackend: backendId
+                ? {
+                    kind: "acp",
+                    backendId,
+                    ...(current?.backendId === backendId && current.modelId
+                      ? { modelId: current.modelId }
+                      : {}),
+                  }
+                : undefined,
+            });
           }}
         />
+        {config.agentBackend ? (
+          <V4ComposerAcpModelSelect
+            workspacePath={acpWorkspacePath}
+            workspaceIdentity={acpWorkspaceIdentity}
+            agentBackendId={config.agentBackend.backendId}
+            agentBackendModelId={config.agentBackend.modelId}
+            disabled={disabled || pending || acpCatalogUnavailable}
+            agentService={acpService}
+            activeConfigPicker={activeConfigPicker}
+            onConfigPickerOpenChange={handleConfigPickerOpenChange}
+            onSelectAgentBackendModel={(modelId) =>
+              void persistChange({
+                kind: "acp",
+                agentBackend: { ...config.agentBackend!, ...(modelId ? { modelId } : {}) },
+              })
+            }
+          />
+        ) : (
+          <>
+            <span
+              data-testid={testId(TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER, agent.name)}
+              data-model-current-value={value}
+              className="inline-flex min-w-0"
+            >
+              <ModelConfigSelect
+                modelGroups={modelGroups}
+                normalizedValue={value}
+                triggerLabel={triggerLabel}
+                showManageModelsAction={false}
+                lockReasonMessage=""
+                isItemLocked={MODEL_ITEM_NEVER_LOCKED}
+                onValueChange={handleValueChange}
+                footerActions={footerActions}
+                manageModelsLabel={intl.formatMessage({
+                  id: "chat.toolbar.model.manageModels",
+                })}
+                contentSide="top"
+                contentAlign="end"
+                focusSelectorOnClose={null}
+                labelVisibilityClassName="inline-flex min-w-0"
+                triggerClassName="h-8 w-fit max-w-52 min-w-0 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+                triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+                disabled={disabled || pending}
+              />
+            </span>
+            <SubagentReasoningField
+              intl={intl}
+              state={thoughtLevelState}
+              disabled={disabled || pending}
+              labelVisibilityClassName="hidden sm:inline-flex"
+              onValueCommit={(thoughtLevel) => {
+                if (thoughtLevel === config.thoughtLevel) return;
+                void persistChange({ kind: "native", model: config.model, thoughtLevel });
+              }}
+            />
+          </>
+        )}
       </div>
+      {acpCatalogUnavailable ? (
+        <span className="text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "settings.subagents.acp.unavailable" })}
+        </span>
+      ) : null}
       {thoughtLevelInvalid ? (
         <span className="text-ui-sm text-destructive">
           {intl.formatMessage({
@@ -820,6 +923,10 @@ function SubagentForm({
   modelSelectionView,
   modelCatalogStatus,
   modelSelectGroups,
+  acpService,
+  acpWorkspacePath,
+  acpWorkspaceIdentity,
+  acpCatalogUnavailable,
   onManageModels,
   saving,
   onCancel,
@@ -833,6 +940,10 @@ function SubagentForm({
   modelSelectionView?: ModelSelectionView | null;
   modelCatalogStatus: SubagentModelCatalogStatus;
   modelSelectGroups: readonly ModelSelectGroup[];
+  acpService?: SubagentAcpService;
+  acpWorkspacePath: string;
+  acpWorkspaceIdentity?: string;
+  acpCatalogUnavailable: boolean;
   onManageModels?: () => void;
   saving: boolean;
   onCancel: () => void;
@@ -855,6 +966,12 @@ function SubagentForm({
   const [color, setColor] = useState<AgentColor>(initialFormState.color);
   const [model, setModel] = useState(initialFormState.model);
   const [thoughtLevel, setThoughtLevel] = useState(initialFormState.thoughtLevel);
+  const [agentBackend, setAgentBackend] = useState(initialFormState.agentBackend);
+  const [activeConfigPicker, setActiveConfigPicker] = useState<V4ComposerConfigPicker | null>(null);
+  const handleConfigPickerOpenChange = useCallback(
+    (picker: V4ComposerConfigPicker, open: boolean) => setActiveConfigPicker(open ? picker : null),
+    [],
+  );
   const [injectAgentsMd, setInjectAgentsMd] = useState(initialFormState.injectAgentsMd);
   const [inheritAllTools, setInheritAllTools] = useState(initialFormState.inheritAllTools);
   const [selectedTools, setSelectedTools] = useState<string[]>(initialFormState.selectedTools);
@@ -924,8 +1041,7 @@ function SubagentForm({
     /^[a-zA-Z0-9-]+$/u.test(trimmedName) &&
     description.trim() &&
     systemPrompt.trim() &&
-    modelAvailable &&
-    !thoughtLevelInvalid,
+    (agentBackend !== undefined || (modelAvailable && !thoughtLevelInvalid)),
   );
   const selectedColorIndex = Math.max(0, AGENT_COLORS.indexOf(color));
 
@@ -943,6 +1059,7 @@ function SubagentForm({
     setColor(nextInitialState.color);
     setModel(nextInitialState.model);
     setThoughtLevel(nextInitialState.thoughtLevel);
+    setAgentBackend(nextInitialState.agentBackend);
     setInjectAgentsMd(nextInitialState.injectAgentsMd);
     setInheritAllTools(nextInitialState.inheritAllTools);
     setSelectedTools(nextInitialState.selectedTools);
@@ -995,7 +1112,7 @@ function SubagentForm({
       setPromptError(null);
     }
     // 不可用模型会展示为“选择模型”，保存时也必须阻止历史值被静默写回。
-    if (!isSubagentModelAvailable(modelSelectGroups, model, modelCatalogStatus)) {
+    if (!agentBackend && !isSubagentModelAvailable(modelSelectGroups, model, modelCatalogStatus)) {
       setModelError(
         intl.formatMessage({
           id: "settings.subagents.form.validation.modelUnavailable",
@@ -1005,7 +1122,7 @@ function SubagentForm({
     } else {
       setModelError(null);
     }
-    if (thoughtLevelInvalid) {
+    if (!agentBackend && thoughtLevelInvalid) {
       valid = false;
     }
     return valid;
@@ -1032,7 +1149,7 @@ function SubagentForm({
       return;
     }
     let selection = toSubagentModelSelection(persistedModel, thoughtLevel);
-    if (hasExplicitModelChanged(initial?.modelSelection, selection)) {
+    if (!agentBackend && hasExplicitModelChanged(initial?.modelSelection, selection)) {
       const chosen = await recommendStartPlan(selection);
       if (!chosen) return;
       selection = chosen;
@@ -1044,6 +1161,7 @@ function SubagentForm({
       color,
       injectAgentsMd,
       ...(selection ? { modelSelection: selection } : {}),
+      ...(agentBackend ? { agentBackend } : {}),
       tools: inheritAllTools
         ? undefined
         : mergeTools(selectedTools, initialFormState.preservedTools),
@@ -1132,37 +1250,83 @@ function SubagentForm({
             {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
           </FormFieldLabel>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <ModelConfigSelect
-              modelGroups={modelSelectGroups}
-              normalizedValue={model}
-              triggerLabel={modelTriggerLabel}
-              showManageModelsAction={Boolean(onManageModels)}
-              lockReasonMessage=""
-              isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-              onValueChange={handleModelChange}
-              footerActions={footerActions}
-              manageModelsLabel={intl.formatMessage({
-                id: "chat.toolbar.model.manageModels",
-              })}
-              onManageModels={onManageModels}
-              // 聊天工具栏的模型菜单默认向上弹；Subagents add/edit 表单位于设置页正文，
-              // 菜单项应贴着按钮下方展开，避免覆盖上面的表单字段。
-              contentSide="bottom"
-              focusSelectorOnClose={null}
-              labelVisibilityClassName="inline-flex min-w-0"
-              triggerClassName="h-8 w-fit max-w-full min-w-0 justify-between rounded-lg border border-input-border bg-input bg-clip-border px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
-              triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+            <V4ComposerBackendSwitch
+              agentBackendId={agentBackend?.backendId}
+              disabled={saving || acpCatalogUnavailable}
+              agentService={acpService}
+              returnFocusSelector={null}
+              activeConfigPicker={activeConfigPicker}
+              onConfigPickerOpenChange={handleConfigPickerOpenChange}
+              onSelectAgentBackend={(backendId) =>
+                setAgentBackend(
+                  backendId
+                    ? {
+                        kind: "acp",
+                        backendId,
+                        ...(agentBackend?.backendId === backendId && agentBackend.modelId
+                          ? { modelId: agentBackend.modelId }
+                          : {}),
+                      }
+                    : undefined,
+                )
+              }
             />
-            <SubagentReasoningField
-              intl={intl}
-              state={thoughtLevelState}
-              disabled={saving}
-              labelVisibilityClassName="inline-flex min-w-0"
-              onValueCommit={setThoughtLevel}
-            />
+            {agentBackend ? (
+              <V4ComposerAcpModelSelect
+                workspacePath={acpWorkspacePath}
+                workspaceIdentity={acpWorkspaceIdentity}
+                agentBackendId={agentBackend.backendId}
+                agentBackendModelId={agentBackend.modelId}
+                disabled={saving || acpCatalogUnavailable}
+                agentService={acpService}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectAgentBackendModel={(modelId) =>
+                  setAgentBackend({ ...agentBackend, ...(modelId ? { modelId } : {}) })
+                }
+              />
+            ) : (
+              <>
+                <ModelConfigSelect
+                  modelGroups={modelSelectGroups}
+                  normalizedValue={model}
+                  triggerLabel={modelTriggerLabel}
+                  showManageModelsAction={Boolean(onManageModels)}
+                  lockReasonMessage=""
+                  isItemLocked={MODEL_ITEM_NEVER_LOCKED}
+                  onValueChange={handleModelChange}
+                  footerActions={footerActions}
+                  manageModelsLabel={intl.formatMessage({
+                    id: "chat.toolbar.model.manageModels",
+                  })}
+                  onManageModels={onManageModels}
+                  // 聊天工具栏的模型菜单默认向上弹；Subagents add/edit 表单位于设置页正文，
+                  // 菜单项应贴着按钮下方展开，避免覆盖上面的表单字段。
+                  contentSide="bottom"
+                  focusSelectorOnClose={null}
+                  labelVisibilityClassName="inline-flex min-w-0"
+                  triggerClassName="h-8 w-fit max-w-full min-w-0 justify-between rounded-lg border border-input-border bg-input bg-clip-border px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+                  triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+                />
+                <SubagentReasoningField
+                  intl={intl}
+                  state={thoughtLevelState}
+                  disabled={saving}
+                  labelVisibilityClassName="inline-flex min-w-0"
+                  onValueCommit={setThoughtLevel}
+                />
+              </>
+            )}
           </div>
-          {modelError ? <p className="text-ui-base text-destructive">{modelError}</p> : null}
-          {thoughtLevelInvalid ? (
+          {acpCatalogUnavailable ? (
+            <p className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.subagents.acp.unavailable" })}
+            </p>
+          ) : null}
+          {!agentBackend && modelError ? (
+            <p className="text-ui-base text-destructive">{modelError}</p>
+          ) : null}
+          {!agentBackend && thoughtLevelInvalid ? (
             <p className="text-ui-base text-destructive">
               {intl.formatMessage({
                 id: "settings.subagents.form.validation.thoughtLevelUnavailable",
@@ -1197,7 +1361,11 @@ function SubagentForm({
           {intl.formatMessage({ id: "settings.subagents.form.tools.label" })}
         </FormFieldLabel>
         <div className="flex min-w-0 items-center gap-2">
-          <Select value={inheritAllTools ? "all" : "custom"} onValueChange={handleToolsModeChange}>
+          <Select
+            value={inheritAllTools ? "all" : "custom"}
+            onValueChange={handleToolsModeChange}
+            disabled={Boolean(agentBackend)}
+          >
             <SelectTrigger size="lg" className="w-fit justify-between">
               <SelectValue />
             </SelectTrigger>
@@ -1220,6 +1388,11 @@ function SubagentForm({
             })}
           </span>
         </div>
+        {agentBackend ? (
+          <p className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.subagents.acp.toolsManaged" })}
+          </p>
+        ) : null}
         {inheritAllTools ? null : (
           <div className="rounded-lg border border-border bg-card p-1">
             <div className="grid max-h-72 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
@@ -1227,7 +1400,7 @@ function SubagentForm({
                 <ToolCheckbox
                   key={tool}
                   checked={selectedTools.includes(tool)}
-                  disabled={false}
+                  disabled={Boolean(agentBackend)}
                   label={tool}
                   onToggle={() => toggleTool(tool)}
                 />
@@ -1386,6 +1559,9 @@ export function SubagentsSection({
   // model-selection；旧实现照常读取，Host 1s 后回 Unknown channel，页面显示"模型列表加载失败"且重试必败。
   // 这类目标没有模型目录：不读取（状态为 unavailable，不报错），表单只能选「继承默认」。
   const modelCatalogUnavailable = !selectedWorkspace && scope.device.kind === "remote";
+  const acpCatalogUnavailable = !selectedWorkspace && scope.device.kind === "remote";
+  const acpService = targetServiceResolution.services.zcodeAgentService;
+  const acpWorkspacePath = targetWorkspacePath ?? workspacePath ?? "";
   const modelSelectionRead = useModelSelectionServiceView(
     modelCatalogUnavailable ? null : targetServiceResolution.services.modelSelectionService,
     targetServiceResolution.rpcReady,
@@ -1635,20 +1811,35 @@ export function SubagentsSection({
     [markAgentOperating, refresh, refreshMentionStore, subagentsService],
   );
 
-  const handleModelOverrideChange = useCallback(
-    async (agent: AgentSummary, config: { model?: string; thoughtLevel?: string }) => {
+  const handleExecutionOverrideChange = useCallback(
+    async (agent: AgentSummary, change: SubagentExecutionOverrideChange) => {
       const agentName = getBuiltInSubagentName(agent);
-      if (!agentName && agent.source !== "plugin") {
-        return;
-      }
+      if (!agentName && agent.source !== "plugin") return;
       markAgentOperating(agent.id, true);
       try {
-        const modelSelection = toSubagentModelSelection(config.model, config.thoughtLevel);
-        if (agentName) {
-          await subagentsService.setBuiltInModelOverride({ agentName, modelSelection });
+        if (change.kind === "acp") {
+          if (agentName) {
+            await subagentsService.setBuiltInAcpOverride({
+              agentName,
+              agentBackend: change.agentBackend,
+            });
+          } else {
+            await subagentsService.setPluginAgentAcpOverride({
+              agentId: agent.id,
+              agentBackend: change.agentBackend,
+            });
+          }
         } else {
-          // 稳定 ID 不含插件版本；升级换目录后继续读取同一份用户 Selection 覆盖。
-          await subagentsService.setPluginAgentModelOverride({ agentId: agent.id, modelSelection });
+          const modelSelection = toSubagentModelSelection(change.model, change.thoughtLevel);
+          if (agentName) {
+            await subagentsService.setBuiltInModelOverride({ agentName, modelSelection });
+          } else {
+            // 稳定 ID 不含插件版本；升级换目录后继续读取同一份用户 Selection 覆盖。
+            await subagentsService.setPluginAgentModelOverride({
+              agentId: agent.id,
+              modelSelection,
+            });
+          }
         }
       } catch (changeError) {
         toast(changeError instanceof Error ? changeError.message : String(changeError));
@@ -1794,6 +1985,10 @@ export function SubagentsSection({
               modelSelectionView={modelSelectionView}
               modelCatalogStatus={modelCatalogStatus}
               modelSelectGroups={subagentModelSelectGroups}
+              acpService={acpService}
+              acpWorkspacePath={acpWorkspacePath}
+              acpWorkspaceIdentity={targetWorkspaceIdentity}
+              acpCatalogUnavailable={acpCatalogUnavailable}
               onManageModels={onManageModels}
               saving={saving}
               onCancel={closeForm}
@@ -1834,7 +2029,11 @@ export function SubagentsSection({
             modelSelectionView={modelSelectionView}
             modelCatalogStatus={modelCatalogStatus}
             modelSelectGroups={subagentModelSelectGroups}
-            onModelOverrideChange={handleModelOverrideChange}
+            acpService={acpService}
+            acpWorkspacePath={acpWorkspacePath}
+            acpWorkspaceIdentity={targetWorkspaceIdentity}
+            acpCatalogUnavailable={acpCatalogUnavailable}
+            onExecutionOverrideChange={handleExecutionOverrideChange}
             onDelete={handleDelete}
             onEdit={handleEdit}
             onToggle={handleToggle}

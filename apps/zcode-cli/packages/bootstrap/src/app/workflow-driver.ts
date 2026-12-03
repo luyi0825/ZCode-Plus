@@ -117,6 +117,8 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
   private readonly sink: WorkflowReportSink;
   private readonly deps: AgentRuntimeWorkflowDriverDeps;
   private readonly sessions = new Map<string, SessionState>();
+  /** 默认会话 actor 共用父 sessionId，单独持有以便全部退订，不被 map 覆盖丢失。 */
+  private readonly borrowedSessions = new Set<SessionState>();
   /** refToString(instance) → 其所属会话，供 respondToSubmit / cancelAsk 反查。 */
   private readonly instanceToSession = new Map<string, SessionState>();
   /** qid → 停驻它的会话，供 respondToEscalation 反查（与 instanceToSession 同族）。 */
@@ -223,6 +225,9 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     persona: PersonaSpec,
     seed?: ActorSessionSeed,
   ): Promise<SessionRef> {
+    if (persona.execution === "session") {
+      return this.borrowParentActorSession(actor, persona, seed);
+    }
     const sessionId = mintActorSessionId(this.deps.runId ?? "run", actor);
     // resume 会话身份互证：journal 的 dwf_actor.session_id 是**记录**，铸造函数才是权威
     // （按 (runId, actorRef) 纯确定，重挂时必然铸出同一个 id）。两者不一致只可能是铸造规则
@@ -324,6 +329,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       actor,
       actorName: effectiveActorName(persona),
       transientAttempts: 0,
+      ownsRuntime: true,
     };
     try {
       if (seed !== undefined) {
@@ -343,6 +349,83 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       await releaseActorSessions(this.deps, [state], this.quiescence);
       throw error;
     }
+  }
+
+  private async borrowParentActorSession(
+    actor: ActorRef,
+    persona: PersonaSpec,
+    seed?: ActorSessionSeed,
+  ): Promise<SessionRef> {
+    if (seed !== undefined) {
+      throw new WorkflowError(
+        "DriverError",
+        "Default-session workflow steps cannot import a child transcript.",
+      );
+    }
+    const parentSessionId = this.deps.parentSessionId;
+    const runtime = this.deps.parentRuntime?.();
+    if (parentSessionId === undefined || runtime === undefined) {
+      throw new WorkflowError(
+        "DriverError",
+        "Default-session workflow steps require the parent runtime.",
+      );
+    }
+    const journaled = this.journal.getActor(
+      this.deps.runId ?? "run",
+      actor.siteId,
+      actor.ordinal,
+    )?.sessionId;
+    if (journaled !== undefined && journaled !== parentSessionId) {
+      throw new WorkflowError("DriverError", "Default-session workflow actor identity mismatch.", {
+        mismatch: { expected: journaled, got: parentSessionId },
+      });
+    }
+    const submitProfile =
+      this.deps.actorSubmitProfiles?.get(actor.siteId) ?? GENERIC_SUBMIT_PROFILE;
+    const modelActivity = createActorModelActivity({
+      port: undefined,
+      runId: this.deps.runId ?? "run",
+      live: () => undefined,
+      ...(this.deps.seatGate === undefined
+        ? {}
+        : { seat: { gate: this.deps.seatGate, key: refToString(actor) } }),
+      handlers: {
+        onMutating: (instance) => this.sink.askMutating(instance),
+        onWaiting: (info) => {
+          const current = this.sessions.get(parentSessionId)?.currentInstance;
+          if (current !== undefined) this.sink.askWaiting(current, info);
+        },
+        onExecuting: () => {
+          const current = this.sessions.get(parentSessionId)?.currentInstance;
+          if (current !== undefined) this.sink.askExecuting(current);
+        },
+        onRequestCompleted: () => this.stallClock.noteSuccess(),
+        onRetryScheduled: (reason) => this.stallClock.noteRetryScheduled(reason),
+      },
+    });
+    const state: SessionState = {
+      ref: { id: parentSessionId },
+      sessionId: parentSessionId,
+      runtime,
+      ownsRuntime: false,
+      submitProfile,
+      currentTyped: false,
+      accepted: false,
+      cancelled: false,
+      turnGeneration: 0,
+      pendingEscalations: new Map(),
+      escalationsUsed: 0,
+      webSearchesUsed: 0,
+      webSearchLimit: webSearchLimitOf(persona),
+      modelActivity,
+      actor,
+      actorName: effectiveActorName(persona),
+      transientAttempts: 0,
+    };
+    modelActivity.observe(runtime, parentSessionId);
+    this.sessions.set(parentSessionId, state);
+    this.borrowedSessions.add(state);
+    return state.ref;
   }
 
   startAsk(session: SessionRef, instance: InstanceRef, message: AskMessage): void {
@@ -462,9 +545,14 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     if (this.disposed) return;
     this.disposed = true;
     this.stallClock.dispose();
-    releaseActorSessions(this.deps, this.sessions.values(), this.quiescence);
+    releaseActorSessions(
+      this.deps,
+      new Set([...this.sessions.values(), ...this.borrowedSessions]),
+      this.quiescence,
+    );
     this.concurrencyUnsubscribe?.();
     this.sessions.clear();
+    this.borrowedSessions.clear();
     this.instanceToSession.clear();
     this.qidToSession.clear();
   }

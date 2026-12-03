@@ -104,7 +104,26 @@ export function createWorktreeRemoval(deps: WorktreeRemovalDeps) {
         path: managed.worktreeRoot,
         ...(params.force ? { force: true } : {}),
       });
-      if (result.ok) await deps.ports.afterChange?.();
+      if (result.ok) {
+        await deps.ports.afterChange?.();
+        // v7 §3.1d：删除成功后联动清理评审记录（失败只 warn——目录已删，不回滚删除）。
+        if (deps.ports.deleteReviewsByWorktree) {
+          try {
+            const removed = await deps.ports.deleteReviewsByWorktree(managed.worktreeRoot);
+            if (removed > 0) {
+              log.info(undefined, "worktree 删除联动清理评审记录", {
+                worktreeRoot: managed.worktreeRoot,
+                removed,
+              });
+            }
+          } catch (error) {
+            log.warn(undefined, "worktree 删除联动清理评审记录失败", {
+              worktreeRoot: managed.worktreeRoot,
+              error: String(error),
+            });
+          }
+        }
+      }
       return result;
     } finally {
       deps.ports.removalGate.release(managed.worktreeRoot);

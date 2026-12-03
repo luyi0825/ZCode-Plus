@@ -18,6 +18,10 @@ export interface WebSocketConnectionCloseEvent {
 interface WebSocketConnectionOptions {
   onClose?: (event: WebSocketConnectionCloseEvent) => void;
   onOpenSocket?: (socket: WebSocket) => void;
+  /** 评审发布链路；只有"浏览器连本机 server"的普通 web 模式开启，远控桥不传。 */
+  reviewCollaborationServices?: boolean;
+  /** 评审作用域解析（本地 diff/MR 评审计划）；同 reviewCollaborationServices 的开启范围。 */
+  reviewScopeService?: boolean;
 }
 
 function wrapBrowserWebSocket(ws: WebSocket): ISocket {
@@ -94,14 +98,26 @@ export function connectViaWebSocket(
       settled = true;
       options?.onOpenSocket?.(ws);
       const socket = wrapBrowserWebSocket(ws);
-      resolve(connectViaProtocol(new SocketProtocol(socket)));
+      resolve(
+        connectViaProtocol(new SocketProtocol(socket), {
+          ...(options?.reviewCollaborationServices ? { reviewCollaborationServices: true } : {}),
+          ...(options?.reviewScopeService ? { reviewScopeService: true } : {}),
+        }),
+      );
     });
   });
 }
 
 export function connectViaProtocol(
   protocol: IMessagePassingProtocol,
-  options: { windowProjectDirectory?: boolean; signal?: AbortSignal } = {},
+  options: {
+    windowProjectDirectory?: boolean;
+    signal?: AbortSignal;
+    /** 评审发布链路（PR 协作 + 评审历史）；由传输层按宿主能力决定是否开启。 */
+    reviewCollaborationServices?: boolean;
+    /** 评审作用域解析；开启范围与 reviewCollaborationServices 相同（本机 Host）。 */
+    reviewScopeService?: boolean;
+  } = {},
 ): IServiceAccessor {
   const client = new ChannelClient(protocol);
   // bridge 只释放传输时，旧 RPC 会永久等待，发送前已 claim 的草稿也无法进入失败恢复。

@@ -112,6 +112,20 @@ remote:server:<serverId>:<workspacePath>
 
 `workspacePath` 继续只表达远端 server 上的实际执行路径；tab 去重、session 绑定、缓存 key、队列 key 和持久化 key 使用 `workspaceIdentity` fallback 规则。
 
+identity 的 path 段经 `normalizeWorkspacePathForIdentity` 归一为 posix 形态（`D:\workspace\ZCode`
+→ `/D:/workspace/ZCode`），只用于身份键的稳定比较。把 identity 还原出的路径当作**本机执行/持久化
+路径**消费时（CLI 会话 workingDirectory、session store 的 directory 过滤与冷恢复比较），必须经统一
+工具 `restoreWorkspacePathFromIdentity(path, platform)` 还原本机形态：win32 上 `/D:/...` 盘符路径
+还原为 `D:\...`，其余平台与非盘符路径原样返回。禁止业务代码手写拆解。
+
+Bug 背景：Windows 独立 Server 上，CLI 曾把 posix 归一路径 `/D:/workspace/ZCode` 直接作为会话
+cwd，`path.resolve` 解析成当前盘下的无效目录，ACP 外部 agent spawn 立即 ENOENT，首发报
+`ACP connection closed`（原生会话同样拿不到有效 workingDirectory）。修复在 CLI 的
+identity→workspace ref 收口（`resolveWorkspaceRefFromId`）、sessions-index 的 directory 过滤/
+reconcile 与持久化路径修复比较处统一应用还原；identity 键本身不变。
+回归：`packages/shared/test/remoteWorkspaceIdentityPath.test.ts`、
+`apps/zcode-cli/packages/bootstrap/tests/workspace.test.ts`。
+
 ## Server 接口
 
 现有 `/ws` 可以继续作为 RPC 入口，但需要补生产级 bootstrap 与鉴权：
@@ -132,6 +146,20 @@ GET /ws
 ```
 
 当前部署验证用的裸 `/ws` 只适合受控内网或临时调试。生产入口必须启用 token 或等价鉴权，且日志不能记录原始 token。
+
+`workspaces[]` 的每个声明 workspace 必须携带 `workspaceIdentity`，值为该 Server 的 stable identity
+（`buildServerRemoteWorkspaceIdentity({ serverId, workspacePath })`）。Desktop 握手按合同 §8.1.1
+校验并以设备级 canonical 覆盖；独立 Web bootstrap（`packages/web` 直连 `/ws`，没有 Desktop Host
+转发）直接消费该字段作为 `initialWorkspaceIdentity`：
+
+- 缺失时 Web 把持库 Server 当作 `local`：项目 RPC 因 owner 不匹配报 `project.host-offline`；
+  无项目草稿被 remote-policy 拒绝（`project.remote-project-required`），发消息链路在
+  `reserveCreatedTask` 即中断，与 ACP/CLI 无关。
+- 携带后 Web 与 Desktop 远端一致，按 remote identity 推导 host 归属：项目创建/选择先行，
+  草稿预热等 project 归属就绪后才发起（`SessionPane` 的 `draftProjectReady` 门禁）。
+
+Server 只发布 stable identity；canonical 解析仍按 workspace 打开惰性执行，不在握手阶段搬运。
+回归：`packages/server/test/serverWorkspaceIdentity.test.ts`。
 
 ## 服务归属
 

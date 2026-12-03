@@ -23,6 +23,32 @@ export function normalizePersona(
   } else if (persona !== null && typeof persona === "object") {
     if (typeof persona.name === "string") base.name = persona.name;
     if (typeof persona.system === "string") base.system = persona.system;
+    if (persona.execution === "session") base.execution = "session";
+    if (
+      persona.backend === "inherit" ||
+      persona.backend === "native" ||
+      persona.backend === "acp"
+    ) {
+      base.backend = persona.backend;
+    }
+    if (persona.acp !== null && typeof persona.acp === "object") {
+      const backendId = persona.acp.backendId;
+      if (typeof backendId === "string" && backendId.length > 0) {
+        base.acp = {
+          backendId,
+          ...(typeof persona.acp.modelId === "string" && persona.acp.modelId.length > 0
+            ? { modelId: persona.acp.modelId }
+            : {}),
+          ...(typeof persona.acp.thoughtLevel === "string" && persona.acp.thoughtLevel.length > 0
+            ? { thoughtLevel: persona.acp.thoughtLevel }
+            : {}),
+          ...(typeof persona.acp.reasoningEffort === "string" &&
+          persona.acp.reasoningEffort.length > 0
+            ? { reasoningEffort: persona.acp.reasoningEffort }
+            : {}),
+        };
+      }
+    }
     if (typeof persona.model === "string") base.model = persona.model;
     const budget = normalizeBudget(persona.budget);
     if (budget !== undefined) base.budget = budget;
@@ -42,10 +68,11 @@ export function normalizePersona(
  */
 export function personaIdentity(persona: PersonaSpec): PersonaSpec {
   // `budget` 同理：调大预算是用户对接下来工作的选择（被截断后 amend 加预算），不该让已完成的活重跑。
-  const { model: _model, budget: _budget, ...identity } = persona;
+  const { model: _model, budget: _budget, acp, ...identity } = persona;
   void _model;
   void _budget;
-  return identity;
+  // ACP 后端是会话身份；具体模型像原生 model 一样可在后续轮次调整，不使缓存失效。
+  return acp === undefined ? identity : { ...identity, acp: { backendId: acp.backendId } };
 }
 
 /**

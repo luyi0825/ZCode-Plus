@@ -11,6 +11,10 @@ export const DEFAULT_GIT_OUTPUT_BYTES = 512 * 1024;
 // 会在真正 push 完成前因为日志过多被截断终止。这里仅给 push 单独放宽输出配额。
 export const DEFAULT_GIT_PUSH_OUTPUT_BYTES = 8 * 1024 * 1024;
 export const DEFAULT_GIT_DIFF_BYTES = 1024 * 1024;
+// 评审取整仓 diff 文本的上限（docs/git/code-review-menu-design.md §6.2）。
+// 单文件 diff 的 1MB 上限对整仓 diff 明显不够；超限时报错而非截断（§5.3 不静默截断），
+// 聚合体量的软/硬阈值由评审计划层控制，这里只防内存爆炸。
+export const REVIEW_DIFF_TEXT_MAX_BYTES = 8 * 1024 * 1024;
 export const GIT_UNTRACKED_STAT_MAX_BYTES = 1024 * 1024;
 export const GIT_UNTRACKED_STAT_CHUNK_BYTES = 64 * 1024;
 export const GIT_UNTRACKED_STAT_CONCURRENCY = 4;

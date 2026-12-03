@@ -1,11 +1,15 @@
 import type { Event } from "@zcode/rpc";
 import type {
+  ManagedWorktreeAiMerge,
   ManagedWorktreeCreation,
   ManagedWorktreeCreationSettlement,
   ManagedWorktreeEntry,
   ManagedWorktreeError,
+  ManagedWorktreeMergeTarget,
   ManagedWorktreeStartRefs,
+  MergeManagedWorktreeResult,
   RemoveManagedWorktreeResult,
+  StartManagedWorktreeAiMergeResult,
 } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
 import type { CommandEnvelope } from "@zcode/shared/zcode-protocol-v4";
@@ -61,6 +65,42 @@ export interface IManagedWorktreeService {
   onDidSettleCreation: Event<ManagedWorktreeCreationSettlement>;
 
   listWorktrees(params: { projectId: string }): Promise<{ groups: ManagedWorktreeGroup[] }>;
+  /** 合并对话框的目标分支候选（§3.13）：本地分支与各自检出位置。 */
+  listMergeTargetBranches(params: {
+    projectId: string;
+  }): Promise<ManagedWorktreeMergeTarget[] | null>;
+  /**
+   * 把 worktree 的提交合并回目标分支（docs/git/worktree.md §3.13）。targetBranch 缺省 =
+   * 主 checkout 当前检出分支；不删除 worktree、不影响其中运行的任务；冲突与未收口
+   * 改动返回结构化错误。
+   */
+  mergeWorktree(params: {
+    projectId: string;
+    path: string;
+    targetBranch?: string | null;
+  }): Promise<MergeManagedWorktreeResult>;
+  /**
+   * 冲突时发起 AI 合并（docs/git/worktree.md §3.14）：在隔离的合并 worktree 制造冲突现场，
+   * 创建 AI 会话解冲突并提交；记录只在 Host 内存。现场推进目标分支由 finalizeAiMerge 完成。
+   */
+  startAiMerge(
+    params: ManagedWorktreeWorkspace & {
+      projectId: string;
+      worktreePath: string;
+      targetBranch: string;
+      prompt?: string | null;
+    },
+  ): Promise<StartManagedWorktreeAiMergeResult>;
+  /** 进行中的 AI 合并记录（Host 内存，§3.14）；对话框显示状态卡用。 */
+  listAiMerges(params: { projectId: string }): Promise<ManagedWorktreeAiMerge[]>;
+  /**
+   * 「完成合入」（§3.14 第 5 步）：验证合并现场已提交（无 MERGE_HEAD）后把现场 HEAD
+   * 推进目标分支，再删除合并 worktree。现场仍在冲突态时返回 merge-conflict。
+   */
+  finalizeAiMerge(params: {
+    projectId: string;
+    aiMergeId: string;
+  }): Promise<MergeManagedWorktreeResult>;
   /** 占用检查通过后删除；force 只允许用于没有任务使用的残留 worktree（§3.11）。 */
   removeWorktree(params: {
     projectId: string;

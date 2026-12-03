@@ -6105,8 +6105,8 @@ Candidate: `conversation-session/manual-review/pending/conversation-session-prei
 
 ### 远控侧栏主导航边界（2026-10-29）
 
-- RSNAV01（accepted / pending）：390/1024px、深浅主题、中英文，home-only 与 workspace bridge 的首次连接、切换设备和刷新后，自动化及插件市场入口均不存在；设备切换、新建任务保留。复用 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`。
-- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化及插件市场入口均可见，点击后目标导航保持选中，新建任务保留。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
+- RSNAV01（accepted / pending）：390/1024px、深浅主题、中英文，home-only 与 workspace bridge 的首次连接、切换设备和刷新后，自动化及插件市场入口均不存在；设备切换、新建任务保留。2026-11-28 起侧边栏插件市场按钮全局移除（入口统一经设置页「插件」分区），该断言保持为真。2026-11-30 起侧栏导航区不再有整行「新建任务」按钮，入口收敛为顶部浮层右侧图标，断言从导航区改为页面级定位。复用 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`。
+- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化入口可见且点击后保持选中，切到任务状态时自动化选中清除（互斥）；新建任务入口收敛到顶部浮层右侧图标，侧栏导航区不再有整行按钮（2026-11-30）；插件市场侧栏按钮不再存在（2026-11-28 移除，统一经设置页进入）。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
 
 规格：`docs/web-remote-control/mobile-task-home-design.md`。本组不扩大远控能力，不改变桌面导航或 continuous/replayable 边界；不计入 formal / Docker 准入。
 
@@ -6583,3 +6583,13 @@ Activity 头像回归（2026-11-18）：停止／异常 Workflow 的本轮完成
 ACT11：真实 Subagent 完成后发送新轮次，全进程重启后编辑最新轮次；完成总数保留，再次重启后一致。沿用正式 `subagents/conversation-session-activity-subagent-retention.test.ts`，macOS 真实链路通过（`packages/desktop/.e2e-artifacts/desktop-e2e-20261118-160401-662`，ACT11 随 Subagent 用例完成，另有 4 个 Workflow 恢复 case 通过）。无投影行旧 child、新 child 同时撤销、多来源与连续回退由 CLI 查询／投影回归覆盖，不把普通桌面路径记作无行历史场景的执行证据。
 
 ACT11 完成屏障补强：编辑请求使用独立 marker 与受控流，先证明旧响应已存在但新响应未结算，再放行并等待本轮独立响应和非 streaming 状态，之后核对在线／重启计数。补强已通过独立夹具回放 `desktop-e2e-20261118-161830-867` 与默认回放 `desktop-e2e-20261118-162043-380`（均 1/1）；上轮普通完成等待不能证明此屏障。
+
+## ACP-SUBAGENT. ACP 子智能体
+
+| Case       | Setup                                                                               | Action                                                        | Assertions                                                                                                                                            | Evidence                                               |
+| ---------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| ACP-SUB-01 | 隔离 Host 注册 ACP agent，准备 custom user/workspace、built-in、plugin 四类子智能体 | 在 Settings 为每类选择 ACP backend/model，刷新并冷启动        | 四类均回显 backend/model；custom Markdown 含 `acpAgentId/acpModelId`，built-in/plugin state 含 additive ACP override；原生配置仍保留，清除 ACP 后恢复 | UI + files + Host snapshot                             |
+| ACP-SUB-02 | 原生父会话配置一个 ACP 子智能体与可用模型                                           | 父 Agent 调用该子智能体                                       | 创建真实 ACP child session，外部 agent 收到 prompt；无原生 model request；最终报告、usage、工具镜像和 child transcript 可回收                         | protocol + ACP fixture + session store + parent events |
+| ACP-SUB-03 | ACP child 分别处于 running、failed、terminal 三态                                   | 停止/失败后观察后台通知；active/terminal 各发一次 SendMessage | active SendMessage 明确拒绝；terminal 恢复复用 childSessionId，支持时 loadSession；停止/失败/完成仅一个终态，迟到事件不污染新执行                     | core/bootstrap unit + runtime integration              |
+| ACP-SUB-04 | ACP 父会话、ACP child、远端 Project/User 两种 scope                                 | 检查原生 Agent 工具、专用 MCP 与子智能体递归；切换 scope       | ACP 父无原生 Agent；MCP 仅 ACP-backed 同步委派，ACP child 无 MCP/嵌套；远端 Project 用目标 Host 候选，远端 User 无服务时不可用且不回退本机             | core tool pool + scope UI + service routing            |
+| ACP-SUB-05 | Qoder ACP 父会话、Claude ACP-backed `claude-reviewer`、可用模型与 CR prompt            | 父 Agent 调用 `zcode_subagents.run_subagent`                    | 创建真实 Claude ACP child，使用 `haiku`，报告返回父会话；无原生 model request；父取消/关闭只一个终态；冷恢复不重复启动；权限 origin 为子智能体             | ACP fixture + protocol + MCP broker + session store + parent events |

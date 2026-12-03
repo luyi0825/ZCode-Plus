@@ -6,6 +6,7 @@ import {
   type V4SessionDeletionPreviewBatchItem,
 } from "@zcode/shared/zcode-protocol-v4";
 import { sessionLifecycleSnapshotSchema, type SessionLifecycleSnapshot } from "@zcode/shared";
+import { resolveExternalAgentHomeEnv } from "@zcode/shared";
 import { credentialCipherRequestSchema } from "@zcode/shared";
 import {
   executeCredentialCipherRequest,
@@ -29,6 +30,7 @@ import {
 } from "@zcode/shared/conversation-telemetry";
 import { resolveWorkspaceTelemetryDetail, type RendererTelemetryEventPayload } from "@zcode/shared";
 import { isAuxiliarySessionKind } from "@zcode/shared";
+import { resolveManagedWorktreeRoot } from "@zcode/shared/managed-worktree";
 import { createAppControlReverseRpc } from "#src/app-control/index.js";
 import type { AppControlService } from "#src/app-control/contract.js";
 import { SessionControlError } from "@zcode/session-control/contracts";
@@ -73,6 +75,7 @@ import {
 /* oxlint-disable eslint(max-lines) -- ZCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
 import { isRemoteInputPredictionEnabled } from "./inputPredictionSwitch.js";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createTopicResourceBridge } from "./topicResourceBridge.js";
 import { uploadTopicResourceToClient } from "./topicResourceUpload.js";
@@ -83,7 +86,7 @@ import {
   type ZCodePromptAttachment,
 } from "@zcode/shared";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { Emitter } from "@zcode/rpc";
 import type { IDisposable } from "@zcode/rpc";
 import type {
@@ -138,6 +141,7 @@ import {
   zcodeWorkflowsGetResultSchema,
   zcodeWorkflowsListResultSchema,
   zcodeWorkflowsMoveResultSchema,
+  zcodeWorkflowsPutResultSchema,
   zcodeWorkflowsRunsResultSchema,
   zcodeWorkflowsSaveResultSchema,
   zcodeWorkflowsUpdateMetaResultSchema,
@@ -164,6 +168,10 @@ import {
   zcodeProviderRuntimeHeadersRequestParamsSchema,
   zcodeProviderRefreshRegistryResultSchema,
   zcodeProviderTestModelConnectivityResultSchema,
+  zcodeAcpProbeModelsResultSchema,
+  zcodeAcpProbeAgentInfoResultSchema,
+  zcodeAcpGenerateTextResultSchema,
+  ACP_AGENT_CATALOG,
   zcodeOfficialMcpAuthHeadersRequestParamsSchema,
   type OfficialAuthConsumerKind,
   summarizeOfficialMcpIdentityHeaders,
@@ -263,6 +271,7 @@ import type {
   ZCodeAgentCreateSessionParams,
   ZCodeAgentInstallPluginParams,
   ZCodeAgentGenerateWorkspaceTextParams,
+  ZCodeAgentGenerateWorkspaceTextCancelParams,
   ZCodeAgentTestModelConnectivityParams,
   ZCodeAgentGoalParams,
   ZCodeAgentGrantWorkspaceHookTrustParams,
@@ -307,6 +316,7 @@ import type {
   ZCodeAgentListSavedWorkflowRunsParams,
   ZCodeAgentListSavedWorkflowsParams,
   ZCodeAgentMoveSavedWorkflowParams,
+  ZCodeAgentPutSavedWorkflowParams,
   ZCodeAgentSaveSavedWorkflowFromRunParams,
   ZCodeAgentSavedWorkflowTarget,
   ZCodeAgentUpdateSavedWorkflowMetaParams,
@@ -355,6 +365,25 @@ import type {
   ZCodeAgentWorkspaceConfigSubscribeParams,
 } from "./zcodeAgent.js";
 import { HOST_WORKTREE_COMMAND } from "./zcodeAgent.js";
+import {
+  deleteCustomAcpAgent,
+  listCustomAcpAgents,
+  resolveAcpAgentBackend,
+  saveCustomAcpAgent,
+  listDisabledAcpAgentIds,
+  hasEnabledAcpBackend,
+  setAcpAgentEnabled,
+  getDefaultAcpAgent,
+  setDefaultAcpAgent,
+  getCommitMessageConfig,
+  setCommitMessageConfig,
+} from "./acpAgentRegistry.js";
+import {
+  getAcpRegistry,
+  PRESET_REGISTRY_ID,
+  registryIdForCommand,
+  upgradeCommandFor,
+} from "./acpRegistry.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -1301,6 +1330,8 @@ function toProtocolAutomation(automation: ZCodeAutomation) {
     modelSelection: automation.modelSelection,
     mode: automation.mode,
     targetTaskId: automation.targetTaskId,
+    // 展示分型透传（session-scheduled-send.md）；缺省=automation，旧 CLI 端按可选兼容。
+    tier: automation.tier,
     enabled: automation.enabled,
     lifecycleStatus: automation.lifecycleStatus,
     nextRunAt: automation.nextRunAt,
@@ -1407,13 +1438,36 @@ function isHostWorktreeCommand(params: ZCodeAgentConversationCommandParams): boo
   return (params as { [HOST_WORKTREE_COMMAND]?: unknown })[HOST_WORKTREE_COMMAND] === true;
 }
 
+/**
+ * 评审会话执行 cwd 的受控放行（docs/git/code-review-menu-design.md §7.4，2026-11-30；
+ * v7 §3.1b 增受管 worktree）：createSession.cwd 仍是 Host-only 字段（防 renderer 伪造
+ * 任意工作目录），例外仅两类受管目录——`<dataBaseDir>/reviews`（clonePullRequestWorkspace
+ * 落点）与 `<dataBaseDir>/…/worktrees`（受管 worktree 根，worktree CR 会话的执行 cwd）；
+ * renderer 只能引用受管目录，伪造不了其他路径。
+ * 导出仅为工程测试（放行边界是安全逻辑，前缀伪造 / 越界路径必须钉死）。
+ */
+export function isManagedReviewCwd(cwd: string): boolean {
+  const dataBaseDir = getDataBaseDir();
+  const resolvedCwd = resolve(cwd);
+  const reviewRoot = resolve(dataBaseDir, "reviews");
+  const worktreeRoot = resolve(resolveManagedWorktreeRoot(dataBaseDir));
+  return (
+    resolvedCwd.startsWith(reviewRoot + sep) || resolvedCwd.startsWith(worktreeRoot + sep)
+  );
+}
+
 function assertNoHostOnlyWorktreeFields(envelope: CommandEnvelope): void {
   const payload = (envelope.payload ?? {}) as Record<string, unknown>;
-  const forbidden =
-    envelope.type === "createSession"
-      ? payload.cwd !== undefined || payload.worktreeCreation !== undefined
-      : envelope.type === "forkAssistant" && payload.targetCwd !== undefined;
-  if (forbidden) throw new Error("worktree.host-only-field");
+  if (envelope.type === "createSession") {
+    // 评审克隆目录（reviews/ 受管落点）放行，其余 cwd 与 worktreeCreation 照旧拒绝。
+    const cwd = payload.cwd;
+    const cwdForbidden = cwd !== undefined && (typeof cwd !== "string" || !isManagedReviewCwd(cwd));
+    if (cwdForbidden || payload.worktreeCreation !== undefined) {
+      throw new Error("worktree.host-only-field");
+    }
+  } else if (envelope.type === "forkAssistant" && payload.targetCwd !== undefined) {
+    throw new Error("worktree.host-only-field");
+  }
 }
 
 export function createZCodeAgentService(
@@ -1713,6 +1767,8 @@ export function createZCodeAgentService(
   const extensionInputSourceClients = new WeakSet<ZCodeProtocolClient>();
   /** 在 runtime/capabilities 中声明 conversationQuoteComment 的 CLI 连接（选区批注）。 */
   const conversationQuoteCommentClients = new WeakSet<ZCodeProtocolClient>();
+  /** 在 runtime/capabilities 中声明 agentBackendAcp 的 CLI 连接（docs/acp-agent-backend.md §13.2）。 */
+  const agentBackendAcpClients = new WeakSet<ZCodeProtocolClient>();
   function cancelWaitingWorkspaceStartup(workspaceKey: string): void {
     const waiting = waitingWorkspaceStartups.get(workspaceKey);
     if (waiting) {
@@ -4139,6 +4195,9 @@ export function createZCodeAgentService(
         if (capabilities.conversationQuoteComment === true) {
           conversationQuoteCommentClients.add(client);
         }
+        // ACP 会话后端只对声明 agentBackendAcp 的 CLI 下发：旧 CLI 会静默丢弃 agentBackend，
+        // 用户选了 ACP 却跑原生会话（docs/acp-agent-backend.md §13.2）。
+        if (capabilities.agentBackendAcp === true) agentBackendAcpClients.add(client);
         if (capabilities.sessionWorkspaceRouting) {
           await client.request(
             zcodeProtocolMethods.runtimeCapabilities,
@@ -4227,22 +4286,36 @@ export function createZCodeAgentService(
     const readiness = readinessSnapshot?.readiness;
     if (!readinessSnapshot || !readiness?.ready) {
       const revision = readinessSnapshot?.revision ?? "missing";
+      // ACP 会话后端不依赖 ZCode 账号与原生 provider（§15.6）：provider/model 未就绪时，
+      // 只要存在可用 ACP 后端就继续启动 runtime，ACP 探测/创建/发送复用该 client；
+      // 原生会话的模型可用性仍由 CLI admission 拒绝，这里不标记 provider 就绪。
+      const acpBackendAvailable = readinessSnapshot !== undefined && (await hasEnabledAcpBackend());
       if (waiting.lastLoggedRevision !== revision) {
         waiting.lastLoggedRevision = revision;
-        logger.info(
-          undefined,
-          active
+        const notReadyMessage = acpBackendAvailable
+          ? "provider/model 尚未就绪，存在可用 ACP 会话后端，ZCode agent 允许启动"
+          : active
             ? "provider/model 尚未就绪，ZCode agent 保持只读"
-            : "provider/model 尚未就绪，ZCode agent 保持未启动",
-          {
-            providerCount: readinessSnapshot?.providerCount ?? 0,
-            revision: readinessSnapshot?.revision ?? null,
-            workspaceKey,
-            workspacePath: params.workspacePath,
-          },
-        );
+            : "provider/model 尚未就绪，ZCode agent 保持未启动";
+        logger.info(undefined, notReadyMessage, {
+          providerCount: readinessSnapshot?.providerCount ?? 0,
+          revision: readinessSnapshot?.revision ?? null,
+          workspaceKey,
+          workspacePath: params.workspacePath,
+        });
       }
-      throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
+      if (!acpBackendAvailable) {
+        throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
+      }
+      const entry = await getOrStartReadOnlyClient(params);
+      if (waiting.cancelled) {
+        throw createRuntimeUnavailableError(params);
+      }
+      // 该标志只表示 client 可复用；原生模型执行是否可用由 CLI admission 判定。
+      entry.modelExecutionEnabled = true;
+      entry.workspace = params;
+      waitingWorkspaceStartups.delete(workspaceKey);
+      return entry.client;
     }
 
     const entry = await getOrStartReadOnlyClient(params);
@@ -4581,6 +4654,50 @@ export function createZCodeAgentService(
       const { dynamicWorkflowEnabled, dynamicWorkflowMode } =
         await resolveDynamicWorkflowSessionFlags();
       const payload = commandPayloadSchemas.createSession.parse(envelope.payload);
+      // ACP 会话后端门禁（docs/acp-agent-backend.md §13.2/§15.3）：renderer 直传的 agentBackend
+      // 一律剥掉（防命令注入）；agentBackendId 仅在 CLI 声明 agentBackendAcp 且受控注册表
+      // 命中时由 Host 解析注入，否则可读拒绝——不静默回落原生，用户显式选择了 ACP。
+      // agentBackendModelId（草稿选定的 ACP 模型）折叠进 agentBackend.modelId 后剥掉。
+      let configOverride: NonNullable<typeof payload.config> | undefined;
+      if (
+        payload.config?.agentBackend ||
+        payload.config?.agentBackendId ||
+        payload.config?.agentBackendModelId ||
+        payload.config?.agentBackendThoughtLevel ||
+        payload.config?.agentBackendMode
+      ) {
+        const config = { ...payload.config };
+        delete config.agentBackend;
+        const backendId = config.agentBackendId;
+        delete config.agentBackendId;
+        const backendModelId = config.agentBackendModelId;
+        delete config.agentBackendModelId;
+        // 草稿思考/模式（§18）：折叠进 agentBackend 后剥掉，renderer 不直接写启动配置。
+        const backendThought = config.agentBackendThoughtLevel;
+        delete config.agentBackendThoughtLevel;
+        const backendMode = config.agentBackendMode;
+        delete config.agentBackendMode;
+        if (backendId !== undefined) {
+          const acpClient = await getClient(params);
+          if (!agentBackendAcpClients.has(acpClient)) {
+            throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+          }
+          const resolved = await resolveAcpAgentBackend(backendId);
+          if (!resolved) throw new Error(`未知的 ACP 会话后端「${backendId}」。`);
+          // 启停门禁（§21）：停用智能体不可新建会话；已创建会话不经此路径，回显/运行不受影响。
+          const disabledIds = await listDisabledAcpAgentIds();
+          if (disabledIds.includes(backendId)) {
+            throw new Error(`智能体「${resolved.displayName}」已停用，请在设置 → 智能体中启用后重试。`);
+          }
+          config.agentBackend = {
+            ...resolved,
+            ...(backendModelId ? { modelId: backendModelId } : {}),
+            ...(backendThought ? { thoughtLevel: backendThought } : {}),
+            ...(backendMode ? { mode: backendMode } : {}),
+          };
+        }
+        configOverride = config;
+      }
       if (params.projectId !== undefined && !options?.prepareSessionCreation)
         throw new Error("project.creation-unavailable");
       // 旧请求缺少 ID，必须由持库 Host 原子分配并记住；CLI 去重发生在预留之后。
@@ -4599,6 +4716,7 @@ export function createZCodeAgentService(
         ...envelope,
         payload: {
           ...payload,
+          ...(configOverride ? { config: configOverride } : {}),
           ...(dynamicWorkflowEnabled ? { dynamicWorkflowEnabled: true, dynamicWorkflowMode } : {}),
           ...(sessionId ? { sessionId } : {}),
           ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
@@ -5749,6 +5867,21 @@ export function createZCodeAgentService(
       );
     },
 
+    async putSavedWorkflow(params: ZCodeAgentPutSavedWorkflowParams) {
+      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
+      return client.request(
+        zcodeProtocolMethods.workflowsPut,
+        {
+          workspace,
+          name: params.name,
+          definition: params.definition,
+          ...(params.overwrite === undefined ? {} : { overwrite: params.overwrite }),
+          ...savedWorkflowScopeParam(params),
+        },
+        zcodeWorkflowsPutResultSchema,
+      );
+    },
+
     async deleteSavedWorkflow(params: ZCodeAgentDeleteSavedWorkflowParams) {
       const { client, workspace } = await resolveSavedWorkflowCarrier(params);
       return client.request(
@@ -6106,6 +6239,9 @@ export function createZCodeAgentService(
         mode: params.mode as ZCodeTaskMode | undefined,
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
+        tier: params.tier,
+        // 会话延迟发送：绑定当前会话，到点经既有 targetTaskId 投递链路送回。
+        targetTaskId: params.targetTaskId,
         recurring: params.recurring ?? true,
         maxRuns: params.maxRuns,
         endAt: params.endAt,
@@ -6127,6 +6263,7 @@ export function createZCodeAgentService(
           endAt: params.endAt,
           scheduleRule: params.scheduleRule,
           scheduleEditedByUser: params.scheduleEditedByUser,
+          tier: params.tier,
         },
         // 归属校验：写操作必须限定在调用方当前 workspace，禁止跨 workspace 越权。
         {
@@ -6201,7 +6338,9 @@ export function createZCodeAgentService(
         workspace: params,
         refreshRegistry: true,
       });
-      const operationId = params.signal ? randomUUID() : undefined;
+      // UI 侧经 RPC 不能传 AbortSignal，改为传入 operationId 并用 cancelWorkspaceGenerateText 取消；
+      // 兼容旧调用方：没有 operationId 但带 signal 时仍由 Host 生成随机 id。
+      const operationId = params.operationId?.trim() || (params.signal ? randomUUID() : undefined);
       const cancel = () => {
         if (!operationId) return;
         void client
@@ -6247,6 +6386,19 @@ export function createZCodeAgentService(
       } finally {
         params.signal?.removeEventListener("abort", cancel);
       }
+    },
+
+    async cancelWorkspaceGenerateText(
+      params: ZCodeAgentGenerateWorkspaceTextCancelParams,
+    ) {
+      const client = await getClient(params);
+      // 取消是 best-effort 控制面操作：复用 CLI 已注册的 operationId → AbortController。
+      return client.request(
+        zcodeProtocolMethods.workspaceCancelGenerateText,
+        { operationId: params.operationId },
+        zcodeWorkspaceCancelGenerateTextResultSchema,
+        { timeoutMs: 5_000 },
+      );
     },
 
     async testModelConnectivity(params: ZCodeAgentTestModelConnectivityParams) {
@@ -7164,6 +7316,17 @@ export function createZCodeAgentService(
       ) {
         await measure("host.plan_support", () => ensureIndependentPlanSupport(client));
       }
+      // 评审克隆目录 cwd（reviews/ 受管落点）：旧 CLI 的 z.object 会静默丢弃 cwd，会话
+      // 落在发起工作区而事实块声称检出目录——静默回落等于事实块撒谎，必须在发送前确认
+      // 执行端声明了 worktreeCwd 能力（同 plan/genUi 检查族，可读拒绝）。
+      const reviewCwdPayload = params.envelope.payload as { cwd?: unknown } | null;
+      if (
+        params.envelope.type === "createSession" &&
+        typeof reviewCwdPayload?.cwd === "string" &&
+        !worktreeCwdClients.has(client)
+      ) {
+        throw new Error("当前 Agent 版本不支持评审目录会话，请升级 Agent 后重试。");
+      }
       // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
       // 真值；host 内部 adapter 直调仍兼容显式 clientMode。
       const commandClientMode =
@@ -8004,6 +8167,201 @@ export function createZCodeAgentService(
       // 与 worktreeCwd 相同：能力集合在 getClient 的启动屏障内写入。
       const client = await getClient(target);
       return conversationQuoteCommentClients.has(client);
+    },
+
+    async supportsAgentBackendAcp(target) {
+      // 与 worktreeCwd 同一启动屏障；ACP 后端选择入口只对声明 agentBackendAcp 的 CLI 开放。
+      const client = await getClient(target);
+      return agentBackendAcpClients.has(client);
+    },
+
+    async listCustomAcpAgents() {
+      return listCustomAcpAgents();
+    },
+
+    async saveCustomAcpAgent(input) {
+      return saveCustomAcpAgent(input);
+    },
+
+    async deleteCustomAcpAgent(id) {
+      return deleteCustomAcpAgent(id);
+    },
+
+    async listAcpAgentModels(params) {
+      // 与创建信封同一门禁（§15.2）：能力位 + 受控注册表命中；command 不经 renderer。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      if (!resolved) throw new Error(`未知的 ACP 会话后端「${params.agentBackendId}」。`);
+      return client.request(
+        zcodeProtocolMethods.acpProbeModels,
+        {
+          command: resolved.command,
+          ...(resolved.args ? { args: resolved.args } : {}),
+          ...(resolved.env ? { env: resolved.env } : {}),
+          cwd: params.workspacePath,
+        },
+        zcodeAcpProbeModelsResultSchema,
+        // CLI 侧探测 90s 超时（npx 首启下载）；Host 留余量覆盖 spawn/握手开销。
+        { timeoutMs: 120_000 },
+      );
+    },
+
+    async listAcpAgentVersions(params) {
+      // §20：设置页版本显示。本地版本经轻量 agentInfo 探针；registry 版本来自官方 registry。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const registry = await getAcpRegistry();
+      const disabledIds = await listDisabledAcpAgentIds();
+      const customs = await listCustomAcpAgents();
+      const entries = [
+        ...ACP_AGENT_CATALOG.map((entry) => ({ id: entry.id, displayName: entry.displayName })),
+        ...customs.map((agent) => ({ id: agent.id, displayName: agent.displayName })),
+      ];
+      const rows = [];
+      for (const entry of entries) {
+        const resolved = await resolveAcpAgentBackend(entry.id);
+        // 自定义条目按命令名匹配 registry（§20），Qoder 自定义注册也能显示最新版本与升级。
+        const registryKey =
+          PRESET_REGISTRY_ID[entry.id] ?? registryIdForCommand(resolved?.command);
+        const registryAgent = registryKey
+          ? registry.find((agent) => agent.id === registryKey)
+          : undefined;
+        const row = {
+          id: entry.id,
+          displayName: entry.displayName,
+          installed: false,
+          localVersion: null as string | null,
+          registryVersion: registryAgent?.version ?? null,
+          launchSource: (resolved
+            ? resolved.command === "npx" || resolved.command.endsWith("npx.cmd")
+              ? "registry"
+              : "local"
+            : "missing") as "local" | "registry" | "missing",
+          upgradeCommand: null as { command: string; args: string[] } | null,
+          enabled: !disabledIds.includes(entry.id),
+        };
+        if (resolved && row.launchSource === "local") {
+          try {
+            const info = await client.request(
+              zcodeProtocolMethods.acpProbeAgentInfo,
+              {
+                command: resolved.command,
+                ...(resolved.args ? { args: resolved.args } : {}),
+                ...(resolved.env ? { env: resolved.env } : {}),
+                cwd: params.workspacePath,
+              },
+              zcodeAcpProbeAgentInfoResultSchema,
+              { timeoutMs: 120_000 },
+            );
+            row.installed = true;
+            row.localVersion = info.agentVersion;
+          } catch {
+            row.installed = false;
+          }
+        }
+        const upgrade = upgradeCommandFor(
+          registryKey ?? entry.id,
+          row.registryVersion ?? undefined,
+          row.launchSource === "local" ? resolved?.command : undefined,
+        );
+        row.upgradeCommand = upgrade ?? null;
+        rows.push(row);
+      }
+      return rows;
+    },
+
+    async upgradeAcpAgent(params) {
+      // §20：升级/安装命令经设置页用户确认后执行；Host 侧 spawn，输出回传 UI。
+      const registry = await getAcpRegistry(true);
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      const registryKey =
+        PRESET_REGISTRY_ID[params.agentBackendId] ?? registryIdForCommand(resolved?.command);
+      const registryAgent = registryKey
+        ? registry.find((agent) => agent.id === registryKey)
+        : undefined;
+      const localCommand =
+        resolved && !resolved.command.endsWith("npx.cmd") && resolved.command !== "npx"
+          ? resolved.command
+          : undefined;
+      const upgrade = upgradeCommandFor(
+        registryKey ?? params.agentBackendId,
+        registryAgent?.version,
+        localCommand,
+      );
+      if (!upgrade) throw new Error("该 ACP agent 没有可用的升级通道。");
+      // dev 隔离 home 会让 qodercli update 装到 devHome；升级必须与 ACP spawn 一样还原真实 home。
+      const result = spawnSync(upgrade.command, upgrade.args, {
+        encoding: "utf8",
+        timeout: 300_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ...resolveExternalAgentHomeEnv(process.env),
+          ...resolved?.env,
+        },
+        shell: /\.(cmd|bat)$/i.test(upgrade.command),
+      });
+      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+      if (result.status !== 0) {
+        throw new Error(`升级失败（exit ${result.status}）：${output.slice(-800)}`);
+      }
+      return { ok: true, output: output.slice(-2000) };
+    },
+
+    async listAcpAgentDisabledIds() {
+      return listDisabledAcpAgentIds();
+    },
+
+    async setAcpAgentEnabled(params) {
+      await setAcpAgentEnabled(params.agentBackendId, params.enabled);
+    },
+
+    async getDefaultAcpAgent() {
+      return getDefaultAcpAgent();
+    },
+
+    async setDefaultAcpAgent(params) {
+      await setDefaultAcpAgent(params.agent);
+    },
+
+    async getCommitMessageConfig() {
+      return getCommitMessageConfig();
+    },
+
+    async setCommitMessageConfig(params) {
+      await setCommitMessageConfig(params.config);
+    },
+
+    async generateAcpAgentText(params) {
+      // 与 listAcpAgentModels 同一门禁（docs/git/commit-message-generation-config.md §4）：
+      // agentBackendAcp 能力位 + 受控注册表命中；command 不经 renderer。
+      const client = await getClient(params);
+      if (!agentBackendAcpClients.has(client)) {
+        throw new Error("当前 Agent 版本不支持 ACP 会话后端，请升级 Agent 后重试。");
+      }
+      const resolved = await resolveAcpAgentBackend(params.agentBackendId);
+      if (!resolved) throw new Error(`未知的 ACP 会话后端「${params.agentBackendId}」。`);
+      return await client.request(
+        zcodeProtocolMethods.acpGenerateText,
+        {
+          command: resolved.command,
+          ...(resolved.args ? { args: resolved.args } : {}),
+          ...(resolved.env ? { env: resolved.env } : {}),
+          cwd: params.workspacePath,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          ...(params.thoughtLevel ? { thoughtLevel: params.thoughtLevel } : {}),
+          prompt: params.prompt,
+          querySource: params.querySource,
+        },
+        zcodeAcpGenerateTextResultSchema,
+        // CLI 侧 180s 生成超时；Host 留余量覆盖 spawn/握手开销。
+        { timeoutMs: 210_000 },
+      );
     },
 
     disposeAll(): void {

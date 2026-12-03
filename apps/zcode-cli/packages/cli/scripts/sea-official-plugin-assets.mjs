@@ -222,6 +222,18 @@ export const officialSeaPlugins = [
     version: "0.3.0",
   },
   {
+    // CR 插件化 P1（docs/plugins/code-review-plugin.md）：纯内容型（commands + skills）。
+    // 版本必须与 package.json / plugin.json / official-plugin-definitions.ts 同步 bump
+    // （build-sea.test.mjs 钉住四处对齐）。
+    marketplace: "zcode-plugins-official",
+    name: "code-review",
+    packageName: "@zcode/code-review-plugin",
+    requiresRuntime: false,
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
+    rootPath: join("packages", "code-review-plugin"),
+    version: "0.1.0",
+  },
+  {
     // skill + start.sh 模板 + 零依赖的 zcode-site CLI，加上 Sites 面板（dist/ 下的 MCP server 与页面，
     // 由插件自己的 build 脚本构建）。版本与 package.json / plugin.json / official-plugin-definitions.ts 同步 bump。
     marketplace: "zcode-plugins-official",

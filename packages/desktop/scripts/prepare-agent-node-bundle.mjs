@@ -259,6 +259,16 @@ const officialPluginPackages = [
     stagedPath: "packages/zcode-guide-plugin",
   },
   {
+    // CR 插件化 P1（docs/plugins/code-review-plugin.md）：官方默认启用内容型插件
+    // （commands + skills）。漏 stage 会让生产桌包包首启 seed 不到 /cr 命令与评审技能，
+    // UI 门控（useCodeReviewPluginGate）也会因插件缺席而异常。
+    packageName: "@zcode/code-review-plugin",
+    relativePath: "apps/zcode-cli/packages/code-review-plugin",
+    requiresRuntime: false,
+    requiredSeedPaths: ["commands/cr.md", "skills/zcode-code-review/SKILL.md"],
+    stagedPath: "packages/code-review-plugin",
+  },
+  {
     // ZCode Sites（默认开启）。漏 stage 会让生产桌面包里找不到它；Sites 面板的 MCP server 与页面由插件自己的
     // build 脚本构建进 dist/。
     packageName: "@zcode/zcode-site-plugin",

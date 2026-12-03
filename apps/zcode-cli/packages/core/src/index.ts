@@ -36,17 +36,24 @@ export {
 // 列不出来」，所以从这里导出而不是让 bootstrap 再抄一份。
 export {
   SAVED_WORKFLOW_SENTINEL,
+  compileDeclarativeWorkflow,
+  declarativeWorkflowFileName,
+  declarativeWorkflowPath,
   findSavedWorkflowShadowing,
   listSavedWorkflows,
   moveSavedWorkflow,
+  parseDeclarativeWorkflow,
   parseSavedWorkflow,
   resolveSavedWorkflow,
+  resolveSavedWorkflowScript,
+  saveDeclarativeWorkflow,
   saveSavedWorkflow,
   savedWorkflowExists,
   savedWorkflowFileName,
   savedWorkflowPath,
   savedWorkflowRoot,
   savedWorkflowRoots,
+  serializeDeclarativeWorkflow,
   serializeSavedWorkflow,
   validateWorkflowArgs,
 } from "./tool/handlers/saved-workflows/index.js";
@@ -61,6 +68,8 @@ export {
   type WriteWorkflowDraftInput,
 } from "./tool/handlers/workflow-drafts.js";
 export type {
+  DeclarativeWorkflowParseResult,
+  ResolvedDeclarativeWorkflow,
   ResolvedSavedWorkflow,
   SavedWorkflowListResult,
   SavedWorkflowMoveResult,
@@ -70,6 +79,7 @@ export type {
   SavedWorkflowResolveResult,
   SavedWorkflowRoot,
   SavedWorkflowRootsOptions,
+  SavedWorkflowScriptResolveResult,
   WorkflowArgsValidation,
 } from "./tool/handlers/saved-workflows/index.js";
 export {
@@ -146,6 +156,7 @@ export type { PermissionConfig } from "./permission/index.js";
 
 // Runtime
 export { AgentRuntime } from "./runtime.js";
+export { deriveChildClientPorts } from "./runtime/helpers/child-client-ports.js";
 export { createExternalTurnFaultError } from "./runtime/helpers/turn-errors.js";
 export { repairPersistedRemoteSessionPaths } from "./runtime/helpers/persisted-remote-session-path-repair.js";
 // 「按值把一段转录复制进另一个会话」的克隆器。fork 之外的第二个消费者是 dwf 的 amend-resume
@@ -196,6 +207,7 @@ export type {
   ResumeSessionResult,
   StartSavedWorkflowRunResult,
   StableConversationForkTargetCwd,
+  StopActiveForegroundExecutionResult,
   AmendWorkflowRunSettingsInput,
   AmendWorkflowRunSettingsResult,
   TurnResult,

@@ -1,4 +1,6 @@
 import type { GitRepositorySummary } from "@zcode/shared";
+// 项目类型经本模块 contract 层收口（ui 层不直接依赖 services 实现）。
+import type { ProjectRoot, VirtualProject } from "./contract.js";
 
 type GitActionMenuPrimaryActionId = "commit" | "push";
 
@@ -49,4 +51,38 @@ export function canPushGitBranch(
   }
 
   return !summary.trackingBranchName || summary.ahead > 0;
+}
+
+/** 当前 workspace 所属的本地项目（评审菜单 §4：工作区不属于任何项目时「评审整个项目…」禁用）。 */
+export function resolveLocalProjectForWorkspace(
+  projects: Pick<VirtualProject, "id" | "hostId" | "name" | "deleted" | "roots">[],
+  workspacePath: string,
+): { hostId: string; projectId: string; name: string } | null {
+  // 评审 v1 只做本地工作区（§2.2 非目标）：远程 host 的项目不参与项目级评审。
+  const normalized = workspacePath.replace(/[\\/]+$/, "");
+  let best: {
+    rootPathLength: number;
+    project: Pick<VirtualProject, "id" | "hostId" | "name">;
+  } | null = null;
+  for (const project of projects) {
+    if (project.deleted || project.hostId !== "local") {
+      continue;
+    }
+    for (const root of project.roots as Pick<ProjectRoot, "rootPath">[]) {
+      // 统一去掉尾部分隔符再比较，兼容 Windows 反斜杠与尾斜杠抖动。
+      const rootPath = root.rootPath.replace(/[\\/]+$/, "");
+      if (rootPath === normalized) {
+        return { hostId: project.hostId, projectId: project.id, name: project.name };
+      }
+      const isInsideRoot =
+        normalized.startsWith(`${rootPath}/`) || normalized.startsWith(`${rootPath}\\`);
+      // workspace 落在项目 root 子目录时取最深匹配 root，避免同级嵌套项目误归属。
+      if (isInsideRoot && (!best || rootPath.length > best.rootPathLength)) {
+        best = { rootPathLength: rootPath.length, project };
+      }
+    }
+  }
+  return best
+    ? { hostId: best.project.hostId, projectId: best.project.id, name: best.project.name }
+    : null;
 }

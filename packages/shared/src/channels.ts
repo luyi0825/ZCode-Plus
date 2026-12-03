@@ -114,6 +114,12 @@ export const ServiceChannels = {
   Git: "git",
   /** Git checkpoint 服务 */
   GitCheckpoint: "git-checkpoint",
+  /** PR / MR 远端协作服务（评审菜单，docs/git/code-review-menu-design.md） */
+  PullRequest: "pull-request",
+  /** 评审作用域解析服务（§6.3）：解析评审覆盖的仓库集合与范围计数预览 */
+  ReviewScope: "review-scope",
+  /** 评审历史与评论草稿（§6.5、§6.7）：Host 本机持久化，不跨设备同步 */
+  ReviewHistory: "review-history",
   Setting: "setting",
   /** 凭据管理（从 main IPC 迁移到 host RPC） */
   Credential: "credential",

@@ -9,7 +9,7 @@ import {
   SquareArrowOutUpRight,
   Trash2,
 } from "lucide-react";
-import type { EditorInfo, ManagedWorktreeError } from "@zcode/shared";
+import type { EditorInfo } from "@zcode/shared";
 import type {
   IManagedWorktreeService,
   ManagedWorktreeEntry,
@@ -18,6 +18,11 @@ import type {
   VirtualProject,
 } from "@/project-sidebar/contract.js";
 import { useManagedWorktreeList } from "@/project-sidebar/useManagedWorktrees.js";
+import {
+  describeMergeError,
+  describeRemoveWorktreeError,
+  type RowError,
+} from "@/managed-worktrees/index.js";
 import {
   Dialog,
   DialogContent,
@@ -56,34 +61,9 @@ import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
 import { getFileManagerLabel } from "@/workspace-file-tree/helpers.js";
 
-type ZCodeIntl = ReturnType<typeof useZCodeIntl>["intl"];
-
-interface RowError {
-  message: string;
-  detail?: string;
-}
-
 /** 名称格式固定为 `<仓库名> · <bucket>`；仓库名取源仓库目录名，兼容 Windows 分隔符。 */
 function worktreeName(worktree: ManagedWorktreeEntry): string {
   return `${getPathLeaf(worktree.sourceRoot)} · ${worktree.bucket}`;
-}
-
-/** 只按结构化 code（及 in-use 的 detail）选择文案，不解析 git 原始报错。 */
-function describeRemoveError(intl: ZCodeIntl, error: ManagedWorktreeError): RowError {
-  const msg = (id: string) => intl.formatMessage({ id: `git.managedWorktree.dialog.${id}` });
-  if (error.code === "worktree-dirty") return { message: msg("error.dirty") };
-  if (error.code === "worktree-in-use" && error.detail === "running")
-    return { message: msg("error.running") };
-  if (error.code === "worktree-in-use" && error.detail === "terminal")
-    return { message: msg("error.terminal") };
-  if (error.code === "worktree-in-use" && error.detail === "creating")
-    return { message: msg("error.creating") };
-  if (error.code === "worktree-in-use" && error.detail === "tasks")
-    return { message: msg("error.tasks") };
-  if (error.code === "worktree-in-use" && error.detail === "removing")
-    return { message: msg("error.removing") };
-  if (error.code === "session-close-failed") return { message: msg("error.sessionClose") };
-  return { message: msg("error.generic"), detail: error.detail || error.code };
 }
 
 /** 外部编辑器沿用顶部编辑器按钮持久化的偏好；文件管理器单独成项，不作为编辑器候选。 */
@@ -222,7 +202,9 @@ function WorktreeRow({
   editor,
   pruning,
   busy,
+  merging,
   onOpenTask,
+  onMerge,
   onDelete,
   onPrune,
 }: {
@@ -231,7 +213,9 @@ function WorktreeRow({
   editor: EditorInfo | null;
   pruning: boolean;
   busy: boolean;
+  merging: boolean;
   onOpenTask(task: ManagedWorktreeTask): void;
+  onMerge(): void;
   onDelete(): void;
   onPrune(): void;
 }) {
@@ -248,6 +232,12 @@ function WorktreeRow({
     : worktree.head
       ? msg("detached", { sha: worktree.head.slice(0, 7) })
       : null;
+  // 合并状态徽标（§3.13）：ahead>0 显示未合入数，ahead=0 显示已合入；状态读取失败（null）不显示。
+  const merge = worktree.state === "ok" ? worktree.merge : null;
+  // 主 checkout detached 时没有合并落点：按钮保留但禁用，提示原因（§3.13 表格第 2 行）。
+  const mergeTargetDetached = merge !== null && merge.targetBranch === null;
+  // 按钮上的合并目标：detached 时退回短 SHA，保持按钮文字有落点。
+  const mergeTargetLabel = merge?.targetBranch ?? (merge?.targetHead ?? "").slice(0, 7);
   const openInEditor = async () => {
     if (!editor) return;
     const result = await platform.openInEditor(editor.id, worktree.path, {
@@ -283,6 +273,17 @@ function WorktreeRow({
               {msg("dirty")}
             </Badge>
           ) : null}
+          {merge ? (
+            merge.ahead > 0 ? (
+              <Badge className="h-5 rounded-lg bg-warning-surface px-2 text-ui-xs font-medium text-warning-surface-foreground">
+                {msg("unmergedCount", { count: String(merge.ahead) })}
+              </Badge>
+            ) : (
+              <Badge className="h-5 rounded-lg bg-tag px-2 text-ui-xs font-medium text-foreground-subtle">
+                {msg("merged")}
+              </Badge>
+            )
+          ) : null}
         </div>
         {branch ? (
           <div className="flex min-w-0 items-center gap-1.5 text-ui-sm text-foreground-subtle">
@@ -311,6 +312,30 @@ function WorktreeRow({
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1">
         <TaskActions tasks={worktree.tasks} onOpenTask={onOpenTask} />
+        {merge && merge.ahead > 0 && !worktree.creating ? (
+          <ControlHintTooltip
+            title={mergeTargetDetached ? msg("mergeTargetDetached") : msg("merge", { branch: mergeTargetLabel })}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="managed-worktree-merge"
+              aria-disabled={busy || mergeTargetDetached || undefined}
+              className={cn(
+                "rounded-lg",
+                // 与删除图标按钮同一禁用表达：保留焦点与提示可读性。
+                (busy || mergeTargetDetached) && "cursor-not-allowed opacity-50",
+              )}
+              onClick={() => {
+                if (!busy && !mergeTargetDetached) onMerge();
+              }}
+            >
+              {merging ? <Spinner className="size-3.5" /> : null}
+              {msg("merge", { branch: mergeTargetLabel })}
+            </Button>
+          </ControlHintTooltip>
+        ) : null}
         <IconAction
           label={intl.formatMessage({ id: "appHeader.copyPath" })}
           testId="managed-worktree-copy-path"
@@ -394,8 +419,9 @@ export function ManagedWorktreesDialog({
   const [confirming, setConfirming] = useState<ManagedWorktreeEntry | null>(null);
   const [removing, setRemoving] = useState(false);
   const [pruningRoot, setPruningRoot] = useState<string | null>(null);
+  const [mergingPath, setMergingPath] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
-  const busy = removing || pruningRoot !== null;
+  const busy = removing || pruningRoot !== null || mergingPath !== null;
   const visibleGroups = (groups ?? []).filter((group) => group.worktrees.length > 0);
 
   const setRowError = (path: string, value: RowError | null) =>
@@ -409,6 +435,41 @@ export function ManagedWorktreesDialog({
   const openTask = (task: ManagedWorktreeTask) => {
     void onOpenTask(task.workspacePath, task.taskId, task.workspaceIdentity);
     onClose();
+  };
+
+  // 合并回当前分支（§3.13）：无冲突自动合并，结果按行内错误或成功提示反馈，列表重读后徽标自动更新。
+  const merge = async (worktree: ManagedWorktreeEntry) => {
+    if (busy) return;
+    setMergingPath(worktree.path);
+    setRowError(worktree.path, null);
+    try {
+      const result = await service.mergeWorktree({
+        projectId: project.id,
+        path: worktree.path,
+      });
+      if (result.ok) {
+        logger.info("[managed-worktree] 已合并回当前分支", {
+          path: worktree.path,
+          mode: result.mode,
+          commits: result.mergedCount,
+        });
+        toast(msg("mergedToast", { count: String(result.mergedCount) }));
+        await reload();
+      } else {
+        logger.warn("[managed-worktree] 合并被拒绝", {
+          path: worktree.path,
+          code: result.error.code,
+          detail: result.error.detail,
+        });
+        setRowError(worktree.path, describeMergeError(intl, result.error));
+      }
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      logger.warn("[managed-worktree] 合并 worktree 失败", { path: worktree.path, error: detail });
+      setRowError(worktree.path, { message: msg("error.generic"), detail });
+    } finally {
+      setMergingPath(null);
+    }
   };
 
   const confirmRemove = async () => {
@@ -433,7 +494,7 @@ export function ManagedWorktreesDialog({
           code: result.error.code,
           detail: result.error.detail,
         });
-        setRowError(target.path, describeRemoveError(intl, result.error));
+        setRowError(target.path, describeRemoveWorktreeError(intl, result.error));
       }
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
@@ -536,7 +597,9 @@ export function ManagedWorktreesDialog({
                     editor={editor}
                     pruning={pruningRoot === worktree.sourceRoot}
                     busy={busy}
+                    merging={mergingPath === worktree.path}
                     onOpenTask={openTask}
+                    onMerge={() => void merge(worktree)}
                     onDelete={() => setConfirming(worktree)}
                     onPrune={() => void prune(worktree)}
                   />

@@ -15,6 +15,12 @@ import { z } from "zod";
  */
 export const SAVED_WORKFLOW_FILE_EXTENSION = ".dwf.ts";
 
+/**
+ * 声明式工作流的扩展名。与 `.dwf.ts` 并列存放在同一目录，启动时编译为线性 dwf 脚本。
+ * 规格见 docs/design/v2/workflow-declarative.md。
+ */
+export const SAVED_WORKFLOW_DECLARATIVE_FILE_EXTENSION = ".workflow.yaml";
+
 /** 项目作用域的存放目录（相对会话工作目录）。 */
 export const SAVED_WORKFLOW_PROJECT_DIR = ".zcode/workflows";
 
@@ -113,6 +119,103 @@ export const SavedWorkflowMetaSchema = z
 
 export type SavedWorkflowMeta = z.infer<typeof SavedWorkflowMetaSchema>;
 
+/**
+ * 声明式工作流的一个步骤。skills 多选、model 可选；两者缺省时该步继承主 agent 配置。
+ * strict：用户会手改 YAML，错字必须被指出来而不是静默丢弃。
+ */
+export const DeclarativeWorkflowAcpSchema = z
+  .object({
+    backendId: z.string().min(1),
+    modelId: z.string().min(1).optional(),
+    thoughtLevel: z.string().min(1).optional(),
+    reasoningEffort: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((acp) => acp.thoughtLevel === undefined || acp.reasoningEffort === undefined, {
+    message: "thoughtLevel and reasoningEffort are mutually exclusive",
+    path: [],
+  });
+
+export const DeclarativeWorkflowStepSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    execution: z.enum(["subagent", "session"]).optional(),
+    backend: z.enum(["inherit", "native", "acp"]).optional(),
+    parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
+    prompt: z.string().min(1),
+    skills: z.array(z.string().min(1)).optional(),
+    model: z.string().min(1).optional(),
+    acp: DeclarativeWorkflowAcpSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (step) => {
+      if (step.execution === "session" && (step.model !== undefined || step.acp !== undefined))
+        return false;
+      if (step.model !== undefined && step.acp !== undefined) return false;
+      const backend = step.backend ?? (step.acp === undefined ? "native" : "acp");
+      if (backend === "inherit") return step.model === undefined && step.acp === undefined;
+      if (backend === "acp") return step.acp !== undefined;
+      return step.acp === undefined;
+    },
+    { message: "invalid execution/model/acp combination", path: [] },
+  );
+
+export type DeclarativeWorkflowStep = z.infer<typeof DeclarativeWorkflowStepSchema>;
+
+/**
+ * 声明式工作流定义（`.workflow.yaml` 的 YAML 体）。步骤名是 dwf actor 身份，
+ * 重名会让整个 run 失败，所以在这里挡住而不是留给运行时。缺省名「第N步」也参与
+ * 唯一性：显式名撞上另一步的缺省名同样是重名。
+ */
+export const DeclarativeWorkflowSchema = z
+  .object({
+    description: z.string().min(1),
+    whenToUse: z.string().min(1).optional(),
+    steps: z.array(DeclarativeWorkflowStepSchema).min(1),
+  })
+  .strict()
+  .refine(
+    (definition) => {
+      const names = definition.steps.map((step, index) => step.name ?? `第${index + 1}步`);
+      return new Set(names).size === names.length;
+    },
+    { message: "step names must be unique", path: ["steps"] },
+  )
+  .refine((definition) => definition.steps[0]?.parallelWithPrevious !== true, {
+    message: "the first workflow step cannot run in parallel",
+    path: ["steps", 0, "parallelWithPrevious"],
+  });
+
+export type DeclarativeWorkflow = z.infer<typeof DeclarativeWorkflowSchema>;
+
+/** 保存定义的格式。缺省（旧数据、旧投影）即脚本档。 */
+export const SavedWorkflowKindSchema = z.enum(["script", "declarative"]);
+
+export type SavedWorkflowKind = z.infer<typeof SavedWorkflowKindSchema>;
+
+/**
+ * 列表卡片的步骤摘要（docs/declarative-workflows.md「独立菜单」）：只带展示所需字段，
+ * prompt / 技能 / 思考级别不进 list 响应。声明式档才填；缺席（老数据）即退化渲染。
+ */
+export const SavedWorkflowStepSummarySchema = z
+  .object({
+    name: z.string().optional(),
+    execution: z.enum(["subagent", "session"]).optional(),
+    backend: z.enum(["inherit", "native", "acp"]).optional(),
+    model: z.string().optional(),
+    acp: z
+      .object({ backendId: z.string().min(1), modelId: z.string().optional() })
+      .strict()
+      .optional(),
+    parallelWithPrevious: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(1).max(1440).optional(),
+  })
+  .strict();
+
+export type SavedWorkflowStepSummary = z.infer<typeof SavedWorkflowStepSummarySchema>;
+
 /** 列表里的一行：元数据 + 落点，**不含脚本正文**（枚举不是读取）。 */
 export const SavedWorkflowEntrySchema = z
   .object({
@@ -122,6 +225,8 @@ export const SavedWorkflowEntrySchema = z
     args: SavedWorkflowArgsDeclarationSchema.optional(),
     scope: SavedWorkflowScopeSchema,
     path: z.string().min(1),
+    kind: SavedWorkflowKindSchema.optional(),
+    steps: z.array(SavedWorkflowStepSummarySchema).optional(),
   })
   .strict();
 

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
+import { ZCodePlusAccentBadge } from "@/components/ui/ZCodePlusAccentBadge.js";
+import { showsPlusLogoAccent } from "@/lib/appLogoAsset.js";
 
 interface RootStartupLoadingProps {
   label: string;
@@ -47,6 +49,13 @@ export function ZCodeStartupLogoBadge({
         className={size === "titlebar" ? "size-auto w-3.25" : "h-auto w-14"}
         animated={animated}
       />
+      {/* 尺寸必须用固定 px：标题栏 20px 壳配 10px 角标、启动页 96px 壳配 32px 角标。
+          百分比 width 在绝对定位的 SVG 上会随内在 viewBox 比例放大，压住 Z 字形。 */}
+      {showsPlusLogoAccent ? (
+        <ZCodePlusAccentBadge
+          className={size === "titlebar" ? "-right-1.5 -top-1.5 size-2.5" : "-right-2 -top-2 size-8"}
+        />
+      ) : null}
     </div>
   );
 }

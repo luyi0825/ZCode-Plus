@@ -13,7 +13,9 @@ export type SettingsSectionId =
   | "personalization"
   | "memory"
   | "plugin"
+  | "pluginStore"
   | "mcp"
+  | "acp"
   | "skill"
   | "plugins"
   | "projects"
@@ -85,6 +87,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "memory" ||
     value === "plugin" ||
     value === "mcp" ||
+    value === "acp" ||
     value === "skill" ||
     value === "plugins" ||
     value === "projects" ||
@@ -92,6 +95,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "shares" ||
     value === "usage" ||
     value === "subagents" ||
+    value === "pluginStore" ||
     value === "commands" ||
     value === "hooks" ||
     value === "workspaceFileSearch" ||
