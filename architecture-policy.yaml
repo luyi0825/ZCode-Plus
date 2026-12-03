@@ -2909,3 +2909,15 @@ exceptions:
     paths:
       - packages/ui/src/components/workflow-timeline/digest-window.ts
     reason: 运行卡的阶段窗口是 buildWorkflowTimeline 模型的纯函数投影（≤ 8 站全量，长流程保留当前组 + 前后各一组，失败 / 等待补全始终可见），不碰 React / DOM，也不维护第二份执行事实；目录与模块边界不变，接管整个 ui 未受管模块不在本次范围内。
+  - id: automation-task-notifications-unmanaged-new-file
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/hooks/useAutomationTaskNotifications.ts
+    reason: 会话定时发送（tier=session-delayed 一次性）执行完成 / 失败的桌面系统通知（session-scheduled-send.md「完成通知」，2026-12-02）：复用 useOffPeakTaskNotifications 的全局挂载 + 轮询边沿触发范式，权威结果仍由应用内胶囊回源，通知只做桌面可达性补偿，不新增状态 owner 或模块边界；接管整个 ui 未受管模块不在本次范围内。
+  - id: workflow-timeline-stock-render-parts
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/components/workflow-timeline/WorkflowTimelineStation.tsx
+      - packages/ui/src/components/workflow-timeline/WorkflowTimelineTracks.tsx
+      - packages/ui/src/components/workflow-timeline/timeline-frames.ts
+    reason: 横向时间线的存量渲染件（站头自 WorkflowTimeline 拆出共用 / 带的脊柱层 SVG / 补全框纯几何），首次提交在 2026-09-21~2026-10-10（open source 与 v3.15.1 导入），晚于 newFilesEnforcedSince 豁免线而按新文件计；仍由 WorkflowTimeline / WorkflowTimelineFills 引用，读同一份 timeline-model，不新增 owner、协议或跨层导入；接管整个 ui 未受管模块不在本次范围内。
