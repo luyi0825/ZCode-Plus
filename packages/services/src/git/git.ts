@@ -24,6 +24,8 @@ import type {
   GitPushResult,
   GitRefreshRequest,
   GitRefreshResult,
+  GitRepoCandidate,
+  GitRepoScanRequest,
   GitRepositoryRequest,
   GitRepositorySummary,
   GitWorkspaceRepositoryInfo,
@@ -35,6 +37,8 @@ import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IGitService {
   getRepositorySummary(params: GitRepositoryRequest): Promise<GitRepositorySummary>;
+  /** 审查中心「从项目导入」：directory 下一层含 .git 的子目录候选（纯 fs 预筛，不跑 git 子进程）。 */
+  listGitRepoCandidates(params: GitRepoScanRequest): Promise<GitRepoCandidate[]>;
   getWorkspaceRepositoryInfo(params: GitRepositoryRequest): Promise<GitWorkspaceRepositoryInfo>;
   getLocalBranches(params: GitRepositoryRequest): Promise<GitLocalBranchListResult>;
   getCommitGraph(params: GitCommitGraphRequest): Promise<GitCommitGraphResult>;

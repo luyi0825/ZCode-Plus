@@ -91,7 +91,7 @@ import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { formatBackgroundTaskElapsedLabel } from "@/BackgroundTaskElapsedLabel.js";
-import { GitActionMenu, GitActionMenuHost } from "@/GitActionMenu.js";
+import { GitActionMenu, GitActionMenuHost, GitActionReviewEntry } from "@/GitActionMenu.js";
 import { HostedGitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import { resolveGitBranchTriggerLabel } from "@/git-branch-switcher/display.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -1841,6 +1841,9 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
                   {files.length || props.gitDirtyFileCount || 0}
                 </span>
               </Button>
+              {/* 「发起代码评审」一级动作行（§3.2，2026-12-03 自 Git 中心下拉迁入）：
+                  点击先关胶囊浮层再开评审弹窗；插件门控 / 禁用态由组件内部处理。 */}
+              <GitActionReviewEntry onActivate={() => capsuleContext?.setOpen(null)} />
               {onRefreshGit ? (
                 <div data-testid="status-git-current-branch">
                   <HostedGitBranchSwitcher

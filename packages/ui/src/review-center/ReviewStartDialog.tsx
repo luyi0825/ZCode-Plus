@@ -3,10 +3,9 @@
 // config = 仓库 / 项目「编辑 CR」（保存为该作用域默认配置）。
 // 六项配置里 acp / model / thinking 目前落 runConfig 快照与配置存储（展示与下次默认），
 // 注入会话执行端待会话创建编排支持（§14 切片 5/6，见 useReviewSessionLauncher shortcut）。
-// 工作流 / 技能 / ACP 三个选择器的候选项全部来自 ZCode 真实数据（已保存工作流、
-// workspace 技能目录、ACP 注册表），不用原型词表；打开时拉取一次。
+// 工作流 / 技能 / ACP 候选与配置行展示件单源于 git-action-menu 模块（crRunOptions.tsx，
+// 2026-12-03 下沉：Git 中心评审对象选择器复用同一事实源），本文件只保留模型 / 思考档位。
 import { useEffect, useMemo, useState } from "react";
-import { ACP_AGENT_CATALOG } from "@zcode/shared";
 import type { CrConfig } from "./contract.js";
 import {
   Dialog,
@@ -19,105 +18,13 @@ import { Button } from "@/components/ui/button.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useAcpAgentModels } from "@/acp-composer-model/index.js";
-import { logger } from "@/logger.js";
 import { cn } from "@/components/lib/utils.js";
-
-/** 下拉候选项：value 落 CrConfig，label 为展示名。 */
-interface ReviewRunOption {
-  value: string;
-  label: string;
-}
-
-interface ReviewRunOptionsState {
-  skills: ReviewRunOption[];
-  workflows: ReviewRunOption[];
-  acp: ReviewRunOption[];
-  loading: boolean;
-}
-
-const EMPTY_RUN_OPTIONS: ReviewRunOptionsState = {
-  skills: [],
-  workflows: [],
-  acp: [],
-  loading: true,
-};
-
-/**
- * 打开期间拉取三类真实候选（每次打开重拉，保持与注册表/目录同步）：
- * - 技能：workspace 技能目录（不带 sessionId = 新草稿口径，与 Composer 同一 authority）。
- * - 工作流：目标目录项目档 + 全局档（全局名与项目档同名时以「（全局）」后缀区分）。
- * - ACP：内置目录 + 自定义注册 − 停用名单（与设置页、新建会话同一份 Host 注册表事实）。
- * 导出供批量 CR 弹窗复用同一候选事实源（BATCHCR-03 配置区同一口径）。
- */
-export function useReviewRunOptions(open: boolean, workspacePath: string): ReviewRunOptionsState {
-  const services = useServices();
-  const agentService = services.zcodeAgentService;
-  const [options, setOptions] = useState<ReviewRunOptionsState>(EMPTY_RUN_OPTIONS);
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    let cancelled = false;
-    setOptions(EMPTY_RUN_OPTIONS);
-    const patch = (partial: Partial<ReviewRunOptionsState>) => {
-      if (!cancelled) setOptions((current) => ({ ...current, ...partial }));
-    };
-    const warn = (scope: string, error: unknown) => {
-      logger.warn(`[review-start] ${scope}拉取失败`, {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    };
-    const workloads: Array<Promise<void>> = [
-      agentService
-        .getSkillReferenceCatalog({ workspacePath })
-        .then((catalog) =>
-          patch({
-            skills: catalog.skills.map((skill) => ({ value: skill.name, label: skill.name })),
-          }),
-        )
-        .catch((error: unknown) => warn("技能目录", error)),
-      Promise.all([
-        agentService.listSavedWorkflows({ workspacePath }),
-        agentService.listSavedWorkflows({ workspacePath, scope: "global" }),
-      ])
-        .then(([project, global]) =>
-          patch({
-            workflows: [
-              ...project.workflows.map((workflow) => ({
-                value: workflow.name,
-                label: workflow.name,
-              })),
-              ...global.workflows.map((workflow) => ({
-                value: workflow.name,
-                label: `${workflow.name}（全局）`,
-              })),
-            ],
-          }),
-        )
-        .catch((error: unknown) => warn("工作流列表", error)),
-      (async () => {
-        const disabled =
-          typeof agentService.listAcpAgentDisabledIds === "function"
-            ? await agentService.listAcpAgentDisabledIds().catch(() => [] as string[])
-            : [];
-        const custom =
-          typeof agentService.listCustomAcpAgents === "function"
-            ? await agentService.listCustomAcpAgents().catch(() => [])
-            : [];
-        patch({
-          acp: [...ACP_AGENT_CATALOG, ...custom]
-            .filter((agent) => !disabled.includes(agent.id))
-            .map((agent) => ({ value: agent.id, label: agent.displayName })),
-        });
-      })(),
-    ];
-    void Promise.allSettled(workloads).then(() => patch({ loading: false }));
-    return () => {
-      cancelled = true;
-    };
-  }, [agentService, open, workspacePath]);
-  return options;
-}
+import {
+  ConfigRow,
+  selectClass,
+  useReviewRunOptions,
+  type ReviewRunOption,
+} from "@/git-action-menu/index.js";
 
 export type ReviewHandlingMode = "fix" | "pub";
 export type ReviewDiffSourceId = "unstaged" | "staged" | "branch-comparison";
@@ -232,29 +139,6 @@ export function useReviewModelOptions(workspacePath: string, acp?: string): {
   }, [acpModels.configOptions, acpModels.effortLevels, acp]);
   return { modelOptions, thoughtOptions, modelHint };
 }
-
-function ConfigRow({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-lg border border-border/60 px-3 py-2">
-      <span className="w-16 flex-none text-ui-base text-foreground-subtle">{label}</span>
-      {children}
-      {hint ? (
-        <span className="ml-auto flex-none text-ui-xs text-foreground-subtlest">{hint}</span>
-      ) : null}
-    </div>
-  );
-}
-
-const selectClass =
-  "h-7 rounded-md border border-border bg-background px-2 text-ui-base text-foreground outline-none";
 
 function RadioRow({
   checked,

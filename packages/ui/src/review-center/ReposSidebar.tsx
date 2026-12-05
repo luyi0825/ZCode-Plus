@@ -2,7 +2,7 @@
 // + 添加仓库「+」）→ 搜索 / 只看标星 → 分组仓库卡（空组也显示，未分组段垫底）+ 外部评审记录。
 // 从 ReviewCenterPage 拆出（v7：原文件超行数上限）。过滤与分组纯函数随组件走；数据与动作由页面注入。
 import { useState } from "react";
-import { FolderPlus, Plus } from "lucide-react";
+import { FolderInput, FolderPlus, Plus } from "lucide-react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { RepoCard, ReviewNameDialog } from "./ReviewCenterLists.js";
 import type { ReviewRecord } from "./contract.js";
@@ -30,6 +30,8 @@ interface ReposSidebarProps {
   onNewGroupFor: (key: string, name: string | null) => void;
   /** v7.2 ADDREPO-01：打开添加仓库弹层（纯加仓库）。 */
   onAddRepo: () => void;
+  /** 2026-12-04：打开「从项目导入」弹层（扫描关联目录勾选批量添加）。 */
+  onImportRepos: () => void;
   onEditConfig: (group: ReviewRepoGroup) => void;
   onRemoveRepo: (group: ReviewRepoGroup) => void;
   onOpenExternalRecord: (record: ReviewRecord) => void;
@@ -54,6 +56,7 @@ export function ReposSidebar({
   onNewGroup,
   onNewGroupFor,
   onAddRepo,
+  onImportRepos,
   onEditConfig,
   onRemoveRepo,
   onOpenExternalRecord,
@@ -131,6 +134,16 @@ export function ReposSidebar({
         </button>
         <button
           type="button"
+          aria-label="从项目导入"
+          title="从项目导入（扫描关联目录批量添加）"
+          data-testid="review-center-import-repos"
+          className="flex h-6 w-6 flex-none items-center justify-center rounded text-foreground-subtlest hover:bg-hover hover:text-foreground"
+          onClick={onImportRepos}
+        >
+          <FolderInput className="size-4" />
+        </button>
+        <button
+          type="button"
           aria-label="添加仓库"
           title="添加仓库（粘贴仓库地址）"
           data-testid="review-center-add-repo"
@@ -198,7 +211,12 @@ export function ReposSidebar({
                     onSelect={() => onSelectRepo(group.key)}
                     onEditConfig={() => onEditConfig(group)}
                     onRemoveRepo={
-                      group.kind === "remote" && group.identity ? () => onRemoveRepo(group) : undefined
+                      // 修复：合并卡（本地克隆 + 注册表条目同身份，§7.4）此前无删除入口——
+                      // 纯远程卡必来自注册表，可直接移除；本地卡只有注册表条目并入在场
+                      // （remotePath 徽章有值）才可移除，纯本地探测仓库没有注册条目可删。
+                      group.identity && (group.kind === "remote" || group.remotePath)
+                        ? () => onRemoveRepo(group)
+                        : undefined
                     }
                   />
                 ))}

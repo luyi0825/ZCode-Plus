@@ -2548,7 +2548,6 @@ const enUS: Record<string, string> = {
   "git.actionMenu.trigger.ariaLabel": "Commit or push",
   "git.actionMenu.center.ariaLabel": "Git center menu",
   "git.actionMenu.center.groupChanges": "Changes",
-  "git.actionMenu.center.groupReview": "Review",
   "git.actionMenu.center.groupRepo": "Repository",
   "git.actionMenu.center.viewChanges": "View workspace changes",
   "git.actionMenu.center.viewBranchDiff": "View branch diff",
@@ -2557,7 +2556,7 @@ const enUS: Record<string, string> = {
   "git.actionMenu.center.pushBranch": "Push current branch",
   "git.actionMenu.review.dialog.title": "Start code review",
   "git.actionMenu.review.dialog.description":
-    "Pick the review scope and change source; a read-only review session will run in the background.",
+    "Pick the review scope and change source, and adjust the review config if needed; a read-only review session will run in the background.",
   "git.actionMenu.review.dialog.scopeLabel": "Scope",
   "git.actionMenu.review.dialog.scopeRepo": "Current repository",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
@@ -2569,6 +2568,21 @@ const enUS: Record<string, string> = {
   "git.actionMenu.review.source.staged": "Staged changes",
   "git.actionMenu.review.source.branch": "Branch diff",
   "git.actionMenu.review.dialog.confirm": "Start review",
+  "git.actionMenu.review.dialog.configLabel": "Review config",
+  "git.actionMenu.review.dialog.workflow": "Workflow",
+  "git.actionMenu.review.dialog.workflowBuiltin": "Built-in default (review)",
+  "git.actionMenu.review.dialog.skill": "Skill",
+  "git.actionMenu.review.dialog.skillNone": "None",
+  "git.actionMenu.review.dialog.skillHint": "Merged into the review input",
+  "git.actionMenu.review.dialog.acp": "ACP",
+  "git.actionMenu.review.dialog.acpBuiltin": "Built-in Agent",
+  "git.actionMenu.review.dialog.acpHint": "Session executor",
+  "git.actionMenu.review.dialog.customPrompt": "Custom prompt",
+  "git.actionMenu.review.dialog.customPromptPlaceholder":
+    "Focus on concurrency and auth; skip naming nits…",
+  "git.actionMenu.review.dialog.configHint":
+    "Config applies to this review only and is not saved; to change defaults, use 'Edit CR' on the repository card in Review Center.",
+  "git.actionMenu.review.dialog.optionsLoading": "Loading options…",
   "git.actionMenu.review.toast.launched": "Review started; check progress in the task list",
   "git.actionMenu.review.toast.noChanges":
     "No changes in the selected scope; no review session was created",

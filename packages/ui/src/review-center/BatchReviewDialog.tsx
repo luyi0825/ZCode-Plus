@@ -7,7 +7,9 @@ import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import type { PullRequestSummary, ReviewRecord } from "./contract.js";
-import { useReviewModelOptions, useReviewRunOptions } from "./ReviewStartDialog.js";
+import { useReviewModelOptions } from "./ReviewStartDialog.js";
+// 候选事实源 2026-12-03 下沉到 git-action-menu（Git 中心评审弹窗同源，§3.2）。
+import { useReviewRunOptions } from "@/git-action-menu/index.js";
 import type { CrConfig } from "./contract.js";
 
 /** 弹窗可选择的 MR（按仓库分组的投影；未加载的仓库 MR 列表为空 + loaded=false）。 */

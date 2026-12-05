@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import type {
+  CrConfig,
   GitChangeSourceId,
   GitCommitMessageConversationContext,
   GitIdentity,
@@ -904,9 +905,11 @@ function useGitActionMenuController({
       // Git 中心入口只有 diff 来源，主路径默认本地修复（§8.3 默认规则；MR 行内发起在审查中心）。
       // v7 §3.1c 分账：会话内发起带宿主会话 id（origin=session，归会话 tab）；
       // 无会话上下文的宿主不传（对象归属 fallback）。
+      // §3.2：选择器收集的 CR 配置（工作流 / 技能 / ACP / 自定义提示词）随本次发起生效。
       const result = await reviewLauncher.launch({
         ...request,
         handlingMode: "fix",
+        crConfig: request.config,
         ...(sessionId ? { originSessionId: sessionId } : {}),
       });
       if (result.ok) {
@@ -937,6 +940,44 @@ function useGitActionMenuController({
     setReviewDialogInitialScope(scopeKind);
     setReviewDialogOpen(true);
   }, []);
+
+  // §3.2：发起弹窗 CR 配置初值 = 仓库「编辑 CR」已存默认（repo 作用域按发起 workspace 匹配，
+  // 未配置回内置默认）。§8.3 的继承链在 Git 中心退化为单仓库条目（UI 只认 workspacePath，
+  // repoRoot 由服务端探测），字段级合并规则与审查中心 resolveCrConfig 保持同构；
+  // 早期版本曾把原型文案整串存进 workflow，读取时归一回内置 id「review」。
+  const loadDefaultCrConfig = useCallback(async (): Promise<CrConfig> => {
+    if (!reviewHistoryService) {
+      return { workflow: "review" };
+    }
+    try {
+      const entries = await reviewHistoryService.listCrConfigs();
+      const normalize = (value: string) => value.replace(/[\\/]+$/, "").toLowerCase();
+      const target = normalize(workspacePath);
+      const entry = entries.find(
+        (candidate) =>
+          candidate.scope.kind === "repo" && normalize(candidate.scope.repoRoot) === target,
+      );
+      const stored = entry?.config;
+      if (!stored) {
+        return { workflow: "review" };
+      }
+      return {
+        workflow:
+          stored.workflow && stored.workflow !== "内置默认（review）" ? stored.workflow : "review",
+        ...(stored.skill !== undefined ? { skill: stored.skill } : {}),
+        ...(stored.customPrompt !== undefined ? { customPrompt: stored.customPrompt } : {}),
+        ...(stored.acp !== undefined ? { acp: stored.acp } : {}),
+        ...(stored.model !== undefined ? { model: stored.model } : {}),
+        ...(stored.thinking !== undefined ? { thinking: stored.thinking } : {}),
+      };
+    } catch (error) {
+      logger.warn("[GitActionMenu] 仓库 CR 默认配置读取失败，按内置默认发起", {
+        workspacePath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { workflow: "review" };
+    }
+  }, [reviewHistoryService, workspacePath]);
 
   const actionAvailable = canUseGitActionMenu(gitSummary);
   const currentBranchLabel = useMemo(
@@ -1426,6 +1467,7 @@ function useGitActionMenuController({
     pushError,
     reviewDialogOpen,
     reviewDialogInitialScope,
+    loadDefaultCrConfig,
     refreshCommitDialogAfterBranchChange,
     closeCommitDialog,
     setCommitMessage,
@@ -1469,6 +1511,7 @@ export function GitActionMenuHost({ children, ...rest }: GitActionMenuHostProps)
     reviewDialogOpen,
     reviewDialogInitialScope,
     reviewScopeService,
+    loadDefaultCrConfig,
     openPushDialog,
     refreshCommitDialogAfterBranchChange,
     closeCommitDialog,
@@ -1542,6 +1585,7 @@ export function GitActionMenuHost({ children, ...rest }: GitActionMenuHostProps)
         workspacePath={workspacePath}
         project={null}
         reviewScopeService={reviewScopeService}
+        crConfigLoader={loadDefaultCrConfig}
         onConfirm={(request) => {
           void handleReviewConfirm(request);
         }}
@@ -1580,11 +1624,7 @@ export function GitActionMenu({
     triggerPending,
     primaryActionId,
     primaryActionDisabled,
-    reviewLauncherPending,
-    reviewPluginEnabled,
-    reviewScopeService,
     openPushDialog,
-    openReviewDialog,
     handlePrimaryAction,
     pushEnabled,
   } = controller;
@@ -1669,22 +1709,7 @@ export function GitActionMenu({
             {intl.formatMessage({ id: "git.actionMenu.center.viewBranchDiff" })}
           </DropdownMenuItem>
 
-          {reviewPluginEnabled ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>
-                {intl.formatMessage({ id: "git.actionMenu.center.groupReview" })}
-              </DropdownMenuLabel>
-              <DropdownMenuItem
-                disabled={reviewLauncherPending || !reviewScopeService}
-                onSelect={() => openReviewDialog("repo")}
-              >
-                <ScanSearchIcon className="size-4" />
-                {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
-              </DropdownMenuItem>
-            </>
-          ) : null}
-
+          {/* 「发起代码评审」已迁出下拉（§3.2）：入口在「文件变更」胶囊弹层的 GitActionReviewEntry。 */}
           <DropdownMenuSeparator />
           <DropdownMenuLabel>
             {intl.formatMessage({ id: "git.actionMenu.center.groupRepo" })}
@@ -1701,5 +1726,51 @@ export function GitActionMenu({
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+interface GitActionReviewEntryProps {
+  /** 点击后由宿主立即关闭所在浮层（状态行胶囊场景）；弹窗开闭另有 hostModalOpen 兜底约定。 */
+  onActivate?: () => void;
+  className?: string;
+}
+
+/**
+ * 「发起代码评审」一级动作行（§3.2，2026-12-03 迁移）：渲染在「文件变更」胶囊弹层内，
+ * 替代原 GitActionMenu 下拉评审组（避免双入口重复）。必须渲染在 GitActionMenuHost 内，
+ * 对话框状态在宿主层——弹层随点击关闭不会中断发起流程。
+ */
+export function GitActionReviewEntry({ onActivate, className }: GitActionReviewEntryProps) {
+  const controller = useContext(GitActionMenuContext);
+  const { intl } = useZCodeIntl();
+  if (!controller) {
+    return null;
+  }
+  // 与原菜单项同一门控：CR 插件未启用不渲染（§3.4），发起中禁用防重复。
+  const { reviewLauncherPending, reviewPluginEnabled, reviewScopeService, openReviewDialog } =
+    controller;
+  if (!reviewPluginEnabled) {
+    return null;
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={reviewLauncherPending || !reviewScopeService}
+      aria-label={intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
+      className={cn(
+        "h-8 w-full justify-start gap-2 rounded-lg border-0 px-2 text-left text-ui-base",
+        className,
+      )}
+      onClick={() => {
+        onActivate?.();
+        openReviewDialog("repo");
+      }}
+    >
+      <ScanSearchIcon className="size-4" />
+      <span className="min-w-0 flex-1 text-left">
+        {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
+      </span>
+    </Button>
   );
 }

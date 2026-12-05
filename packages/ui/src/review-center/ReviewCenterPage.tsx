@@ -34,6 +34,8 @@ import { useReviewSessionLauncher } from "@/git-action-menu/index.js";
 import { ReviewCenterDialogs } from "./ReviewCenterDialogs.js";
 import { ReviewCenterDetailArea } from "./ReviewCenterDetailArea.js";
 import { useReviewBatch } from "./useReviewBatch.js";
+import { useRepoImport } from "./useRepoImport.js";
+import { useWorktreeMerge } from "./useWorktreeMerge.js";
 import { useSessionProjectOptions } from "./useSessionProjectOptions.js";
 import { ReviewFixDialog } from "./ReviewFixDialog.js";
 import { ReviewIssueDialog } from "./ReviewIssueDialog.js";
@@ -46,7 +48,6 @@ import type {
   ReviewFinding,
   ReviewRecord,
 } from "./contract.js";
-import type { ReviewWorktreeItem } from "./useReviewWorktrees.js";
 
 /**
  * 审查中心（docs/git/code-review-menu-design.md §3，v7.2）：仓库 / worktree / 会话三 tab，
@@ -89,8 +90,6 @@ export function ReviewCenterPage({
   } = worktrees;
   // 会话 tab 选中记录（单记录详情视图；不进对象聚合，分账 §3.1c）。
   const [sessionRecord, setSessionRecord] = useState<ReviewRecord | null>(null);
-  // worktree 详情合并编排进行中（§3.1b：合并期间按钮 pending 防重复）。
-  const [worktreeMergePending, setWorktreeMergePending] = useState(false);
   const fixLauncher = useReviewFixLauncher({
     agentService: services.zcodeAgentService,
     workspacePath,
@@ -118,14 +117,6 @@ export function ReviewCenterPage({
   // v7.2 项目优先导航：worktree / 会话左列选中的项目（点项目 → 右列内容）。
   const [selectedWorktreeProjectId, setSelectedWorktreeProjectId] = useState<string | null>(null);
   const [selectedSessionProject, setSelectedSessionProject] = useState<string | null>(null);
-  // v7.2 合并冲突二选一（WT-AIMERGE-01）：冲突现场信息 + AI 合并进行中的 worktree 路径。
-  const [mergeConflict, setMergeConflict] = useState<{
-    item: ReviewWorktreeItem;
-    branchName: string;
-    targetBranch: string;
-    conflictFiles?: string[];
-  } | null>(null);
-  const [mergePendingPath, setMergePendingPath] = useState<string | null>(null);
   // v7.2 仓库分组折叠状态（组名 → 折叠）；未分组段不折叠。
   const [collapsedRepoGroups, setCollapsedRepoGroups] = useState<Record<string, boolean>>({});
 
@@ -309,95 +300,18 @@ export function ReviewCenterPage({
     [onOpenSession],
   );
 
-  /** worktree 合并（项目列表卡与详情合并条同一编排）：冲突弹二选一，成功刷新列表。 */
-  const runWorktreeMerge = useCallback(
-    async (item: ReviewWorktreeItem) => {
-      setMergePendingPath(item.path);
-      try {
-        const result = await mergeWorktreeService(item.projectId, item.path);
-        if (result.ok) {
-          setNotice("合并完成（worktree 保留，按 worktree 管理规则自行删除）");
-          await reloadProjectWorktrees(item.projectId);
-          await refreshCenter();
-          return;
-        }
-        if (result.conflict) {
-          // WT-AIMERGE-01：冲突二选一弹窗（放弃 / 让 AI 合并）。
-          setMergeConflict({
-            item,
-            branchName: item.branchName ?? item.bucket,
-            targetBranch: item.mergeTargetBranch ?? "main",
-            ...(result.conflictFiles?.length ? { conflictFiles: result.conflictFiles } : {}),
-          });
-          return;
-        }
-        setNotice(`合并失败：${result.message}`);
-      } finally {
-        setMergePendingPath(null);
-      }
-    },
-    [mergeWorktreeService, reloadProjectWorktrees, refreshCenter],
-  );
-
-  /** 详情合并条入口（页面统一编排）：优先命中项目列表里的条目；列表快照缺失时按对象反查
-   *  项目回退同一编排。冲突结构化返回 → 二选一弹窗（WT-AIMERGE-01）。 */
-  const mergeWorktreeFromDetail = useCallback(
-    (obj: Extract<ReviewObject, { kind: "worktree" }>) => {
-      const item = activeWorktreeItems.find(
-        (candidate) => candidate.path === obj.worktreePath,
-      );
-      if (item) {
-        setWorktreeMergePending(true);
-        void runWorktreeMerge(item).finally(() => setWorktreeMergePending(false));
-        return;
-      }
-      const fallbackProjectId = worktreeProjectIdOf(obj.worktreePath);
-      if (!fallbackProjectId) {
-        setNotice("未找到该 worktree 所属项目，无法合并");
-        return;
-      }
-      setWorktreeMergePending(true);
-      void mergeWorktreeService(fallbackProjectId, obj.worktreePath)
-        .then(async (result) => {
-          if (result.ok) {
-            setNotice("合并完成（worktree 保留，按 worktree 管理规则自行删除）");
-            if (selectedWorktreeProjectId) {
-              await reloadProjectWorktrees(selectedWorktreeProjectId);
-            }
-            await refreshCenter();
-            return;
-          }
-          if (result.conflict) {
-            setMergeConflict({
-              item: {
-                projectId: fallbackProjectId,
-                path: obj.worktreePath,
-                sourceRoot: obj.sourceRepoRoot ?? "",
-                bucket: "",
-                branchName: obj.branch ?? null,
-                dirty: null,
-                mergeTargetBranch: obj.baseRef,
-                ahead: 1,
-              },
-              branchName: obj.branch ?? obj.name,
-              targetBranch: obj.baseRef,
-            });
-            return;
-          }
-          setNotice(`合并失败：${result.message}`);
-        })
-        .finally(() => setWorktreeMergePending(false));
-    },
-    [
-      activeWorktreeItems,
-      mergeWorktreeService,
-      reloadProjectWorktrees,
-      refreshCenter,
-      runWorktreeMerge,
-      selectedWorktreeProjectId,
-      worktreeProjectIdOf,
-    ],
-  );
+  /** worktree 合并编排（WT-AIMERGE-01）收口在 useWorktreeMerge：冲突二选一 / AI 合并 / pending。
+   *  从页面拆出（架构门禁 max-file-lines），状态与回调整包消费（exhaustive-deps 口径同 batch）。 */
+  const merge = useWorktreeMerge({
+    mergeWorktree: mergeWorktreeService,
+    startAiMerge: startAiMergeService,
+    loadProjectWorktrees: reloadProjectWorktrees,
+    refreshCenter,
+    setNotice,
+    activeWorktreeItems,
+    selectedWorktreeProjectId,
+    worktreeProjectIdOf,
+  });
 
   // 批量 CR 编排（BATCHCR-01~03）：弹窗开关 / 逐 MR 发起循环收口在 useReviewBatch。
   const batch = useReviewBatch({
@@ -408,6 +322,12 @@ export function ReviewCenterPage({
     toastLaunched: intl.formatMessage({ id: "git.actionMenu.review.toast.launched" }),
     setNotice,
     ensureRepoData: (repoKey) => center.ensureRepoData(repoKey),
+  });
+
+  // 从项目导入仓库（2026-12-04）：扫描勾选批量加入注册表；完成后整页刷新让新卡出现。
+  const repoImport = useRepoImport({
+    registeredRepos: center.registeredRepos,
+    onImportDone: refreshCenter,
   });
 
   if (!center.available) {
@@ -523,6 +443,7 @@ export function ReviewCenterPage({
                 if (name) void center.setRepoGroup(key, name);
               }}
               onAddRepo={() => startFlow.setLinkOpen(true)}
+              onImportRepos={() => void repoImport.openImport()}
               onEditConfig={(group) =>
                 // §7.4：合并卡（本地卡带 identity）配置作用域优先仓库身份 remote-repo，
                 // 与发起弹窗同一继承键；纯本地仓库仍落路径作用域。
@@ -534,9 +455,12 @@ export function ReviewCenterPage({
                 )
               }
               onRemoveRepo={(group) => {
-                if (group.kind === "remote" && group.identity) {
-                  void center.removeRepo(group.identity);
-                }
+                // 合并卡（local+identity）也走这里：语义 = 只删注册表条目，本地卡保留。
+                // 失败经 notice 呈现（修复：此前 void 吞错，旧 Host / 写盘失败静默）。
+                if (!group.identity) return;
+                void center.removeRepo(group.identity).then((result) => {
+                  if (!result.ok) setNotice(`移除仓库失败：${result.message ?? "未知错误"}`);
+                });
               }}
               onOpenExternalRecord={openExternalRecord}
             />
@@ -636,10 +560,11 @@ export function ReviewCenterPage({
                 }))
               }
               onOpenIssue={setIssueFinding}
-              {...(detailObj.kind === "worktree" ? { onMergeWorktree: mergeWorktreeFromDetail } : {})}
+              {...(detailObj.kind === "worktree" ? { onMergeWorktree: merge.mergeWorktreeFromDetail } : {})}
               worktreeMergePending={
-                worktreeMergePending ||
-                mergePendingPath === (detailObj.kind === "worktree" ? detailObj.worktreePath : "")
+                merge.worktreeMergePending ||
+                merge.mergePendingPath ===
+                  (detailObj.kind === "worktree" ? detailObj.worktreePath : "")
               }
               onBack={() => setDetailObj(null)}
             />
@@ -669,7 +594,7 @@ export function ReviewCenterPage({
               loading={worktrees.loadingProjects[activeWorktreeProject.projectId]}
               records={center.records}
               runningSessionIds={runningSessionIds}
-              mergePendingPath={mergePendingPath}
+              mergePendingPath={merge.mergePendingPath}
               onSelectWorktree={(item) => {
                 setSessionRecord(null);
                 void openObject(worktreeObjectOf(item));
@@ -678,7 +603,7 @@ export function ReviewCenterPage({
                 setSessionRecord(null);
                 startFlow.openStartDialogFor(worktreeObjectOf(item));
               }}
-              onMergeWorktree={(item) => void runWorktreeMerge(item)}
+              onMergeWorktree={(item) => void merge.runWorktreeMerge(item)}
               onJumpRunningSession={jumpToSession}
             />
           ) : mode === "sessions" && selectedSessionProject ? (
@@ -757,33 +682,14 @@ export function ReviewCenterPage({
         )}
         defaultBatchSessionProject={defaultSessionProjectFor(activeRepo?.workspacePath)}
         batch={batch}
+        repoImport={repoImport}
         batchRecords={center.records}
         batchRunningSessionIds={runningSessionIds}
-        mergeConflict={mergeConflict}
-        mergePendingPath={mergePendingPath}
-        onMergeAbort={() => {
-          // 放弃合并：退出弹窗，worktree 原样保留（用户自行处理冲突分支）。
-          setMergeConflict(null);
-          setNotice("已放弃合并；worktree 未做任何改动");
-        }}
-        onMergeAi={(prompt) => {
-          const item = mergeConflict?.item;
-          const targetBranch = mergeConflict?.targetBranch;
-          if (!item || !targetBranch) return;
-          setMergePendingPath(item.path);
-          void startAiMergeService(item.projectId, item.path, targetBranch, prompt)
-            .then((result) => {
-              setMergeConflict(null);
-              if (result.ok) {
-                setNotice("AI 合并已启动：在隔离合并现场新开窗口解决冲突，完成后经会话状态行胶囊「完成合入」");
-                if (item.projectId) void reloadProjectWorktrees(item.projectId);
-              } else {
-                setNotice(`AI 合并启动失败：${result.message}`);
-              }
-            })
-            .finally(() => setMergePendingPath(null));
-        }}
-        onMergeClose={() => setMergeConflict(null)}
+        mergeConflict={merge.mergeConflict}
+        mergePendingPath={merge.mergePendingPath}
+        onMergeAbort={merge.abortMerge}
+        onMergeAi={merge.runAiMerge}
+        onMergeClose={merge.closeMergeConflict}
       />
     </div>
   );

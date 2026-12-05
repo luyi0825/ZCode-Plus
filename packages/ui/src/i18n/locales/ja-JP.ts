@@ -2131,7 +2131,6 @@ const jaJP: Record<string, string> = {
   "git.actionMenu.trigger.ariaLabel": "コミットまたはプッシュ",
   "git.actionMenu.center.ariaLabel": "Git センターメニュー",
   "git.actionMenu.center.groupChanges": "変更",
-  "git.actionMenu.center.groupReview": "レビュー",
   "git.actionMenu.center.groupRepo": "リポジトリ",
   "git.actionMenu.center.viewChanges": "ワークスペースの変更を表示",
   "git.actionMenu.center.viewBranchDiff": "ブランチの差分を表示",
@@ -2140,7 +2139,7 @@ const jaJP: Record<string, string> = {
   "git.actionMenu.center.pushBranch": "現在のブランチをプッシュ",
   "git.actionMenu.review.dialog.title": "コードレビューを開始",
   "git.actionMenu.review.dialog.description":
-    "レビュー範囲と変更ソースを選択すると、バックグラウンドで読み取り専用のレビューセッションを作成します。",
+    "レビュー範囲と変更ソースを選択し、必要に応じてレビュー設定を調整します。バックグラウンドで読み取り専用のレビューセッションを作成します。",
   "git.actionMenu.review.dialog.scopeLabel": "レビュー範囲",
   "git.actionMenu.review.dialog.scopeRepo": "現在のリポジトリ",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
@@ -2152,6 +2151,21 @@ const jaJP: Record<string, string> = {
   "git.actionMenu.review.source.staged": "ステージ済みの変更",
   "git.actionMenu.review.source.branch": "ブランチ差分",
   "git.actionMenu.review.dialog.confirm": "レビュー開始",
+  "git.actionMenu.review.dialog.configLabel": "レビュー設定",
+  "git.actionMenu.review.dialog.workflow": "ワークフロー",
+  "git.actionMenu.review.dialog.workflowBuiltin": "内蔵デフォルト（review）",
+  "git.actionMenu.review.dialog.skill": "スキル",
+  "git.actionMenu.review.dialog.skillNone": "使用しない",
+  "git.actionMenu.review.dialog.skillHint": "レビューの最初の入力に統合",
+  "git.actionMenu.review.dialog.acp": "ACP",
+  "git.actionMenu.review.dialog.acpBuiltin": "内蔵 Agent",
+  "git.actionMenu.review.dialog.acpHint": "セッション実行環境",
+  "git.actionMenu.review.dialog.customPrompt": "カスタムプロンプト",
+  "git.actionMenu.review.dialog.customPromptPlaceholder":
+    "並行処理と認可を重点確認、命名の細かい指摘は除外…",
+  "git.actionMenu.review.dialog.configHint":
+    "設定は今回のレビューのみ有効で保存されません。既定値の変更はレビューセンターのリポジトリカード「CR を編集」から。",
+  "git.actionMenu.review.dialog.optionsLoading": "候補を読み込み中…",
   "git.actionMenu.review.toast.launched":
     "レビューを開始しました。タスクリストから進行状況を確認できます",
   "git.actionMenu.review.toast.noChanges":

@@ -15,6 +15,13 @@ export {
   getCurrentSessionFilePaths,
 } from "./currentSessionFileScope.js";
 export { ReviewTargetDialog } from "./ReviewTargetDialog.js";
+// CR 发起配置的候选事实源与配置行展示件（review-center 发起 / 批量弹窗复用同一份，§3.2）。
+export {
+  ConfigRow,
+  selectClass,
+  useReviewRunOptions,
+  type ReviewRunOption,
+} from "./crRunOptions.js";
 export {
   useReviewSessionLauncher,
   type ReviewLaunchRequest,

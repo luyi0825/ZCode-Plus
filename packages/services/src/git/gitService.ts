@@ -1,3 +1,4 @@
+import { readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type {
   GitBranchComparison,
@@ -5,6 +6,7 @@ import type {
   GitDiffTextBatchResultItem,
   GitFileChange,
   GitChangeSectionId,
+  GitRepoCandidate,
 } from "@zcode/shared";
 import { isPathInWorkspaceScope, normalizeGitPath, toWorkspaceRelativeGitPath } from "./config.js";
 import { filterCommitMessageFilesByCurrentSession } from "./commitMessageFileScope.js";
@@ -183,6 +185,27 @@ export function createGitService(options?: {
     async getRepositorySummary(params) {
       const status = await repo.getStatus(params.workspacePath);
       return status.summary;
+    },
+
+    // 「从项目导入」扫描：纯 fs 预筛（子目录含 .git 文件/目录即候选，worktree 的 .git 是文件也算），
+    // 不跑 git 子进程保证亚秒返回；候选真伪与身份由调用方用 getRepositorySummary / resolveRepoIdentity 复核。
+    async listGitRepoCandidates(params) {
+      const entries = await readdir(params.directory, { withFileTypes: true });
+      const candidates = await Promise.all(
+        entries
+          .filter((entry) => entry.isDirectory() && entry.name !== ".git")
+          .map(async (entry) => {
+            const path = resolve(params.directory, entry.name);
+            try {
+              await stat(resolve(path, ".git"));
+              return { name: entry.name, path } satisfies GitRepoCandidate;
+            } catch {
+              // 无 .git 的普通目录不是仓库候选。
+              return null;
+            }
+          }),
+      );
+      return candidates.filter((candidate): candidate is GitRepoCandidate => candidate !== null);
     },
 
     async getWorkspaceRepositoryInfo(params) {

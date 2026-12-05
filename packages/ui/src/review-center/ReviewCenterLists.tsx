@@ -193,7 +193,8 @@ export function RepoCard({
                     onRemoveRepo();
                   }}
                 >
-                  移除仓库
+                  {/* 合并卡只删注册表条目，本地卡保留——文案如实区分，避免误解为删整卡。 */}
+                  {group.kind === "remote" ? "移除仓库" : "移除添加的仓库"}
                 </button>
               ) : null}
             </div>

@@ -2107,7 +2107,6 @@ const ruRU: Record<string, string> = {
   "git.actionMenu.trigger.ariaLabel": "Коммит или push",
   "git.actionMenu.center.ariaLabel": "Меню Git-центра",
   "git.actionMenu.center.groupChanges": "Изменения",
-  "git.actionMenu.center.groupReview": "Ревью",
   "git.actionMenu.center.groupRepo": "Репозиторий",
   "git.actionMenu.center.viewChanges": "Показать изменения рабочего пространства",
   "git.actionMenu.center.viewBranchDiff": "Показать разницу веток",
@@ -2116,7 +2115,7 @@ const ruRU: Record<string, string> = {
   "git.actionMenu.center.pushBranch": "Отправить текущую ветку",
   "git.actionMenu.review.dialog.title": "Запустить ревью кода",
   "git.actionMenu.review.dialog.description":
-    "Выберите область и источник изменений; в фоне будет создана сессия ревью только для чтения.",
+    "Выберите область и источник изменений, при необходимости настройте конфигурацию ревью; в фоне будет создана сессия ревью только для чтения.",
   "git.actionMenu.review.dialog.scopeLabel": "Область",
   "git.actionMenu.review.dialog.scopeRepo": "Текущий репозиторий",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
@@ -2129,6 +2128,21 @@ const ruRU: Record<string, string> = {
   "git.actionMenu.review.source.staged": "Проиндексированные изменения",
   "git.actionMenu.review.source.branch": "Разница веток",
   "git.actionMenu.review.dialog.confirm": "Начать ревью",
+  "git.actionMenu.review.dialog.configLabel": "Конфигурация ревью",
+  "git.actionMenu.review.dialog.workflow": "Рабочий процесс",
+  "git.actionMenu.review.dialog.workflowBuiltin": "Встроенный по умолчанию (review)",
+  "git.actionMenu.review.dialog.skill": "Навык",
+  "git.actionMenu.review.dialog.skillNone": "Не использовать",
+  "git.actionMenu.review.dialog.skillHint": "Добавляется в первый ввод ревью",
+  "git.actionMenu.review.dialog.acp": "ACP",
+  "git.actionMenu.review.dialog.acpBuiltin": "Встроенный агент",
+  "git.actionMenu.review.dialog.acpHint": "Исполнитель сессии",
+  "git.actionMenu.review.dialog.customPrompt": "Свой промпт",
+  "git.actionMenu.review.dialog.customPromptPlaceholder":
+    "Фокус на конкурентности и аутентификации; без мелких замечаний по именованию…",
+  "git.actionMenu.review.dialog.configHint":
+    "Конфигурация действует только для этого ревью и не сохраняется; изменить значения по умолчанию можно через «Изменить CR» на карточке репозитория в центре ревью.",
+  "git.actionMenu.review.dialog.optionsLoading": "Загрузка вариантов…",
   "git.actionMenu.review.toast.launched": "Ревью запущено; ход выполнения смотрите в списке задач",
   "git.actionMenu.review.toast.noChanges":
     "В выбранной области нет изменений; сессия ревью не создана",

@@ -9,6 +9,7 @@
 ## 不变量
 
 - 记录、草稿、findingId 的唯一所有者是 Host 服务（`IReviewHistoryService`）；页面只做投影，不缓存第二份事实。
+- 按仓库左列的唯一事实源是仓库注册表（2026-12-04 裁决）：列表 = 用户添加的清单，本地探测只用于身份合并点亮本地处理能力（`reviewCenterModel.buildRepoGroups` 纯函数组装），不自动立卡。
 - 发现项只从评审会话消息回填一次：`record.findings` 非空就不再解析（幂等）。
 - 评论发布永远由人确认；发布成功后才删草稿，失败保留可重试。
 - 发布链路只在桌面本机 base attachment 注册（`reviewCollaborationServices`）；web / 远程显示不可用说明，不伪造空列表。

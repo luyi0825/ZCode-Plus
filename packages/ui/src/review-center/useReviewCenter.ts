@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { textFromZCodeMessageParts } from "@zcode/shared";
-import { pullRequestRepoKey } from "@zcode/shared";
 import { extractAssistantCodeComments } from "@/lib/assistantCodeComment.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useReviewMrActions } from "./useReviewMrActions.js";
+import { useRepoRegistryActions } from "./useRepoRegistry.js";
+import { buildRepoGroups } from "./reviewCenterModel.js";
+import type { ReviewRepoGroup } from "./reviewCenterModel.js";
 import type {
   CommentAnchor,
   CrConfigEntry,
@@ -31,29 +33,8 @@ import type {
  */
 export const EXTERNAL_REVIEW_SCOPE = "external";
 
-/** 按仓库左列卡（本地探测 + 远程注册表，§3.1）。 */
-export interface ReviewRepoGroup {
-  key: string;
-  kind: "local" | "remote";
-  name: string;
-  /** 本地 = workspacePath；远程 = hostname 前缀 + owner/repo 展示路径。 */
-  path: string;
-  /** 本地仓库身份键。 */
-  repoRoot?: string;
-  workspacePath?: string;
-  /** 仓库身份：远程卡来自注册表；本地卡来自推送远程解析（§7.4 匹配）。 */
-  identity?: PullRequestRepoIdentity;
-  /** 本地命中克隆时补充的身份展示路径（hostname/owner/repo），渲染用；path 仍是本地磁盘路径。 */
-  remotePath?: string;
-  isDirty?: boolean;
-  starred?: boolean;
-  prs: PullRequestSummary[];
-  /** MR 列表已加载过（本会话内存续用；刷新/重新打开不闪空）。 */
-  prsLoaded?: boolean;
-  /** MR 列表加载中（点谁加载谁，LAZY-01）；与 prsLoaded 互斥使用。 */
-  prsLoading?: boolean;
-  prError?: string;
-}
+// ReviewRepoGroup 下沉 reviewCenterModel.ts（useRepoRegistry 拆分断环），原地 re-export 保持既有 import 路径。
+export type { ReviewRepoGroup };
 
 /** MR 动作（评论 / resolve / 发布）的定位参数：本地走 cwd，远程走 identity。 */
 export interface PullRequestLocation {
@@ -91,7 +72,7 @@ export interface UseReviewCenterResult {
     url: string;
     label?: string;
   }) => Promise<{ ok: boolean; message?: string }>;
-  removeRepo: (repo: PullRequestRepoIdentity) => Promise<void>;
+  removeRepo: (repo: PullRequestRepoIdentity) => Promise<{ ok: boolean; message?: string }>;
   listCrConfigs: () => Promise<CrConfigEntry[]>;
   saveCrConfig: (
     scope: CrConfigScope,
@@ -140,11 +121,6 @@ export interface UseReviewCenterResult {
   listCommentFixes: (location: PullRequestLocation) => Promise<Record<string, GitCommentFix>>;
   saveCommentFix: (location: PullRequestLocation, fix: GitCommentFix) => Promise<void>;
   loadMrFiles: (location: PullRequestLocation) => Promise<PullRequestFileSnapshot[]>;
-}
-
-function repoName(workspacePath: string): string {
-  const parts = workspacePath.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? workspacePath;
 }
 
 /**
@@ -281,82 +257,12 @@ export function useReviewCenter(params: {
         }),
       );
       // 已加载的 MR 列表跨刷新续用（同 key 内存续用，刷新/发起评审后的 refresh 不闪空）。
-      const previousByKey = new Map(repoGroups.map((group) => [group.key, group]));
-      const localGroups: ReviewRepoGroup[] = [];
-      const seenRepoRoots = new Set<string>();
-      for (const probe of probed) {
-        if (!probe || seenRepoRoots.has(probe.summary.repoRoot)) continue;
-        seenRepoRoots.add(probe.summary.repoRoot);
-        const key = `local:${probe.summary.repoRoot}`;
-        const previous = previousByKey.get(key);
-        localGroups.push({
-          key,
-          kind: "local",
-          name: repoName(probe.summary.repoRoot),
-          // 修复：仓库卡代表整个仓库，工作区取 repoRoot。探测入口可能是项目子目录（如 packages/server），
-          // Git 面板会按 workspaceInRepoPath 过滤，导致仓库根目录的改动在「代码变更」里看不到。
-          path: probe.summary.repoRoot,
-          repoRoot: probe.summary.repoRoot,
-          workspacePath: probe.summary.repoRoot,
-          ...(probe.identity ? { identity: probe.identity } : {}),
-          isDirty: probe.summary.isDirty,
-          // MR 列表懒加载：沿用上一轮已加载数据（如有），否则等选中时加载（prsLoaded=false）。
-          ...(previous?.prsLoaded
-            ? {
-                prs: previous.prs,
-                prsLoaded: true,
-                ...(previous.prError ? { prError: previous.prError } : {}),
-              }
-            : { prs: [] }),
-        });
-      }
-      setRepoGroups(localGroups);
-      setLoading(false);
-
+      // 组装规则下沉 reviewCenterModel.buildRepoGroups 纯函数（2026-12-04 裁决：列表 =
+      // 「我添加的清单」，纯本地仓库不立卡），验收用例可直测核心规则（IMPORT-01）。
       const registered = historyService ? await historyService.listRegisteredRepos() : [];
       setRegisteredRepos(registered);
-      // 远程注册表（S4）：免 clone 卡秒出；MR 列表同样按需加载（选中时走 --repo API）。
-      // §7.4 合并只看身份（含 hostname）：按需加载模型下两份 MR 列表不再同时在场，
-      // 不做健康对账；本地卡在场的同身份仓库一律并入本地卡（修复能力随本地检出点亮）。
-      for (const entry of registered) {
-        const key = `remote:${pullRequestRepoKey(entry.identity)}`;
-        const previous = previousByKey.get(key);
-        setRepoGroups((prev) => {
-          const matchedLocal = prev.find(
-            (group) =>
-              group.kind === "local" &&
-              group.identity !== undefined &&
-              pullRequestRepoKey(group.identity) === pullRequestRepoKey(entry.identity),
-          );
-          if (matchedLocal) {
-            return prev.map((group) =>
-              group.key === matchedLocal.key
-                ? {
-                    ...group,
-                    remotePath: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
-                  }
-                : group,
-            );
-          }
-          const remoteGroup: ReviewRepoGroup = {
-            key,
-            kind: "remote",
-            name: entry.label ?? entry.identity.repo,
-            path: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
-            identity: entry.identity,
-            ...(previous?.prsLoaded
-              ? {
-                  prs: previous.prs,
-                  prsLoaded: true,
-                  ...(previous.prError ? { prError: previous.prError } : {}),
-                }
-              : { prs: [] }),
-          };
-          return prev.some((group) => group.key === key)
-            ? prev.map((group) => (group.key === key ? remoteGroup : group))
-            : [...prev, remoteGroup];
-        });
-      }
+      setRepoGroups(buildRepoGroups({ probed, registered, previousGroups: repoGroups }));
+      setLoading(false);
     } catch (thrown) {
       setError(thrown instanceof Error ? thrown.message : String(thrown));
       setLoading(false);
@@ -455,50 +361,11 @@ export function useReviewCenter(params: {
     }
   }, [historyService]);
 
-  const addRepoByUrl = useCallback(
-    async (input: { url: string; label?: string }) => {
-      if (!historyService) {
-        return { ok: false, message: "当前 Host 未提供评审服务" };
-      }
-      // 解析复用 shared parseReviewUrl（UI import 自 contract 层）。
-      const { parseReviewUrl } = await import("./contract.js");
-      const parsed = parseReviewUrl(input.url);
-      if (parsed.kind !== "repository" && parsed.kind !== "pull-request") {
-        return { ok: false, message: "链接无法识别为仓库" };
-      }
-      const identity: PullRequestRepoIdentity = {
-        host: parsed.platform === "github" ? "github" : "gitlab",
-        ...(parsed.host !== "github.com" && parsed.host !== "gitlab.com"
-          ? { hostname: parsed.host }
-          : {}),
-        owner: parsed.owner,
-        repo: parsed.repo,
-      };
-      try {
-        await historyService.addRegisteredRepo({
-          repo: identity,
-          ...(input.label ? { label: input.label } : {}),
-        });
-        await loadRegisteredRepos();
-        return { ok: true };
-      } catch (thrown) {
-        return {
-          ok: false,
-          message: thrown instanceof Error ? thrown.message : String(thrown),
-        };
-      }
-    },
-    [historyService, loadRegisteredRepos],
-  );
-
-  const removeRepo = useCallback(
-    async (repo: PullRequestRepoIdentity) => {
-      if (!historyService) return;
-      await historyService.removeRegisteredRepo({ repo });
-      await loadRegisteredRepos();
-    },
-    [historyService, loadRegisteredRepos],
-  );
+  // 注册表动作（添加 / 移除）拆在 useRepoRegistry.ts（本文件超架构行数上限）；状态所有权仍在此。
+  const { addRepoByUrl, removeRepo } = useRepoRegistryActions({
+    setRepoGroups,
+    loadRegisteredRepos,
+  });
 
   const listCrConfigs = useCallback(async () => {
     if (!historyService) return [];

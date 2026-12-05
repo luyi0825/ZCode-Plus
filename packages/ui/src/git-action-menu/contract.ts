@@ -8,7 +8,7 @@
  *
  * TODO(git-action-menu): 一个意图一个方法，不超过 8 个。
  */
-import type { ReviewScope } from "@zcode/shared";
+import type { CrConfig, ReviewScope } from "@zcode/shared";
 
 /** 主按钮动作：有可提交变更走 commit，否则可推送走 push，两者皆无时主按钮禁用。 */
 export type GitActionMenuPrimaryActionId = "commit" | "push";
@@ -16,12 +16,17 @@ export type GitActionMenuPrimaryActionId = "commit" | "push";
 /** 选择器的作用域入口；v7 起 project 作用域废止（「按项目」视图移除），会话内发起收敛为 repo。 */
 export type ReviewTargetScopeKind = "repo";
 
-/** 评审对象选择器的输出：作用域 × 变更来源（§4.1）；发起请求形状见 useReviewSessionLauncher。 */
+/** 评审对象选择器的输出：作用域 × 变更来源 × 本次 CR 配置（§3.2）；发起请求形状见 useReviewSessionLauncher。 */
 export interface ReviewTargetSelection {
   /** repo 作用域带发起 workspace 的路径（repoRoot 由服务端探测，§6.3 要点 1）。 */
   scope: ReviewScope;
   /** 与 GitDiffTextSourceId 同域；PR 来源等评审计划层支持后再扩展。 */
   sourceId: "unstaged" | "staged" | "branch-comparison";
+  /**
+   * 本次评审生效的 CR 配置（§3.2 配置区：工作流 / 技能 / ACP / 自定义提示词）。
+   * 初值 = 仓库「编辑 CR」默认（无则内置默认），弹窗改动只随本次发起生效、不写回配置（§8.3）。
+   */
+  config: CrConfig;
 }
 
 /** 项目 root 形状；项目归属匹配的输入（经 contract 收口，ui 层不直接依赖 services 类型）。 */

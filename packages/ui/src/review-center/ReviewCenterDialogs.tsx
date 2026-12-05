@@ -3,15 +3,18 @@
 // 弹层状态都在各 flow hook（useReviewStartFlow / useReviewBatch）里，容器只做 props 装配。
 import { BatchReviewDialog } from "./BatchReviewDialog.js";
 import { AddRepoDialog } from "./ReviewCenterLists.js";
+import { ImportReposDialog } from "./ImportReposDialog.js";
 import { ReviewStartDialog } from "./ReviewStartDialog.js";
 import { WorktreeMergeConflictDialog } from "./WorktreePanel.js";
 import type { useReviewBatch } from "./useReviewBatch.js";
+import type { useRepoImport } from "./useRepoImport.js";
 import type { useReviewStartFlow } from "./useReviewStartFlow.js";
 import type { ReviewRecord } from "./contract.js";
 import type { ReviewWorktreeItem } from "./useReviewWorktrees.js";
 
 type StartFlowShape = ReturnType<typeof useReviewStartFlow>;
 type BatchShape = ReturnType<typeof useReviewBatch>;
+type ImportShape = ReturnType<typeof useRepoImport>;
 
 /** 合并冲突弹层的现场信息（页面持有状态，容器只渲染）。 */
 export interface MergeConflictState {
@@ -32,6 +35,8 @@ interface ReviewCenterDialogsProps {
   /** 批量弹窗的缺省会话项目（按当前仓库推导）。 */
   defaultBatchSessionProject: string;
   batch: BatchShape;
+  /** 2026-12-04：从项目导入仓库弹层（扫描勾选批量添加）。 */
+  repoImport: ImportShape;
   batchRecords: ReviewRecord[];
   batchRunningSessionIds: ReadonlySet<string>;
   mergeConflict: MergeConflictState | null;
@@ -49,6 +54,7 @@ export function ReviewCenterDialogs({
   defaultStartSessionProject,
   defaultBatchSessionProject,
   batch,
+  repoImport,
   batchRecords,
   batchRunningSessionIds,
   mergeConflict,
@@ -98,6 +104,27 @@ export function ReviewCenterDialogs({
           onValue={startFlow.setLinkValue}
           onClose={() => startFlow.setLinkOpen(false)}
           onAddRepo={() => void startFlow.handleAddRepoConfirm()}
+        />
+      ) : null}
+      {repoImport.importOpen ? (
+        // 2026-12-04：从项目导入（扫描关联目录勾选批量加入注册表）。
+        <ImportReposDialog
+          projects={repoImport.projects}
+          selectedProject={repoImport.selectedProject}
+          scanning={repoImport.scanning}
+          scanError={repoImport.scanError}
+          candidates={repoImport.candidates}
+          addedKeys={repoImport.addedKeys}
+          sameNameKeys={repoImport.sameNameKeys}
+          checkedKeys={repoImport.checkedKeys}
+          allSelected={repoImport.allSelected}
+          importing={repoImport.importing}
+          unavailable={repoImport.unavailable}
+          onSelectProject={repoImport.selectProject}
+          onToggle={repoImport.toggleChecked}
+          onToggleAll={repoImport.toggleAll}
+          onConfirm={() => void repoImport.confirmImport()}
+          onClose={repoImport.closeImport}
         />
       ) : null}
       {batch.batchOpen ? (

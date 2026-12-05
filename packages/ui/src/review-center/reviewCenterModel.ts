@@ -6,10 +6,12 @@ import type {
   CrConfig,
   CrConfigEntry,
   GitCommentFix,
+  GitRepositorySummary,
   PullRequestComment,
   PullRequestRef,
   PullRequestRepoIdentity,
   PullRequestSummary,
+  RegisteredRepo,
   ReviewFinding,
   ReviewFindingState,
   ReviewRecord,
@@ -28,6 +30,113 @@ export const FINDING_STATE_LABEL: Record<ReviewFindingState, string> = {
 };
 
 export const PRIORITY_LABEL = { 0: "P0", 1: "P1", 2: "P2", 3: "P3" } as const;
+
+/** 按仓库左列卡（本地探测 + 远程注册表，§3.1）。原在 useReviewCenter，下沉此处断动作 hook 的环。 */
+export interface ReviewRepoGroup {
+  key: string;
+  kind: "local" | "remote";
+  name: string;
+  /** 本地 = workspacePath；远程 = hostname 前缀 + owner/repo 展示路径。 */
+  path: string;
+  /** 本地仓库身份键。 */
+  repoRoot?: string;
+  workspacePath?: string;
+  /** 仓库身份：远程卡来自注册表；本地卡来自推送远程解析（§7.4 匹配）。 */
+  identity?: PullRequestRepoIdentity;
+  /** 本地命中克隆时补充的身份展示路径（hostname/owner/repo），渲染用；path 仍是本地磁盘路径。 */
+  remotePath?: string;
+  isDirty?: boolean;
+  starred?: boolean;
+  prs: PullRequestSummary[];
+  /** MR 列表已加载过（本会话内存续用；刷新/重新打开不闪空）。 */
+  prsLoaded?: boolean;
+  /** MR 列表加载中（点谁加载谁，LAZY-01）；与 prsLoaded 互斥使用。 */
+  prsLoading?: boolean;
+  prError?: string;
+}
+
+/**
+ * 按仓库左列组装（IMPORT-01，2026-12-04 用户裁决：列表 = 「我添加的清单」）。
+ * 纯本地仓库不再自动立卡：本地探测只用于把命中注册表的克隆并进对应卡（点亮本地处理，§7.4），
+ * 同身份多克隆只取第一个（仓库只展示一条）；未命中本地克隆的注册表条目成纯远程卡（免 clone）。
+ * MR 列表跨刷新内存续用：同 key 沿用 previousGroups 已加载数据，不闪空（LAZY-01）。
+ */
+export function buildRepoGroups(params: {
+  probed: Array<
+    { summary: GitRepositorySummary; identity: PullRequestRepoIdentity | null } | null
+  >;
+  registered: RegisteredRepo[];
+  previousGroups: ReviewRepoGroup[];
+}): ReviewRepoGroup[] {
+  const { probed, registered, previousGroups } = params;
+  const previousByKey = new Map(previousGroups.map((group) => [group.key, group]));
+  const nextGroups: ReviewRepoGroup[] = [];
+  const seenRepoRoots = new Set<string>();
+  const seenIdentityKeys = new Set<string>();
+  for (const probe of probed) {
+    if (!probe || seenRepoRoots.has(probe.summary.repoRoot)) continue;
+    seenRepoRoots.add(probe.summary.repoRoot);
+    const identity = probe.identity;
+    if (!identity) continue;
+    const identityKey = pullRequestRepoKey(identity);
+    if (
+      seenIdentityKeys.has(identityKey) ||
+      !registered.some((entry) => pullRequestRepoKey(entry.identity) === identityKey)
+    ) {
+      continue;
+    }
+    seenIdentityKeys.add(identityKey);
+    const key = `local:${probe.summary.repoRoot}`;
+    const previous = previousByKey.get(key);
+    nextGroups.push({
+      key,
+      kind: "local",
+      name: repoName(probe.summary.repoRoot),
+      // 仓库卡代表整个仓库，工作区取 repoRoot（探测入口可能是项目子目录）。
+      path: probe.summary.repoRoot,
+      repoRoot: probe.summary.repoRoot,
+      workspacePath: probe.summary.repoRoot,
+      identity,
+      isDirty: probe.summary.isDirty,
+      // §7.4 合并标记：副标题显示 hostname/owner/repo + 已克隆；移除添加后整卡消失。
+      remotePath: `${identity.hostname ?? identity.host}/${identity.owner}/${identity.repo}`,
+      ...(previous?.prsLoaded
+        ? {
+            prs: previous.prs,
+            prsLoaded: true,
+            ...(previous.prError ? { prError: previous.prError } : {}),
+          }
+        : { prs: [] }),
+    });
+  }
+  for (const entry of registered) {
+    const identityKey = pullRequestRepoKey(entry.identity);
+    if (seenIdentityKeys.has(identityKey)) continue;
+    const key = `remote:${identityKey}`;
+    const previous = previousByKey.get(key);
+    nextGroups.push({
+      key,
+      kind: "remote",
+      name: entry.label ?? entry.identity.repo,
+      path: `${entry.identity.hostname ?? entry.identity.host}/${entry.identity.owner}/${entry.identity.repo}`,
+      identity: entry.identity,
+      ...(previous?.prsLoaded
+        ? {
+            prs: previous.prs,
+            prsLoaded: true,
+            ...(previous.prError ? { prError: previous.prError } : {}),
+          }
+        : { prs: [] }),
+    });
+  }
+  return nextGroups;
+}
+
+/** 目录名（仓库卡展示名），与 useRepoImport 的 dirName 同口径。 */
+function repoName(workspacePath: string): string {
+  const parts = workspacePath.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? workspacePath;
+}
 
 /** 发现项流水线分组：未走完 = 未解决；published 归 Git 评论跟踪，不算未解决（§10.5）。 */
 export function isFindingResolved(finding: ReviewFinding): boolean {

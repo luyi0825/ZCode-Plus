@@ -97,6 +97,20 @@ export interface GitRepositoryRequest {
   workspacePath: string;
 }
 
+/** 仓库导入扫描请求：列出 directory 下一层的 git 仓库候选（审查中心「从项目导入」）。 */
+export interface GitRepoScanRequest {
+  directory: string;
+}
+
+/** 扫描出的仓库候选目录（纯 fs 预筛：子目录含 .git 即入选；真伪与身份由调用方复核）。 */
+export interface GitRepoCandidate {
+  /** 目录名。 */
+  name: string;
+  /** 目录绝对路径。 */
+  path: string;
+}
+
+
 export type GitCommitGraphRefKind = "branch" | "remote" | "tag" | "head";
 
 export interface GitCommitGraphRef {

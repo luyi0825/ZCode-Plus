@@ -2069,7 +2069,6 @@ const koKR: Record<string, string> = {
   "git.actionMenu.trigger.ariaLabel": "커밋 또는 푸시",
   "git.actionMenu.center.ariaLabel": "Git 센터 메뉴",
   "git.actionMenu.center.groupChanges": "변경",
-  "git.actionMenu.center.groupReview": "리뷰",
   "git.actionMenu.center.groupRepo": "저장소",
   "git.actionMenu.center.viewChanges": "워크스페이스 변경 사항 보기",
   "git.actionMenu.center.viewBranchDiff": "브랜치 차이 보기",
@@ -2078,7 +2077,7 @@ const koKR: Record<string, string> = {
   "git.actionMenu.center.pushBranch": "현재 브랜치 푸시",
   "git.actionMenu.review.dialog.title": "코드 리뷰 시작",
   "git.actionMenu.review.dialog.description":
-    "리뷰 범위와 변경 소스를 선택하면 백그라운드에서 읽기 전용 리뷰 세션이 생성됩니다.",
+    "리뷰 범위와 변경 소스를 선택하고 필요에 따라 리뷰 설정을 조정하면 백그라운드에서 읽기 전용 리뷰 세션이 생성됩니다.",
   "git.actionMenu.review.dialog.scopeLabel": "리뷰 범위",
   "git.actionMenu.review.dialog.scopeRepo": "현재 저장소",
   "git.actionMenu.review.dialog.scopeProjectUnavailable":
@@ -2090,6 +2089,21 @@ const koKR: Record<string, string> = {
   "git.actionMenu.review.source.staged": "스테이지된 변경",
   "git.actionMenu.review.source.branch": "브랜치 차이",
   "git.actionMenu.review.dialog.confirm": "리뷰 시작",
+  "git.actionMenu.review.dialog.configLabel": "리뷰 설정",
+  "git.actionMenu.review.dialog.workflow": "워크플로",
+  "git.actionMenu.review.dialog.workflowBuiltin": "기본 제공 기본값(review)",
+  "git.actionMenu.review.dialog.skill": "스킬",
+  "git.actionMenu.review.dialog.skillNone": "사용 안 함",
+  "git.actionMenu.review.dialog.skillHint": "리뷰 첫 입력에 병합",
+  "git.actionMenu.review.dialog.acp": "ACP",
+  "git.actionMenu.review.dialog.acpBuiltin": "기본 제공 Agent",
+  "git.actionMenu.review.dialog.acpHint": "세션 실행 환경",
+  "git.actionMenu.review.dialog.customPrompt": "커스텀 프롬프트",
+  "git.actionMenu.review.dialog.customPromptPlaceholder":
+    "동시성과 인증 위주로 확인, 네이밍 사소한 지적은 제외…",
+  "git.actionMenu.review.dialog.configHint":
+    "설정은 이번 리뷰에만 적용되며 저장되지 않습니다. 기본값 변경은 리뷰 센터 저장소 카드의 「CR 편집」에서.",
+  "git.actionMenu.review.dialog.optionsLoading": "후보 불러오는 중…",
   "git.actionMenu.review.toast.launched":
     "리뷰가 시작되었습니다. 작업 목록에서 진행 상황을 확인하세요",
   "git.actionMenu.review.toast.noChanges":
