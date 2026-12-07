@@ -451,5 +451,48 @@ export function createGithubCliProvider(binaryPath: string): PullRequestCliProvi
         url: json.html_url ?? "",
       };
     },
+
+    async createPullRequest(cwd, owner, repo, params, ctx) {
+      const args = [
+        "api",
+        "-X",
+        "POST",
+        `repos/${owner}/${repo}/pulls`,
+        "-f",
+        `title=${params.title}`,
+        "-f",
+        `head=${params.headBranch}`,
+        "-f",
+        `base=${params.baseBranch}`,
+      ];
+      if (params.description) {
+        args.push("-f", `body=${params.description}`);
+      }
+      if (params.draft) {
+        // 布尔字段走 -F（typed），-f 会把 true 当字符串传。
+        args.push("-F", "draft=true");
+      }
+      const result = await runCli(binaryPath, {
+        cwd,
+        args,
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      const created = parseCliJson<{ number: number }>(result, "gh api pulls create");
+      // REST 创建响应不含 additions / deletions / changedFiles，回读一次拿完整摘要。
+      const view = await runCli(binaryPath, {
+        cwd,
+        args: [
+          "pr",
+          "view",
+          String(created.number),
+          "--repo",
+          `${owner}/${repo}`,
+          "--json",
+          GH_PR_JSON_FIELDS,
+        ],
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      return toSummary(parseCliJson<GhPrJson>(view, "gh pr view"), owner, repo);
+    },
   };
 }

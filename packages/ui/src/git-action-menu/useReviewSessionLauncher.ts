@@ -11,8 +11,9 @@
 // shortcut: 只读强制目前只有 prompt 一道防线（首条输入 = code-review 技能指向 + 纯事实块，
 // 约束与输出契约单源在插件 SKILL.md，§12）；v4 createSession 命令 payload 尚不支持
 // toolDenylist / Bash 只读策略下发，工具面收口等 §6.4 会话创建编排层落地后补齐。
-// CrConfig 的 acp / model / thinking 目前只落 runConfig 快照与配置存储（详情展示与下次默认），
-// 注入会话执行端等编排层支持（§14 切片 5/6）。
+// CrConfig 的 acp / model / thinking 随 createSession config 注入会话执行端（ACP 走 agentBackend*，
+// 内置 Agent 走 modelSelection + options.reasoningLevel），同时落 runConfig 快照与配置存储
+// （详情展示与下次默认）。
 import { useCallback, useRef, useState } from "react";
 import {
   parseModelPickerValue,
@@ -50,6 +51,8 @@ export interface ReviewLaunchRequest {
   scope: ReviewScope | { kind: "external-repo"; repoRoot: string; workspacePath: string };
   /** 与 GitDiffTextSourceId 同域；MR 来源时省略，二者互斥。 */
   sourceId?: "unstaged" | "staged" | "branch-comparison";
+  /** sourceId = branch-comparison 时用户显式选定的基准分支；缺省按当前分支 upstream 比（spec §4）。 */
+  baseRef?: string;
   /** MR 来源（S2）：diff 来自平台侧 patch。 */
   pullRequestRef?: PullRequestRef;
   /** 本次 CR 后的主路径（§8.3）：fix=本地修复 / pub=发布 MR 评论。 */
@@ -286,7 +289,13 @@ export function useReviewSessionLauncher(
           if (crConfig.model) sessionConfig.agentBackendModelId = crConfig.model;
           if (crConfig.thinking) sessionConfig.agentBackendThoughtLevel = crConfig.thinking;
         } else if (crConfig?.model) {
-          sessionConfig.modelSelection = parseModelPickerValue(crConfig.model);
+          const selection = parseModelPickerValue(crConfig.model);
+          // 2026-12-05 修复：内置 Agent 的思考档位原先只落 runConfig 快照、不下发会话（选了没效果）。
+          // 随 modelSelection.options.reasoningLevel 下发（与输入框新建会话同一口径）；未选档位不传，
+          // 由 runtime 取模型默认。
+          sessionConfig.modelSelection = crConfig.thinking
+            ? { ...selection, options: { reasoningLevel: crConfig.thinking } }
+            : selection;
         }
         const ack = await lease.transport.sendCommand(
           createCommandEnvelope({
@@ -458,6 +467,7 @@ export function useReviewSessionLauncher(
           plan = await reviewScopeService.resolve({
             scope: localScope,
             ...(request.sourceId ? { sourceId: request.sourceId } : {}),
+            ...(request.baseRef ? { baseRef: request.baseRef } : {}),
             ...(request.pullRequestRef ? { pullRequestRef: request.pullRequestRef } : {}),
           });
           // 零变更不空跑（SCOPE-08）：没有可评审的 diff 就不创建会话。

@@ -34,6 +34,21 @@ export interface PullRequestSummary {
 }
 
 /**
+ * 创建 MR / PR 请求（docs/git/create-merge-request.md）。
+ * 源分支必须在远端存在——`pull-request` 模块不做 git 写操作，未推送由调用方先推送。
+ */
+export interface PullRequestCreateRequest {
+  workspacePath: string;
+  /** 源分支（远端已存在）。 */
+  headBranch: string;
+  /** 目标分支。 */
+  baseBranch: string;
+  title: string;
+  description?: string;
+  draft?: boolean;
+}
+
+/**
  * 评论锚点：三级评论（PR 级 / 文件级 / 行级）的差异全在这里，provider 层负责翻译成平台载荷（§6.1）。
  * line / range 的行号都是文件新侧行号，与平台 `line` / `new_line` 同一坐标系，不做行号重算。
  */

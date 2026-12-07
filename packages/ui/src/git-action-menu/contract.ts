@@ -23,6 +23,11 @@ export interface ReviewTargetSelection {
   /** 与 GitDiffTextSourceId 同域；PR 来源等评审计划层支持后再扩展。 */
   sourceId: "unstaged" | "staged" | "branch-comparison";
   /**
+   * sourceId = branch-comparison 时用户显式选定的基准分支；缺省由服务端按当前分支 upstream 比
+   * （docs/git/code-review-menu-design.md §4「基准可选」）。
+   */
+  baseRef?: string;
+  /**
    * 本次评审生效的 CR 配置（§3.2 配置区：工作流 / 技能 / ACP / 自定义提示词）。
    * 初值 = 仓库「编辑 CR」默认（无则内置默认），弹窗改动只随本次发起生效、不写回配置（§8.3）。
    */

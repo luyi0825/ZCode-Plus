@@ -114,6 +114,18 @@ export function buildMrLaunchRequest(
   };
 }
 
+/**
+ * 发起中目标键：与 MR 行键（owner/repo#number）同口径，创建期间据此标「创建中」并门禁。
+ * 2026-12-06：确认后到记录登记完成前目标行不再可点（原先只有「已有记录在运行」才禁用）。
+ */
+function launchKeyOf(obj: ReviewObject | null | undefined): string | null {
+  if (!obj) return null;
+  if (obj.kind === "pull-request") return `${obj.ref.owner}/${obj.ref.repo}#${obj.ref.number}`;
+  if (obj.kind === "worktree") return obj.worktreePath;
+  if (obj.kind === "local") return obj.repoRoot;
+  return null;
+}
+
 /** 发起 / 配置 / 链接三条编排；弹窗初始配置按继承链解析，临时修改不落盘（CFG-02）。 */
 export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
   const {
@@ -131,6 +143,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
   const [startDialog, setStartDialog] = useState<ReviewStartDialogState | null>(null);
   // §7.4 克隆编排进行中：弹窗保持打开 + pending（防重复确认），失败保留弹窗可改选 MR评论。
   const [clonePending, setClonePending] = useState(false);
+  // 创建期间门禁（2026-12-06）：确认后到记录登记完成前，目标行标「创建中」、发起入口禁用。
+  const [creatingKey, setCreatingKey] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
   const sessionHintRef = useRef<string>("");
@@ -251,10 +265,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     [crConfigChainFor],
   );
 
-  const handleStartConfirm = useCallback(
-    async (result: ReviewStartDialogResult) => {
-      const dialog = startDialog;
-      if (!dialog) return;
+  const runStartConfirm = useCallback(
+    async (dialog: ReviewStartDialogState, result: ReviewStartDialogResult) => {
       if (dialog.mode === "config") {
         if (dialog.configScope) {
           await saveCrConfig(dialog.configScope, result.config);
@@ -303,6 +315,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
           if (launched.ok) {
             showToast(toastLaunched);
             await refresh();
+          } else if (launched.code === "review_in_flight") {
+            setNotice("已有评审正在创建，请稍候");
           } else {
             setNotice(`发起评审失败：${launched.message ?? launched.code}`);
           }
@@ -317,6 +331,9 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         }
       }
       setStartDialog(null);
+      // 弹窗立刻关闭，但后面还要跑范围解析（git）/ 项目解析 / 建会话 / 登记记录：
+      // 先给一条「创建中」提示，避免「点了没反应、以为卡住」（2026-12-06）。
+      showToast("正在创建评审会话…");
       let request: ReviewLaunchRequest | null = null;
       if (dialog.obj?.kind === "worktree") {
         // v7 §3.1b：worktree CR = 分支 vs base（弹窗可改 base，缺省对象快照）；
@@ -365,6 +382,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
         if (dialog.obj) await openObject(dialog.obj);
       } else if (launched.code === "review_no_changes") {
         setNotice("没有可评审的变更（零变更不空跑）");
+      } else if (launched.code === "review_in_flight") {
+        setNotice("已有评审正在创建，请稍候");
       } else {
         setNotice(`发起评审失败：${launched.message ?? launched.code}`);
       }
@@ -378,9 +397,26 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
       reviewLauncher,
       pullRequestService,
       setNotice,
-      startDialog,
       workspacePath,
     ],
+  );
+
+  /**
+   * 确认发起：创建期间（范围解析 → 建会话 → 登记记录）置 creatingKey，目标行「创建中」且
+   * 发起入口禁用；结束（成功 / 失败 / 抛错）统一清零。启动器本身单飞，重复发起只会被拒。
+   */
+  const handleStartConfirm = useCallback(
+    async (result: ReviewStartDialogResult) => {
+      const dialog = startDialog;
+      if (!dialog) return;
+      setCreatingKey(launchKeyOf(dialog.obj));
+      try {
+        await runStartConfirm(dialog, result);
+      } finally {
+        setCreatingKey(null);
+      }
+    },
+    [runStartConfirm, startDialog],
   );
 
   /**
@@ -407,6 +443,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
     handleStartConfirm,
     /** §7.4 克隆编排进行中（弹窗 pending 用）。 */
     clonePending,
+    /** 创建期间目标键（MR 行键 / worktree 路径 / repoRoot）；无创建中目标时为 null。 */
+    creatingKey,
     /** v7.2 添加仓库弹层（按仓库左列「+」）。 */
     linkOpen,
     setLinkOpen,

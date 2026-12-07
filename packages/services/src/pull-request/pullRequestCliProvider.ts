@@ -73,4 +73,21 @@ export interface PullRequestCliProvider {
     resolved: boolean,
     ctx?: PullRequestCliContext,
   ): Promise<void>;
+  /**
+   * 创建 MR / PR（写操作，由人触发；docs/git/create-merge-request.md）。
+   * 源分支必须在远端存在；平台差异（字段名 / 端点）收敛在本层。
+   */
+  createPullRequest(
+    cwd: string,
+    owner: string,
+    repo: string,
+    params: {
+      headBranch: string;
+      baseBranch: string;
+      title: string;
+      description?: string;
+      draft?: boolean;
+    },
+    ctx?: PullRequestCliContext,
+  ): Promise<PullRequestSummary>;
 }

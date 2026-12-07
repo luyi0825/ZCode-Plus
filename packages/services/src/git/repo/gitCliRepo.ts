@@ -6,6 +6,7 @@ import type {
   GitBranchMutationAction,
   GitBranchMutationIssue,
   GitBranchMutationResult,
+  GitBranchTargets,
   GitCommitGraphCommit,
   GitCommitGraphRef,
   GitDiffQuery,
@@ -1040,6 +1041,68 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
           result.stdout,
           status.summary.headRefType === "branch" ? status.summary.branchName : null,
         ),
+      };
+    },
+
+    async listBranchTargets(workspacePath: string): Promise<GitBranchTargets> {
+      const status = await this.getStatus(workspacePath);
+      const currentBranch =
+        status.summary.headRefType === "branch" ? status.summary.branchName : null;
+      if (!status.resolution.isGitAvailable || !status.resolution.isRepository) {
+        return {
+          defaultBranch: null,
+          upstreamBranch: status.summary.trackingBranchName,
+          currentBranch,
+          remoteBranches: [],
+          localBranches: [],
+        };
+      }
+
+      // 远端分支与默认分支一次拿全：`<remote>/HEAD` 是符号引用，它的 symref 目标就是该 remote 的默认分支。
+      const [remoteResult, localResult] = await Promise.all([
+        commandProvider.run({
+          cwd: status.resolution.repoRoot,
+          args: ["for-each-ref", "refs/remotes", "--format=%(refname:short)%00%(symref:short)"],
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+        commandProvider.run({
+          cwd: status.resolution.repoRoot,
+          args: ["for-each-ref", "refs/heads", "--format=%(refname:short)"],
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+      ]);
+      ensureGitCommandSucceeded("git for-each-ref refs/remotes", remoteResult);
+      ensureGitCommandSucceeded("git for-each-ref refs/heads", localResult);
+
+      let defaultBranch: string | null = null;
+      const remoteBranches: string[] = [];
+      for (const record of remoteResult.stdout.split("\n")) {
+        const [name, symref] = record.split("\0");
+        if (!name) {
+          continue;
+        }
+        if (symref) {
+          // 符号引用（`<remote>/HEAD`）本身不是分支；多 remote 时取第一个声明的默认分支。
+          defaultBranch ??= symref;
+          continue;
+        }
+        remoteBranches.push(name);
+      }
+      remoteBranches.sort();
+
+      const localBranches = localResult.stdout
+        .split("\n")
+        .filter((name) => name.length > 0 && name !== currentBranch)
+        .sort();
+
+      return {
+        defaultBranch,
+        upstreamBranch: status.summary.trackingBranchName,
+        currentBranch,
+        remoteBranches,
+        localBranches,
       };
     },
 

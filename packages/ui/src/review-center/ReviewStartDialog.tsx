@@ -1,10 +1,11 @@
 // 发起 CR / 编辑 CR 配置弹窗（docs/git/code-review-menu-design.md §8.3、CFG-01/02）。
 // 双模式：start = 发起评审（处理方式 + 变更范围 + 六项配置，临时修改不落盘）；
 // config = 仓库 / 项目「编辑 CR」（保存为该作用域默认配置）。
-// 六项配置里 acp / model / thinking 目前落 runConfig 快照与配置存储（展示与下次默认），
-// 注入会话执行端待会话创建编排支持（§14 切片 5/6，见 useReviewSessionLauncher shortcut）。
-// 工作流 / 技能 / ACP 候选与配置行展示件单源于 git-action-menu 模块（crRunOptions.tsx，
-// 2026-12-03 下沉：Git 中心评审对象选择器复用同一事实源），本文件只保留模型 / 思考档位。
+// 六项配置的落点：工作流 / 技能 / 自定义提示词并入评审首条输入；acp / model / thinking 随
+// createSession config 注入会话执行端（ACP 走 agentBackend*，内置 Agent 走 modelSelection +
+// reasoningLevel，见 useReviewSessionLauncher），同时落 runConfig 快照与配置存储（展示与下次默认）。
+// 工作流 / 技能 / ACP 候选单源于 git-action-menu 模块（crRunOptions.tsx，2026-12-03 下沉：
+// Git 中心评审对象选择器复用同一事实源），本文件只保留模型 / 思考档位与配置区版式。
 import { useEffect, useMemo, useState } from "react";
 import type { CrConfig } from "./contract.js";
 import {
@@ -15,16 +16,24 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Input } from "@/components/ui/input.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
+import { Textarea } from "@/components/ui/textarea.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useAcpAgentModels } from "@/acp-composer-model/index.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { resolveModelThoughtOption } from "@/lib/modelThoughtOption.js";
+import { thoughtLevelLabelId } from "@/chat-input-toolbar/thoughtLevelLabels.js";
 import { cn } from "@/components/lib/utils.js";
-import {
-  ConfigRow,
-  selectClass,
-  useReviewRunOptions,
-  type ReviewRunOption,
-} from "@/git-action-menu/index.js";
+import { useReviewRunOptions, type ReviewRunOption } from "@/git-action-menu/index.js";
 
 export type ReviewHandlingMode = "fix" | "pub";
 export type ReviewDiffSourceId = "unstaged" | "staged" | "branch-comparison";
@@ -78,20 +87,27 @@ export interface ReviewStartDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-// 内置 Agent 的思考档位（THINK-01）：v1 只有「默认思考」单档；ACP 后端的档位来自探测
-// （thought_level configOption 或启动 effort 取值），与新建任务同一事实源。
-const THINKING_OPTIONS = [{ value: "", label: "默认思考" }] as const;
+// 兜底档位（THINK-01）：未选模型（走默认模型）、模型 / 后端不提供推理档位时只有「默认思考」。
+const DEFAULT_THOUGHT_OPTION: ReviewRunOption = { value: "", label: "默认思考" };
 
 /**
  * 模型 / 思考档位候选（与新建任务同一事实源：ACP 后端走探测，内置走 model-selection 目录）。
  * 导出供批量 CR 弹窗复用；思考候选跟随所选模型/后端动态刷新（THINK-01）。
+ * 2026-12-05 修复：内置 Agent 原先写死单档「默认思考」（下拉永远只有一项、选不了），改为按
+ * 所选模型目录解析推理档位（resolveModelThoughtOption，与输入框同一口径）。
  */
-export function useReviewModelOptions(workspacePath: string, acp?: string): {
+export function useReviewModelOptions(
+  workspacePath: string,
+  acp?: string,
+  /** 内置 Agent 当前选中的模型（`providerId/modelId`）；思考档位按它解析。 */
+  model?: string,
+): {
   modelOptions: ReviewRunOption[];
   thoughtOptions: ReviewRunOption[];
   modelHint: string;
 } {
   const services = useServices();
+  const { intl } = useZCodeIntl();
   const acpModels = useAcpAgentModels(workspacePath, undefined, acp || undefined, services.zcodeAgentService);
   const modelSelection = useModelSelectionView(acp ? null : workspacePath);
   const modelOptions = useMemo(() => {
@@ -124,20 +140,95 @@ export function useReviewModelOptions(workspacePath: string, acp?: string): {
         ? "目录读取失败，可用默认模型"
         : "随内置 Provider";
   // ACP 思考档位：thought_level configOption 优先，登记 agent 用启动 effort 取值（§18/§19）。
+  // 内置 Agent：按所选模型目录的推理档位（optionSpecs.reasoningLevel）解析，未选模型时只有默认思考。
   const thoughtOptions = useMemo(() => {
-    if (!acp) {
-      return [...THINKING_OPTIONS];
+    if (acp) {
+      const thoughtLevel = acpModels.configOptions.find((option) => option.id === "thought_level");
+      if (thoughtLevel?.options?.length) {
+        return thoughtLevel.options.map((option) => ({ value: option.value, label: option.name }));
+      }
+      if (acpModels.effortLevels.length > 0) {
+        return acpModels.effortLevels.map((level) => ({ value: level, label: level }));
+      }
+      return [DEFAULT_THOUGHT_OPTION];
     }
-    const thoughtLevel = acpModels.configOptions.find((option) => option.id === "thought_level");
-    if (thoughtLevel?.options?.length) {
-      return thoughtLevel.options.map((option) => ({ value: option.value, label: option.name }));
-    }
-    if (acpModels.effortLevels.length > 0) {
-      return acpModels.effortLevels.map((level) => ({ value: level, label: level }));
-    }
-    return [...THINKING_OPTIONS];
-  }, [acpModels.configOptions, acpModels.effortLevels, acp]);
+    const view = modelSelection.state.status === "ready" ? modelSelection.state.view : null;
+    const separator = model?.indexOf("/") ?? -1;
+    const thoughtOption =
+      view && model && separator > 0
+        ? resolveModelThoughtOption({
+            modelSelectionView: view,
+            providerId: model.slice(0, separator),
+            modelId: model.slice(separator + 1),
+            formatLevelName: (level) => {
+              const labelId = thoughtLevelLabelId(level);
+              return labelId ? intl.formatMessage({ id: labelId }) : level;
+            },
+          })
+        : null;
+    return [
+      DEFAULT_THOUGHT_OPTION,
+      ...(thoughtOption?.options?.map((entry) => ({ value: entry.value, label: entry.name })) ??
+        []),
+    ];
+  }, [acpModels.configOptions, acpModels.effortLevels, acp, intl, model, modelSelection.state]);
   return { modelOptions, thoughtOptions, modelHint };
+}
+
+/** 配置行：定宽标签 + 控件 + 右侧说明；整组包在一张卡片里用分隔线区分，不再每行一个边框盒。 */
+function ConfigField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-3 py-2">
+      <span className="w-20 flex-none text-ui-sm text-foreground-subtle">{label}</span>
+      <div className="min-w-0 flex-1">{children}</div>
+      {hint ? <span className="flex-none text-ui-xs text-foreground-subtlest">{hint}</span> : null}
+    </div>
+  );
+}
+
+// Radix Select 把空字符串当占位符（不能作为选项值），空值统一映射到哨兵值再还原。
+const EMPTY_OPTION_VALUE = "__empty__";
+
+/** 配置下拉：统一用共享 Select（弹层与菜单同一套样式），不用原生 select。 */
+function OptionSelect({
+  value,
+  options,
+  ariaLabel,
+  onChange,
+}: {
+  value: string;
+  options: ReadonlyArray<ReviewRunOption>;
+  ariaLabel: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select
+      value={value === "" ? EMPTY_OPTION_VALUE : value}
+      onValueChange={(next) => onChange(next === EMPTY_OPTION_VALUE ? "" : next)}
+    >
+      <SelectTrigger className="w-full" aria-label={ariaLabel}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" align="start">
+        {options.map((option) => {
+          const itemValue = option.value === "" ? EMPTY_OPTION_VALUE : option.value;
+          return (
+            <SelectItem key={itemValue} value={itemValue}>
+              {option.label}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
 }
 
 function RadioRow({
@@ -215,7 +306,27 @@ export function ReviewStartDialog({
   const { modelOptions, thoughtOptions, modelHint } = useReviewModelOptions(
     workspacePath,
     config.acp || undefined,
+    config.model,
   );
+
+  // THINK-01：切模型 / 切后端后原档位可能不被支持，回退默认思考（不留无效值）。
+  useEffect(() => {
+    if (config.thinking && !thoughtOptions.some((option) => option.value === config.thinking)) {
+      setConfig((current) => ({ ...current, thinking: undefined }));
+    }
+  }, [config.thinking, thoughtOptions]);
+
+  // 只有一档时不放下拉：单选下拉点开选不了，如实写成静态值 + 说明。
+  const thoughtSelectable = thoughtOptions.length > 1;
+  const thoughtHint = thoughtSelectable
+    ? config.acp
+      ? "跟随所选 ACP 后端"
+      : "跟随所选模型"
+    : config.acp
+      ? "该后端不提供思考档位"
+      : config.model
+        ? "该模型不支持档位调整"
+        : "先选模型才能调档位";
 
   // v7 §3.1b：worktree base 编辑态（对象快照为初值，用户可改）。
   const [worktreeBase, setWorktreeBase] = useState<string | null>(null);
@@ -274,10 +385,10 @@ export function ReviewStartDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg gap-0 overflow-y-auto rounded-2xl p-0">
         <DialogHeader className="gap-1.5 px-6 pt-5">
-          <DialogTitle className="text-lg font-medium text-foreground">
+          <DialogTitle className="text-ui-lg font-medium text-foreground">
             {isConfig ? "编辑 CR 配置" : "发起代码评审"}
           </DialogTitle>
-          <DialogDescription className="text-ui-base text-foreground-subtle">
+          <DialogDescription className="text-ui-sm text-foreground-subtle">
             {isConfig
               ? `${targetLabel} · 保存后作为其下发起 CR 的默认`
               : `${targetLabel}${targetSubtitle ? ` · ${targetSubtitle}` : ""}`}
@@ -317,12 +428,14 @@ export function ReviewStartDialog({
                 onSelect={() => setHandlingMode("pub")}
               />
               {handlingMode === "pub" ? (
-                <label className="mt-1 flex cursor-pointer items-center gap-2 pl-6 text-ui-xs text-foreground-subtle">
-                  <input
-                    type="checkbox"
-                    className="size-3.5 accent-[var(--primary)]"
+                <label
+                  htmlFor="review-start-auto-publish"
+                  className="mt-1 flex cursor-pointer items-center gap-2 pl-6 text-ui-xs text-foreground-subtle"
+                >
+                  <Checkbox
+                    id="review-start-auto-publish"
                     checked={autoPublish}
-                    onChange={(event) => setAutoPublish(event.target.checked)}
+                    onCheckedChange={(checked) => setAutoPublish(checked === true)}
                   />
                   评审完成后自动发表（仅 AI 发现项；默认仍需确认）
                 </label>
@@ -347,8 +460,8 @@ export function ReviewStartDialog({
               </div>
               <label className="mt-1 flex items-center gap-2 text-ui-xs text-foreground-subtle">
                 <span className="flex-none">合并目标（base）：</span>
-                <input
-                  className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-ui-base text-foreground outline-none"
+                <Input
+                  className="min-w-0 flex-1 font-mono"
                   value={worktreeBase ?? worktree.baseRef}
                   onChange={(event) => setWorktreeBase(event.target.value)}
                   aria-label="worktree 合并目标分支"
@@ -360,140 +473,111 @@ export function ReviewStartDialog({
             </div>
           ) : null}
 
-          {!isConfig ? (
-            // v7.2 SESSPROJ-01：新会话归属项目（任务列表按项目归组的依据；记录落 sessionProject）。
-            <ConfigRow label="会话项目" hint="新建评审会话归属的项目">
-              <select
-                className={selectClass}
-                value={
-                  (sessionProjectNames as string[]).includes(sessionProject)
-                    ? sessionProject
-                    : SESSION_PROJECT_FALLBACK
-                }
-                onChange={(event) => setSessionProject(event.target.value)}
-                aria-label="会话项目"
-              >
-                {(sessionProjectNames as string[]).map((name) => (
-                  <option key={`proj:${name}`} value={name}>
-                    {name}
-                  </option>
-                ))}
-                <option value={SESSION_PROJECT_FALLBACK}>其他</option>
-              </select>
-            </ConfigRow>
-          ) : null}
+          <div className="divide-y divide-border/50 rounded-xl border border-border/60">
+            {!isConfig ? (
+              // v7.2 SESSPROJ-01：新会话归属项目（任务列表按项目归组的依据；记录落 sessionProject）。
+              <ConfigField label="会话项目" hint="新建评审会话归属的项目">
+                <OptionSelect
+                  ariaLabel="会话项目"
+                  value={
+                    (sessionProjectNames as string[]).includes(sessionProject)
+                      ? sessionProject
+                      : SESSION_PROJECT_FALLBACK
+                  }
+                  options={[
+                    ...(sessionProjectNames as string[]).map((name) => ({
+                      value: name,
+                      label: name,
+                    })),
+                    { value: SESSION_PROJECT_FALLBACK, label: "其他" },
+                  ]}
+                  onChange={setSessionProject}
+                />
+              </ConfigField>
+            ) : null}
 
-          <ConfigRow label="工作流" hint={runOptions.loading ? "候选加载中…" : undefined}>
-            <select
-              className={selectClass}
-              value={config.workflow}
-              onChange={(event) => setConfig({ ...config, workflow: event.target.value })}
-              aria-label="评审工作流"
+            <ConfigField label="工作流" hint={runOptions.loading ? "候选加载中…" : undefined}>
+              <OptionSelect
+                ariaLabel="评审工作流"
+                value={config.workflow}
+                options={[
+                  { value: "review", label: "内置默认（review）" },
+                  ...runOptions.workflows,
+                ]}
+                onChange={(value) => setConfig({ ...config, workflow: value })}
+              />
+            </ConfigField>
+            <ConfigField
+              label="技能"
+              hint={runOptions.loading ? "候选加载中…" : "并入评审首条输入"}
             >
-              <option value="review">内置默认（review）</option>
-              {runOptions.workflows.map((option) => (
-                <option key={`wf:${option.value}`} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </ConfigRow>
-          <ConfigRow label="技能" hint={runOptions.loading ? "候选加载中…" : "并入评审首条输入"}>
-            <select
-              className={selectClass}
-              value={config.skill ?? ""}
-              onChange={(event) =>
-                setConfig({
-                  ...config,
-                  ...(event.target.value ? { skill: event.target.value } : { skill: undefined }),
-                })
-              }
-              aria-label="评审技能"
-            >
-              <option value="">不使用</option>
-              {runOptions.skills.map((option) => (
-                <option key={`skill:${option.value}`} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </ConfigRow>
-          <ConfigRow label="ACP" hint={runOptions.loading ? "候选加载中…" : "会话执行端"}>
-            <select
-              className={selectClass}
-              value={config.acp ?? ""}
-              onChange={(event) =>
-                // 切换执行端后模型 / 思考档位跨后端无效，一并清空重选。
-                setConfig({
-                  ...config,
-                  ...(event.target.value ? { acp: event.target.value } : { acp: undefined }),
-                  model: undefined,
-                  thinking: undefined,
-                })
-              }
-              aria-label="ACP 后端"
-            >
-              <option value="">内置 Agent</option>
-              {runOptions.acp.map((option) => (
-                <option key={`acp:${option.value}`} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </ConfigRow>
-          <ConfigRow label="模型" hint={modelHint}>
-            <select
-              className={selectClass}
-              value={config.model ?? ""}
-              onChange={(event) =>
-                setConfig({
-                  ...config,
-                  ...(event.target.value ? { model: event.target.value } : { model: undefined }),
-                })
-              }
-              aria-label="会话模型"
-            >
-              <option value="">{config.acp ? "Agent 默认模型" : "默认模型"}</option>
-              {modelOptions.map((option) => (
-                <option key={`model:${option.value}`} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </ConfigRow>
-          <ConfigRow label="思考程度" hint="跟随所选模型">
-            <select
-              className={selectClass}
-              value={config.thinking ?? ""}
-              onChange={(event) =>
-                setConfig({
-                  ...config,
-                  ...(event.target.value
-                    ? { thinking: event.target.value }
-                    : { thinking: undefined }),
-                })
-              }
-              aria-label="思考程度"
-            >
-              {thoughtOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </ConfigRow>
-          <div>
-            <textarea
-              className="min-h-16 w-full rounded-lg border border-border bg-background p-2 text-ui-base text-foreground outline-none"
-              placeholder="自定义提示词（可选）：重点看并发与鉴权；忽略命名 nit…"
-              value={config.customPrompt ?? ""}
-              onChange={(event) => setConfig({ ...config, customPrompt: event.target.value })}
-              aria-label="自定义提示词"
-            />
-            <div className="mt-1 text-ui-xs text-foreground-subtlest">
-              {isConfig
-                ? "保存到本机，按仓库继承生效。"
-                : "这里的修改只对本次评审生效，不会保存；要改默认配置请用仓库卡的「编辑 CR」。"}
+              <OptionSelect
+                ariaLabel="评审技能"
+                value={config.skill ?? ""}
+                options={[{ value: "", label: "不使用" }, ...runOptions.skills]}
+                onChange={(value) =>
+                  setConfig({ ...config, ...(value ? { skill: value } : { skill: undefined }) })
+                }
+              />
+            </ConfigField>
+            <ConfigField label="ACP" hint={runOptions.loading ? "候选加载中…" : "会话执行端"}>
+              <OptionSelect
+                ariaLabel="ACP 后端"
+                value={config.acp ?? ""}
+                options={[{ value: "", label: "内置 Agent" }, ...runOptions.acp]}
+                onChange={(value) =>
+                  // 切换执行端后模型 / 思考档位跨后端无效，一并清空重选。
+                  setConfig({
+                    ...config,
+                    ...(value ? { acp: value } : { acp: undefined }),
+                    model: undefined,
+                    thinking: undefined,
+                  })
+                }
+              />
+            </ConfigField>
+            <ConfigField label="模型" hint={modelHint}>
+              <OptionSelect
+                ariaLabel="会话模型"
+                value={config.model ?? ""}
+                options={[
+                  { value: "", label: config.acp ? "Agent 默认模型" : "默认模型" },
+                  ...modelOptions,
+                ]}
+                onChange={(value) =>
+                  setConfig({ ...config, ...(value ? { model: value } : { model: undefined }) })
+                }
+              />
+            </ConfigField>
+            <ConfigField label="思考程度" hint={thoughtHint}>
+              {thoughtSelectable ? (
+                <OptionSelect
+                  ariaLabel="思考程度"
+                  value={config.thinking ?? ""}
+                  options={thoughtOptions}
+                  onChange={(value) =>
+                    setConfig({
+                      ...config,
+                      ...(value ? { thinking: value } : { thinking: undefined }),
+                    })
+                  }
+                />
+              ) : (
+                <span className="text-ui-base text-foreground-subtlest">默认思考</span>
+              )}
+            </ConfigField>
+            <div className="flex flex-col gap-1.5 px-3 py-2">
+              <Textarea
+                placeholder="自定义提示词（可选）：重点看并发与鉴权；忽略命名 nit…"
+                value={config.customPrompt ?? ""}
+                onChange={(event) => setConfig({ ...config, customPrompt: event.target.value })}
+                aria-label="自定义提示词"
+              />
+              <div className="text-ui-xs text-foreground-subtlest">
+                {isConfig
+                  ? "保存到本机，按仓库继承生效。"
+                  : "这里的修改只对本次评审生效，不会保存；要改默认配置请用仓库卡的「编辑 CR」。"}
+              </div>
             </div>
           </div>
         </div>

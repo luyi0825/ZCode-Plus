@@ -216,6 +216,10 @@ export function createGitService(options?: {
       return await repo.listLocalBranches(params.workspacePath);
     },
 
+    async listBranchTargets(params) {
+      return await repo.listBranchTargets(params.workspacePath);
+    },
+
     async getCommitGraph(params) {
       const snapshot = await repo.getCommitGraph(
         params.workspacePath,

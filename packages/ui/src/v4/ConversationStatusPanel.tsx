@@ -91,7 +91,12 @@ import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { formatBackgroundTaskElapsedLabel } from "@/BackgroundTaskElapsedLabel.js";
-import { GitActionMenu, GitActionMenuHost, GitActionReviewEntry } from "@/GitActionMenu.js";
+import {
+  GitActionMenu,
+  GitActionMenuHost,
+  GitActionReviewEntry,
+  GitActionCreateMrEntry,
+} from "@/GitActionMenu.js";
 import { HostedGitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import { resolveGitBranchTriggerLabel } from "@/git-branch-switcher/display.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -1399,8 +1404,11 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   const canGit = Boolean(
     !isOfficeMode &&
     gitSummary?.isRepository &&
-    (files.length || (props.gitDirtyFileCount ?? 0) > 0),
+    // 提交干净正是要建 MR 的时候：当前分支已推送（有 upstream）时胶囊也显示
+    // （docs/git/create-merge-request.md），否则入口在最需要的时候消失。
+    (files.length || (props.gitDirtyFileCount ?? 0) > 0 || gitSummary.trackingBranchName),
   );
+  const gitChangeCount = files.length || props.gitDirtyFileCount || 0;
   // 运行与已结束项来自权威投影；已结束摘要保留到下次成功发送边界。
   const activities = [
     ...model.runningBashWorks.map((work) => ({
@@ -1776,17 +1784,23 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
         <StatusCapsule
           id="git"
           icon={<FileDiffIcon className="size-4" />}
-          label={intl.formatMessage(
-            { id: "chat.capsule.files" },
-            { count: files.length || props.gitDirtyFileCount || 0 },
-          )}
+          label={
+            gitChangeCount > 0
+              ? intl.formatMessage({ id: "chat.capsule.files" }, { count: gitChangeCount })
+              : // 干净态没有「N 个文件」可显示：改显示分支名 + 可建 MR，胶囊出现才有理由。
+                (gitSummary?.branchName ?? "")
+          }
           secondary={
-            <>
-              <span className="text-diff-added">+{props.gitWorktreeChangeSummary?.added ?? 0}</span>
-              <span className="text-diff-removed">
-                −{props.gitWorktreeChangeSummary?.removed ?? 0}
-              </span>
-            </>
+            gitChangeCount > 0 ? (
+              <>
+                <span className="text-diff-added">+{props.gitWorktreeChangeSummary?.added ?? 0}</span>
+                <span className="text-diff-removed">
+                  −{props.gitWorktreeChangeSummary?.removed ?? 0}
+                </span>
+              </>
+            ) : (
+              <span>{intl.formatMessage({ id: "chat.capsule.canCreateMr" })}</span>
+            )
           }
         >
           {/* 滚动视口抵达面板边缘，留白放在内容内，避免滚动条随外层 p-2 内缩。 */}
@@ -1844,6 +1858,8 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
               {/* 「发起代码评审」一级动作行（§3.2，2026-12-03 自 Git 中心下拉迁入）：
                   点击先关胶囊浮层再开评审弹窗；插件门控 / 禁用态由组件内部处理。 */}
               <GitActionReviewEntry onActivate={() => capsuleContext?.setOpen(null)} />
+              {/* 「创建 MR」一级动作行（docs/git/create-merge-request.md）：与评审入口并列。 */}
+              <GitActionCreateMrEntry onActivate={() => capsuleContext?.setOpen(null)} />
               {onRefreshGit ? (
                 <div data-testid="status-git-current-branch">
                   <HostedGitBranchSwitcher

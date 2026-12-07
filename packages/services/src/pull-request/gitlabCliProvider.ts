@@ -404,5 +404,40 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
         url: commentId ? `${baseUrl}#note_${commentId}` : baseUrl,
       };
     },
+
+    async createPullRequest(cwd, owner, repo, params, ctx) {
+      const project = encodeProjectPath(owner, repo);
+      const args = [
+        "api",
+        "-X",
+        "POST",
+        `projects/${project}/merge_requests`,
+        "-f",
+        `source_branch=${params.headBranch}`,
+        "-f",
+        `target_branch=${params.baseBranch}`,
+        "-f",
+        `title=${params.title}`,
+      ];
+      if (params.description) {
+        args.push("-f", `description=${params.description}`);
+      }
+      if (params.draft) {
+        args.push("-f", "draft=true");
+      }
+      const result = await runCli(binaryPath, {
+        cwd,
+        args,
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      const created = parseCliJson<{ iid: number }>(result, "glab api merge_request create");
+      // 创建响应可能缺 changes_count 等字段，回读一次拿完整摘要（与 fetchPullRequestSummary 同源）。
+      const summary = await runCli(binaryPath, {
+        cwd,
+        args: ["api", `projects/${project}/merge_requests/${created.iid}`],
+        ...(ctx?.env ? { env: ctx.env } : {}),
+      });
+      return toSummary(parseCliJson<GlabMrJson>(summary, "glab api merge_request"), owner, repo);
+    },
   };
 }

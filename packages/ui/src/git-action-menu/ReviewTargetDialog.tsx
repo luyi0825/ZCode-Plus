@@ -6,7 +6,7 @@
 // 「编辑 CR」默认，改动只随本次发起生效）。worktree 分支评审（S6）的入口在
 // 审查中心 worktree tab，本选择器不覆盖（spec §4b）。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CrConfig, ReviewScope } from "@zcode/shared";
+import type { CrConfig, GitBranchTargets, ReviewScope } from "@zcode/shared";
 // 服务接口经本模块 contract 层收口（ui 层不直接依赖 services 实现）。
 import type { IReviewScopeService } from "./contract.js";
 import { ConfigRow, selectClass, useReviewRunOptions } from "./crRunOptions.js";
@@ -40,8 +40,37 @@ interface ReviewTargetDialogProps {
    * 缺省（旧 Host / 服务不在场）时直接用内置默认，不阻塞弹窗打开。
    */
   crConfigLoader?: () => Promise<CrConfig>;
+  /**
+   * 分支差异的基准（当前分支 upstream；宿主从 `GitRepositorySummary.trackingBranchName` 传入）。
+   * 缺省 / null = 当前分支没有上游：该来源禁用并写明原因（spec §4「分支差异的基准必须可见」）。
+   */
+  branchComparisonBaseRef?: string | null;
+  /**
+   * 基准分支候选（远端 + 本地 + 默认分支 + upstream；宿主按需拉取，spec §4「基准可选」）。
+   * null / 缺省 = 候选未就绪或读取失败：退回只显示 upstream 基准、不渲染选择器（不静默给空候选）。
+   */
+  branchTargets?: GitBranchTargets | null;
   onConfirm: (request: ReviewTargetSelection) => void;
   onOpenChange: (open: boolean) => void;
+}
+
+/** 上次选的基准按仓库键存本机偏好（localStorage 不可用时静默跳过，不阻断发起）。 */
+const BRANCH_BASE_STORAGE_PREFIX = "zcode.review.branchBase:";
+
+function readRememberedBranchBase(workspacePath: string): string | null {
+  try {
+    return window.localStorage.getItem(BRANCH_BASE_STORAGE_PREFIX + workspacePath);
+  } catch {
+    return null;
+  }
+}
+
+function writeRememberedBranchBase(workspacePath: string, baseRef: string): void {
+  try {
+    window.localStorage.setItem(BRANCH_BASE_STORAGE_PREFIX + workspacePath, baseRef);
+  } catch {
+    // 偏好写不进去不影响本次发起；下次回到默认基准。
+  }
 }
 
 const REVIEW_SOURCE_OPTIONS = [
@@ -102,12 +131,18 @@ export function ReviewTargetDialog({
   workspacePath,
   reviewScopeService,
   crConfigLoader,
+  branchComparisonBaseRef,
+  branchTargets,
   onConfirm,
   onOpenChange,
 }: ReviewTargetDialogProps) {
   const { intl } = useZCodeIntl();
   const [sourceId, setSourceId] = useState<ReviewTargetSelection["sourceId"]>("unstaged");
   const [config, setConfig] = useState<CrConfig>(BUILTIN_CR_CONFIG);
+  /** 用户显式选定的基准；空串 = 还没选（由候选解析默认值）。 */
+  const [baseRef, setBaseRef] = useState("");
+  /** 上次为这个仓库选的基准（localStorage 按 workspacePath 键；只在本机有效）。 */
+  const [rememberedBaseRef, setRememberedBaseRef] = useState<string | null>(null);
   // 配置初值异步补齐的竞态护栏：用户已手动改过任一项时，不再覆盖（初值只补默认，不抢编辑）。
   const configTouchedRef = useRef(false);
   const runOptions = useReviewRunOptions(open, workspacePath);
@@ -117,6 +152,8 @@ export function ReviewTargetDialog({
       return;
     }
     setSourceId("unstaged");
+    setBaseRef("");
+    setRememberedBaseRef(readRememberedBranchBase(workspacePath));
     configTouchedRef.current = false;
     setConfig(BUILTIN_CR_CONFIG);
     // 仓库默认配置异步补齐：服务缺失 / 读取失败保持内置默认（不阻塞弹窗，不静默发起错误配置）。
@@ -141,14 +178,85 @@ export function ReviewTargetDialog({
     };
   }, [crConfigLoader, open, workspacePath]);
 
+  // 基准候选排序：上次使用 → 仓库默认分支 → 我的上游 → 其他远端 → 本地（spec §4「基准可选」）。
+  // 只列本地已有的 ref；上次选的基准若已不存在则丢弃，不让用户选到一个必然空 diff 的 ref。
+  const baseOptions = useMemo(() => {
+    if (!branchTargets) {
+      return [];
+    }
+    const available = new Set([
+      ...branchTargets.remoteBranches,
+      ...branchTargets.localBranches,
+      ...(branchTargets.defaultBranch ? [branchTargets.defaultBranch] : []),
+      ...(branchTargets.upstreamBranch ? [branchTargets.upstreamBranch] : []),
+    ]);
+    const seen = new Set<string>();
+    const options: Array<{ value: string; label: string }> = [];
+    const push = (value: string | null | undefined, tagId?: string) => {
+      if (!value || seen.has(value)) {
+        return;
+      }
+      seen.add(value);
+      const tag = tagId ? intl.formatMessage({ id: tagId }) : null;
+      options.push({ value, label: tag ? `${value} · ${tag}` : value });
+    };
+    push(
+      rememberedBaseRef && available.has(rememberedBaseRef) ? rememberedBaseRef : null,
+      "git.actionMenu.review.source.baseLastUsed",
+    );
+    push(branchTargets.defaultBranch, "git.actionMenu.review.source.baseDefault");
+    push(branchTargets.upstreamBranch, "git.actionMenu.review.source.baseUpstream");
+    for (const name of branchTargets.remoteBranches) {
+      push(name);
+    }
+    for (const name of branchTargets.localBranches) {
+      push(name);
+    }
+    return options;
+  }, [branchTargets, intl, rememberedBaseRef]);
+
+  // 候选到达后解析默认基准（排序第一项）；用户已手动选过不覆盖。
+  useEffect(() => {
+    const [preferred] = baseOptions;
+    if (baseRef || !preferred) {
+      return;
+    }
+    setBaseRef(preferred.value);
+  }, [baseOptions, baseRef]);
+
+  /** 当前生效的基准：显式选定优先，候选未就绪时退回 upstream（不因新能力失败而丢掉可见性）。 */
+  const effectiveBaseRef = baseRef || branchComparisonBaseRef || null;
+
   const sourceOptions = useMemo(
     () =>
-      REVIEW_SOURCE_OPTIONS.map((option) => ({
-        ...option,
-        label: intl.formatMessage({ id: option.labelId }),
-      })),
-    [intl],
+      REVIEW_SOURCE_OPTIONS.map((option) => {
+        const label = intl.formatMessage({ id: option.labelId });
+        if (option.sourceId !== "branch-comparison") {
+          return { ...option, label, detail: undefined, disabled: false };
+        }
+        // 基准是系统替用户选的事实，必须显示在选项上而不是只存在于数据层。
+        return {
+          ...option,
+          label,
+          detail: effectiveBaseRef
+            ? intl.formatMessage(
+                { id: "git.actionMenu.review.source.branchBase" },
+                { base: effectiveBaseRef },
+              )
+            : intl.formatMessage({ id: "git.actionMenu.review.source.branchNoUpstream" }),
+          disabled: !effectiveBaseRef,
+        };
+      }),
+    [effectiveBaseRef, intl],
   );
+
+  // 基准不可用时不让「分支差异」停在选中态：比对会解析出空变更，落到 SCOPE-08「零变更不空跑」被拒——
+  // 让用户能选一个必然失败的来源不如回退并说明。
+  useEffect(() => {
+    if (sourceId === "branch-comparison" && !effectiveBaseRef) {
+      setSourceId("unstaged");
+    }
+  }, [effectiveBaseRef, sourceId]);
 
   // 用户改动任一配置项后置脏，异步初值不再覆盖。
   const updateConfig = useCallback((next: CrConfig) => {
@@ -159,13 +267,19 @@ export function ReviewTargetDialog({
   const handleConfirm = useCallback(() => {
     // repo 作用域只传工作区路径；repoRoot 由服务端按该路径探测（§6.3 要点 1），UI 不猜测仓库根。
     const scope: ReviewScope = { kind: "repo", repoRoot: workspacePath, workspacePath };
+    // 只在「分支差异」且用户有显式基准时下发；其余情况不传，由服务端按 upstream 比（spec §4）。
+    const explicitBaseRef = sourceId === "branch-comparison" && baseRef ? baseRef : undefined;
     onConfirm({
       scope,
       sourceId,
+      ...(explicitBaseRef ? { baseRef: explicitBaseRef } : {}),
       config: { ...config, customPrompt: config.customPrompt?.trim() || undefined },
     });
+    if (explicitBaseRef) {
+      writeRememberedBranchBase(workspacePath, explicitBaseRef);
+    }
     onOpenChange(false);
-  }, [config, onConfirm, onOpenChange, sourceId, workspacePath]);
+  }, [baseRef, config, onConfirm, onOpenChange, sourceId, workspacePath]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -208,11 +322,36 @@ export function ReviewTargetDialog({
                 <ScopeOptionRow
                   key={option.sourceId}
                   selected={sourceId === option.sourceId}
+                  disabled={option.disabled}
                   label={option.label}
+                  detail={option.detail}
                   onSelect={() => setSourceId(option.sourceId)}
                 />
               ))}
             </div>
+            {/* 基准选择器：选中「分支差异」后才出现（spec §4「基准可选」）；候选未就绪时不渲染。 */}
+            {sourceId === "branch-comparison" && baseOptions.length > 0 ? (
+              <div className="pl-6 pt-1">
+                <ConfigRow
+                  label={intl.formatMessage({ id: "git.actionMenu.review.source.baseLabel" })}
+                >
+                  <select
+                    className={selectClass}
+                    value={baseRef}
+                    onChange={(event) => setBaseRef(event.target.value)}
+                    aria-label={intl.formatMessage({
+                      id: "git.actionMenu.review.source.baseLabel",
+                    })}
+                  >
+                    {baseOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </ConfigRow>
+              </div>
+            ) : null}
           </section>
 
           <section className="space-y-2">

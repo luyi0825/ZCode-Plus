@@ -420,6 +420,45 @@ export function createPullRequestService(options?: PullRequestServiceOptions): I
       return await provider.getCurrentPullRequest(cwd, remote.owner, remote.repo, branchName, ctx);
     },
 
+    async createPullRequest(params) {
+      const remote = await resolveRemoteInfo(params.workspacePath);
+      if (!remote) {
+        throw new Error("No GitHub / GitLab remote is configured for this workspace.");
+      }
+      const cwd = resolve(params.workspacePath);
+      const provider = getProvider(remote.host);
+      // 与 listPullRequests 同口径：自建实例注入 host env，不查错实例（§6/§16）。
+      const ctx = hostEnvCtx(remote.host, remote.hostname);
+      const availability = await provider.checkAvailability(cwd, ctx);
+      if (!availability.available) {
+        throw new Error(availability.reason ?? "PR CLI is not available.");
+      }
+      // 写操作不做重复创建：当前分支已有 MR 时如实报错，调用方改走「查看 MR」。
+      const existing = await provider.getCurrentPullRequest(
+        cwd,
+        remote.owner,
+        remote.repo,
+        params.headBranch,
+        ctx,
+      );
+      if (existing) {
+        throw new Error(`当前分支已有关联的 MR #${existing.ref.number}，不重复创建。`);
+      }
+      return await provider.createPullRequest(
+        cwd,
+        remote.owner,
+        remote.repo,
+        {
+          headBranch: params.headBranch,
+          baseBranch: params.baseBranch,
+          title: params.title,
+          ...(params.description ? { description: params.description } : {}),
+          ...(params.draft ? { draft: params.draft } : {}),
+        },
+        ctx,
+      );
+    },
+
     async getPullRequestFiles(params: PullRequestFilesRequest) {
       const { ref } = params;
       const { cwd, ctx } = resolveCliTarget(params);

@@ -1,8 +1,12 @@
 // 仓库 tab 左列（docs/git/code-review-menu-design.md §3.1，v7.2）：列表头（计数 + 新建分组
-// + 添加仓库「+」）→ 搜索 / 只看标星 → 分组仓库卡（空组也显示，未分组段垫底）+ 外部评审记录。
+// + 从项目导入 + 添加仓库「+」）→ 搜索 / 只看标星 → 分组仓库卡（空组也显示，未分组段垫底）+ 外部评审记录。
 // 从 ReviewCenterPage 拆出（v7：原文件超行数上限）。过滤与分组纯函数随组件走；数据与动作由页面注入。
+// 2026-12-05 裁决：仓库卡菜单的「＋新建分组…」移除，建组只剩列表头这一条路径。
 import { useState } from "react";
-import { FolderInput, FolderPlus, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderInput, FolderPlus, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Input } from "@/components/ui/input.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { RepoCard, ReviewNameDialog } from "./ReviewCenterLists.js";
 import type { ReviewRecord } from "./contract.js";
@@ -24,10 +28,9 @@ interface ReposSidebarProps {
   onSelectRepo: (key: string) => void;
   onToggleStarRepo: (key: string) => void;
   onSetRepoGroup: (key: string, group: string | null) => void;
-  /** v7.2：列表头「新建分组」（组创建入口之一，发现性问题裁决）；建组不归属任何仓库。 */
+  /** v7.2：列表头「新建分组」——建空组，不归属任何仓库。
+   *  2026-12-05 起是唯一建组入口（卡片菜单的「＋新建分组…」已移除）。 */
   onNewGroup: (name: string | null) => void;
-  /** v7.2：卡片菜单内「＋新建分组…」——建组并把它归到该组。 */
-  onNewGroupFor: (key: string, name: string | null) => void;
   /** v7.2 ADDREPO-01：打开添加仓库弹层（纯加仓库）。 */
   onAddRepo: () => void;
   /** 2026-12-04：打开「从项目导入」弹层（扫描关联目录勾选批量添加）。 */
@@ -54,7 +57,6 @@ export function ReposSidebar({
   onToggleStarRepo,
   onSetRepoGroup,
   onNewGroup,
-  onNewGroupFor,
   onAddRepo,
   onImportRepos,
   onEditConfig,
@@ -64,21 +66,14 @@ export function ReposSidebar({
   const { intl } = useZCodeIntl();
 
   // 新建分组输入弹窗（替代 window.prompt：Electron renderer 禁用 prompt，调用即失败
-  // 表现为点击无反应）。mode=create 建空组归列表头；mode=assign 建组并把仓库归进去。
-  const [groupDialog, setGroupDialog] = useState<{
-    mode: "create" | "assign";
-    repoKey?: string;
-  } | null>(null);
+  // 表现为点击无反应）。只由列表头「新建分组」打开，建空组。
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false);
 
   function submitGroupDialog(name: string | null) {
-    if (name && groupDialog) {
-      if (groupDialog.mode === "create") {
-        onNewGroup(name);
-      } else if (groupDialog.repoKey) {
-        onNewGroupFor(groupDialog.repoKey, name);
-      }
+    if (name) {
+      onNewGroup(name);
     }
-    setGroupDialog(null);
+    setGroupDialogOpen(false);
   }
 
   function reposList(): ReviewRepoGroup[] {
@@ -123,49 +118,58 @@ export function ReposSidebar({
         <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground-subtle">
           仓库 · {repoGroups.length}
         </span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           aria-label="新建分组"
           title="新建分组"
-          className="flex h-6 w-6 flex-none items-center justify-center rounded text-foreground-subtlest hover:bg-hover hover:text-foreground"
-          onClick={() => setGroupDialog({ mode: "create" })}
+          className="text-foreground-subtlest"
+          onClick={() => setGroupDialogOpen(true)}
         >
           <FolderPlus className="size-4" />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           aria-label="从项目导入"
           title="从项目导入（扫描关联目录批量添加）"
           data-testid="review-center-import-repos"
-          className="flex h-6 w-6 flex-none items-center justify-center rounded text-foreground-subtlest hover:bg-hover hover:text-foreground"
+          className="text-foreground-subtlest"
           onClick={onImportRepos}
         >
           <FolderInput className="size-4" />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           aria-label="添加仓库"
           title="添加仓库（粘贴仓库地址）"
           data-testid="review-center-add-repo"
-          className="flex h-6 w-6 flex-none items-center justify-center rounded text-foreground-subtlest hover:bg-hover hover:text-foreground"
+          className="text-foreground-subtlest"
           onClick={onAddRepo}
         >
           <Plus className="size-4" />
-        </button>
+        </Button>
       </div>
-      <input
-        className="mb-2 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none"
+      <Input
+        className="mb-2"
+        size="lg"
         placeholder="搜索仓库名 / 路径…"
         value={repoQuery}
         onChange={(event) => onRepoQuery(event.target.value)}
         aria-label="搜索仓库"
       />
-      <label className="mb-2 flex cursor-pointer items-center gap-2 px-2 text-ui-xs text-foreground-subtle">
-        <input
-          type="checkbox"
-          className="size-3.5"
+      <label
+        htmlFor="review-center-repo-star-only"
+        className="mb-2 flex cursor-pointer items-center gap-2 px-2 text-ui-xs text-foreground-subtle"
+      >
+        <Checkbox
+          id="review-center-repo-star-only"
           checked={repoStarOnly}
-          onChange={(event) => onRepoStarOnly(event.target.checked)}
+          onCheckedChange={(checked) => onRepoStarOnly(checked === true)}
         />
         只看标星
       </label>
@@ -183,13 +187,15 @@ export function ReposSidebar({
                 aria-expanded={!collapsedRepoGroups[section.name]}
                 onClick={() => onToggleCollapsedGroup(section.name!)}
               >
-                <span className="flex-none text-ui-xs text-foreground-subtle">
-                  {collapsedRepoGroups[section.name] ? "▸" : "▾"}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-foreground-subtle">
+                {collapsedRepoGroups[section.name] ? (
+                  <ChevronRight className="size-3.5 flex-none text-foreground-subtlest" />
+                ) : (
+                  <ChevronDown className="size-3.5 flex-none text-foreground-subtlest" />
+                )}
+                <span className="min-w-0 flex-1 truncate text-ui-xs font-medium text-foreground-subtle">
                   {section.name}
                 </span>
-                <span className="flex-none text-[10px] text-foreground-subtlest">
+                <span className="flex-none text-ui-xs tabular-nums text-foreground-subtlest">
                   {section.items.length}
                 </span>
               </button>
@@ -206,7 +212,6 @@ export function ReposSidebar({
                     groups={repoGroupStore.groups}
                     currentGroup={repoGroupStore.assignment[group.key] ?? null}
                     onSetGroup={(next) => onSetRepoGroup(group.key, next)}
-                    onNewGroup={() => setGroupDialog({ mode: "assign", repoKey: group.key })}
                     onStar={() => onToggleStarRepo(group.key)}
                     onSelect={() => onSelectRepo(group.key)}
                     onEditConfig={() => onEditConfig(group)}
@@ -246,12 +251,12 @@ export function ReposSidebar({
         </>
       ) : null}
       <ReviewNameDialog
-        open={Boolean(groupDialog)}
-        title={groupDialog?.mode === "assign" ? "新建分组并移入" : "新建分组"}
+        open={groupDialogOpen}
+        title="新建分组"
         placeholder="分组名（如：前端 / 服务 / 基础设施）"
         confirmText="创建"
         onSubmit={submitGroupDialog}
-        onClose={() => setGroupDialog(null)}
+        onClose={() => setGroupDialogOpen(false)}
       />
     </>
   );

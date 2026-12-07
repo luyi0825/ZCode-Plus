@@ -18,5 +18,6 @@ Git 顶部操作胶囊（提交 / 推送主按钮 + 「Git 中心」下拉）的
 ## 与其它模块的交集
 
 - 评审范围解析走 `@zcode/services` 的 `IReviewScopeService`（Host 侧 `review-scope` 频道）；本模块不做 git 探测。
+- 基准分支候选（spec §4「基准可选」）由宿主调 `IGitService.listBranchTargets` 只读取事实并下传弹窗——与提交 / 推送读取仓库状态同一口径，不属于范围解析；范围解析仍只走 `IReviewScopeService`，弹窗自身不跑 git。
 - 会话创建走 v4 `workspaceConnectionRegistry` 的连接租约，与会话体系同一连接口径；不另起通道。
 - 「查看工作区变更 / 查看分支差异」只是把 `onOpenGitReview` 交给宿主，Git pane 打开逻辑不进本模块。

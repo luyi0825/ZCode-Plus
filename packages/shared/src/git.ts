@@ -433,6 +433,23 @@ export interface GitLocalBranchListResult {
   branches: GitLocalBranch[];
 }
 
+/**
+ * 分支基准候选（评审「分支差异」基准 / 创建 MR 目标分支共用；docs/git/code-review-menu-design.md §4）。
+ * 只列本地已有的 ref：基准 ref 不存在时不静默出空 diff。
+ */
+export interface GitBranchTargets {
+  /** 仓库默认分支（`refs/remotes/<remote>/HEAD` 的 symref 目标；拿不到为 null）。 */
+  defaultBranch: string | null;
+  /** 当前分支 upstream（= `GitRepositorySummary.trackingBranchName`）。 */
+  upstreamBranch: string | null;
+  /** 当前分支名（候选里排除；游离 HEAD 为 null）。 */
+  currentBranch: string | null;
+  /** 远端分支（不含 `<remote>/HEAD` 符号引用），按名称升序。 */
+  remoteBranches: string[];
+  /** 本地分支（不含当前分支），按名称升序。 */
+  localBranches: string[];
+}
+
 export interface GitBranchMutationIssue {
   code: GitBranchMutationIssueCode;
   message: string;

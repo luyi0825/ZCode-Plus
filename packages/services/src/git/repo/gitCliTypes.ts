@@ -1,5 +1,6 @@
 import type {
   GitBranchMutationResult,
+  GitBranchTargets,
   GitChangeKind,
   GitCommitGraphCommit,
   GitDiffQuery,
@@ -82,6 +83,7 @@ export interface GitCliRepo {
   ): Promise<GitCommitGraphSnapshot>;
   getIgnoredPaths(workspacePath: string, paths: string[]): Promise<string[]>;
   listLocalBranches(workspacePath: string): Promise<GitLocalBranchListResult>;
+  listBranchTargets(workspacePath: string): Promise<GitBranchTargets>;
   switchBranch(workspacePath: string, targetBranchName: string): Promise<GitBranchMutationResult>;
   createBranchAndSwitch(
     workspacePath: string,

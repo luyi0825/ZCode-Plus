@@ -439,9 +439,6 @@ export function ReviewCenterPage({
               onNewGroup={(name) => {
                 if (name) void center.addRepoGroup(name);
               }}
-              onNewGroupFor={(key, name) => {
-                if (name) void center.setRepoGroup(key, name);
-              }}
               onAddRepo={() => startFlow.setLinkOpen(true)}
               onImportRepos={() => void repoImport.openImport()}
               onEditConfig={(group) =>
@@ -577,6 +574,8 @@ export function ReviewCenterPage({
               records={center.records}
               runningSessionIds={runningSessionIds}
               batchPending={batch.batchPending}
+              creatingKey={startFlow.creatingKey}
+              launchPending={reviewLauncher.pending || startFlow.clonePending}
               onMrQuery={setMrQuery}
               onMrStarOnly={setMrStarOnly}
               onStarMr={(key) => center.toggleStarMr(key)}
@@ -595,6 +594,8 @@ export function ReviewCenterPage({
               records={center.records}
               runningSessionIds={runningSessionIds}
               mergePendingPath={merge.mergePendingPath}
+              creatingKey={startFlow.creatingKey}
+              launchPending={reviewLauncher.pending || startFlow.clonePending}
               onSelectWorktree={(item) => {
                 setSessionRecord(null);
                 void openObject(worktreeObjectOf(item));

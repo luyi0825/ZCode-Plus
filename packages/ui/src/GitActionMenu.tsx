@@ -13,6 +13,7 @@ import {
 } from "react";
 import type {
   CrConfig,
+  GitBranchTargets,
   GitChangeSourceId,
   GitCommitMessageConversationContext,
   GitIdentity,
@@ -55,7 +56,9 @@ import {
   filterCommitPreviewFilesByCurrentSession,
   getCurrentSessionFilePaths,
   ReviewTargetDialog,
+  CreateMergeRequestDialog,
   useReviewSessionLauncher,
+  type CreateMergeRequestParams,
   type ReviewTargetSelection,
   type ReviewTargetScopeKind,
 } from "@/git-action-menu/index.js";
@@ -75,6 +78,7 @@ import {
   FileDiffIcon,
   GitBranchIcon,
   GitCommitIcon,
+  GitPullRequestIcon,
   LoaderCircle,
   ScanSearchIcon,
   SparklesIcon,
@@ -889,6 +893,81 @@ function useGitActionMenuController({
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [reviewDialogInitialScope, setReviewDialogInitialScope] =
     useState<ReviewTargetScopeKind>("repo");
+  const [createMrDialogOpen, setCreateMrDialogOpen] = useState(false);
+  // 基准 / 目标分支候选：评审弹窗或创建 MR 弹窗打开时才拉，关闭不跑 git 子进程。
+  const [branchTargets, setBranchTargets] = useState<GitBranchTargets | null>(null);
+
+  useEffect(() => {
+    if (!reviewDialogOpen && !createMrDialogOpen) {
+      return;
+    }
+    let cancelled = false;
+    void gitService
+      .listBranchTargets({ workspacePath })
+      .then((targets) => {
+        if (!cancelled) {
+          setBranchTargets(targets);
+        }
+      })
+      .catch((error: unknown) => {
+        // 失败保持 null：弹窗退回「只显示 upstream 基准、不给选择器」，不静默给一份空候选。
+        logger.warn("[GitActionMenu] 基准分支候选读取失败", {
+          workspacePath,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        if (!cancelled) {
+          setBranchTargets(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [createMrDialogOpen, gitService, reviewDialogOpen, workspacePath]);
+
+  // ── 创建 MR / PR（docs/git/create-merge-request.md）──
+  const [createMrPending, setCreateMrPending] = useState(false);
+  const [createMrError, setCreateMrError] = useState<string | null>(null);
+
+  const handleCreateMergeRequest = useCallback(
+    async (params: CreateMergeRequestParams) => {
+      const headBranch = gitSummary.branchName;
+      if (!pullRequestService || !headBranch) {
+        return;
+      }
+      setCreateMrPending(true);
+      setCreateMrError(null);
+      try {
+        // 硬前提是远端有源分支：不在远端时先推送（pull-request 模块不做 git 写操作）。
+        if (params.pushFirst) {
+          await gitService.push({ workspacePath });
+        }
+        const created = await pullRequestService.createPullRequest({
+          workspacePath,
+          headBranch,
+          baseBranch: params.baseBranch,
+          title: params.title,
+          ...(params.description ? { description: params.description } : {}),
+          ...(params.draft ? { draft: params.draft } : {}),
+        });
+        toast(
+          intl.formatMessage(
+            { id: "git.actionMenu.createMr.toast.success" },
+            { number: created.ref.number },
+          ),
+        );
+        setCreateMrDialogOpen(false);
+        onRefreshGit();
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn("[GitActionMenu] 创建 MR 失败", { workspacePath, error: message });
+        // 失败如实显示（CLI stderr），不静默；弹窗保持打开让用户能改后重试。
+        setCreateMrError(message);
+      } finally {
+        setCreateMrPending(false);
+      }
+    },
+    [gitService, gitSummary.branchName, intl, onRefreshGit, pullRequestService, workspacePath],
+  );
 
   const reviewLauncher = useReviewSessionLauncher({
     reviewScopeService,
@@ -1479,6 +1558,12 @@ function useGitActionMenuController({
     closePushDialog,
     handleReviewConfirm,
     setReviewDialogOpen,
+    branchTargets,
+    createMrDialogOpen,
+    setCreateMrDialogOpen,
+    createMrPending,
+    createMrError,
+    handleCreateMergeRequest,
   };
 }
 
@@ -1586,10 +1671,26 @@ export function GitActionMenuHost({ children, ...rest }: GitActionMenuHostProps)
         project={null}
         reviewScopeService={reviewScopeService}
         crConfigLoader={loadDefaultCrConfig}
+        branchComparisonBaseRef={gitSummary.trackingBranchName}
+        branchTargets={controller.branchTargets}
         onConfirm={(request) => {
           void handleReviewConfirm(request);
         }}
         onOpenChange={setReviewDialogOpen}
+      />
+
+      <CreateMergeRequestDialog
+        open={controller.createMrDialogOpen}
+        workspacePath={workspacePath}
+        branchTargets={controller.branchTargets}
+        currentBranch={gitSummary.branchName}
+        hasUncommittedChanges={gitSummary.isDirty}
+        pending={controller.createMrPending}
+        error={controller.createMrError}
+        onConfirm={(params) => {
+          void controller.handleCreateMergeRequest(params);
+        }}
+        onOpenChange={controller.setCreateMrDialogOpen}
       />
     </GitActionMenuContext.Provider>
   );
@@ -1770,6 +1871,51 @@ export function GitActionReviewEntry({ onActivate, className }: GitActionReviewE
       <ScanSearchIcon className="size-4" />
       <span className="min-w-0 flex-1 text-left">
         {intl.formatMessage({ id: "git.actionMenu.center.startReview" })}
+      </span>
+    </Button>
+  );
+}
+
+interface GitActionCreateMrEntryProps {
+  /** 点击后由宿主立即关闭所在浮层（状态行胶囊场景）；弹窗开闭另有 hostModalOpen 兜底约定。 */
+  onActivate?: () => void;
+  className?: string;
+}
+
+/**
+ * 「创建 MR」一级动作行（docs/git/create-merge-request.md）：渲染在「文件变更」胶囊弹层内，
+ * 与「发起代码评审」并列。必须渲染在 GitActionMenuHost 内——弹层随点击关闭不会中断创建流程。
+ * 源分支未推送时入口仍渲染：弹窗会给出「推送并创建」，不把用户挡在门外。
+ */
+export function GitActionCreateMrEntry({ onActivate, className }: GitActionCreateMrEntryProps) {
+  const controller = useContext(GitActionMenuContext);
+  const { intl } = useZCodeIntl();
+  if (!controller) {
+    return null;
+  }
+  const { gitSummary, setCreateMrDialogOpen, createMrPending } = controller;
+  // 游离 HEAD / 非仓库没有可创建的分支。
+  if (!gitSummary.isRepository || !gitSummary.branchName) {
+    return null;
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={createMrPending}
+      aria-label={intl.formatMessage({ id: "git.actionMenu.createMr.entry" })}
+      className={cn(
+        "h-8 w-full justify-start gap-2 rounded-lg border-0 px-2 text-left text-ui-base",
+        className,
+      )}
+      onClick={() => {
+        onActivate?.();
+        setCreateMrDialogOpen(true);
+      }}
+    >
+      <GitPullRequestIcon className="size-4" />
+      <span className="min-w-0 flex-1 text-left">
+        {intl.formatMessage({ id: "git.actionMenu.createMr.entry" })}
       </span>
     </Button>
   );

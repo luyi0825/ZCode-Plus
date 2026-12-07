@@ -2,9 +2,12 @@
 // 纯展示组件：仓库卡 / 仓库对象页（本地来源 + MR 列表行内发起 CR）/
 // 发布确认与评审链接弹窗。数据与动作全部由页面注入，这里不发请求、不持业务状态。
 import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, Folder, MoreHorizontal, Settings2, Star, Trash2 } from "lucide-react";
 import { parseReviewUrl } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Input } from "@/components/ui/input.js";
 import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
 import type { PullRequestSummary, ReviewRecord } from "./contract.js";
 import { isFindingOpen } from "./reviewCenterModel.js";
@@ -26,8 +29,14 @@ export function NoticeBar({ message, onClose }: { message: string; onClose: () =
   );
 }
 
-/** 仓库卡（左列，v7.2）：标星 + …菜单（编辑 CR / 移动到分组 / ＋新建分组 / 移除仓库）。
- *  本地/远程徽章移除（用户裁决：仓库卡代表仓库本身，分支没有本地远程可言）。 */
+/** 菜单行沿用共享下拉菜单的行基线（min-h-7 / rounded-md / px-2 / gap-2 / text-ui-base），
+ *  悬停底色用 bg-menu-hover；当前分组用尾部对勾标记，不做整行铺色（DESIGN「Menus」）。 */
+const repoMenuItemClass =
+  "flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-ui-base/relaxed text-foreground hover:bg-menu-hover";
+
+/** 仓库卡（左列，v7.2）：标星 + …菜单（编辑 CR / 移动到分组 / 移除仓库）+ 评审中徽章 + 路径 + MR 数。
+ *  本地/远程徽章移除（用户裁决：仓库卡代表仓库本身，分支没有本地远程可言）。
+ *  2026-12-05 裁决：菜单内「＋新建分组…」移除——建组入口只剩列表头「新建分组」，这里只能选已有组。 */
 export function RepoCard({
   group,
   selected,
@@ -36,7 +45,6 @@ export function RepoCard({
   groups,
   currentGroup,
   onSetGroup,
-  onNewGroup,
   onStar,
   onSelect,
   onEditConfig,
@@ -51,9 +59,6 @@ export function RepoCard({
   groups?: string[];
   currentGroup?: string | null;
   onSetGroup?: (group: string | null) => void;
-  /** v7.2：菜单内「＋新建分组…」——请求打开新建分组弹窗（Electron 无 window.prompt，
-   *  输入弹窗由侧栏持有）；建组并归到该仓库的动作由侧栏在弹窗确认后完成。 */
-  onNewGroup?: () => void;
   onStar: () => void;
   onSelect: () => void;
   onEditConfig: () => void;
@@ -91,27 +96,27 @@ export function RepoCard({
           type="button"
           aria-label="标星"
           className={cn(
-            "flex-none text-sm",
-            starred ? "text-amber-500" : "text-foreground-subtlest",
+            "flex-none rounded-md p-0.5",
+            starred ? "text-amber-500" : "text-foreground-subtlest hover:text-foreground-subtle",
           )}
           onClick={(event) => {
             event.stopPropagation();
             onStar();
           }}
         >
-          {starred ? "★" : "☆"}
+          <Star className={cn("size-3.5", starred && "fill-current")} />
         </button>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
           {group.name}
         </span>
         {runningCount ? (
           // §7.4 运行徽章：活动态用蓝色（同选中卡 border-blue-500 的活动色先例），
           // 数字为归属本卡的运行中评审会话数。
-          <span className="flex-none rounded bg-background-secondary px-1.5 text-[10px] text-blue-500">
+          <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-blue-500">
             评审中 {runningCount}
           </span>
         ) : null}
-        {groups && (onSetGroup || onNewGroup) ? (
+        {groups && onSetGroup ? (
           <details
             ref={menuRef}
             className="relative flex-none"
@@ -119,94 +124,87 @@ export function RepoCard({
           >
             <summary
               aria-label="仓库操作"
-              className="flex h-5 w-5 cursor-pointer list-none items-center justify-center rounded text-foreground-subtlest hover:bg-hover hover:text-foreground [&::-webkit-details-marker]:hidden"
+              className="flex size-6 cursor-pointer list-none items-center justify-center rounded-md text-foreground-subtlest hover:bg-hover hover:text-foreground [&::-webkit-details-marker]:hidden"
             >
-              ⋯
+              <MoreHorizontal className="size-3.5" />
             </summary>
-            <div className="absolute right-0 z-20 mt-1 w-40 rounded-lg border border-border bg-background py-1 shadow-lg">
+            <div className="absolute right-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-lg border border-popover-border bg-menu p-1 text-foreground shadow-md">
               <button
                 type="button"
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-hover"
+                className={repoMenuItemClass}
                 onClick={(event) => {
                   event.stopPropagation();
                   closeMenu();
                   onEditConfig();
                 }}
               >
+                <Settings2 className="size-3.5 text-foreground-subtlest" />
                 编辑 CR
               </button>
-              {onSetGroup ? (
+              <div className="px-2 pb-1 pt-1.5 text-ui-xs text-foreground-subtlest">移动到分组</div>
+              <button
+                type="button"
+                className={cn(
+                  repoMenuItemClass,
+                  currentGroup == null ? "text-foreground" : "text-foreground-subtle",
+                )}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  closeMenu();
+                  onSetGroup(null);
+                }}
+              >
+                <Folder className="size-3.5 text-foreground-subtlest" />
+                <span className="min-w-0 flex-1 truncate">未分组</span>
+                {currentGroup == null ? <Check className="size-3.5" /> : null}
+              </button>
+              {groups.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={cn(
+                    repoMenuItemClass,
+                    currentGroup === name ? "text-foreground" : "text-foreground-subtle",
+                  )}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    closeMenu();
+                    onSetGroup(name);
+                  }}
+                >
+                  <Folder className="size-3.5 text-foreground-subtlest" />
+                  <span className="min-w-0 flex-1 truncate">{name}</span>
+                  {currentGroup === name ? <Check className="size-3.5" /> : null}
+                </button>
+              ))}
+              {onRemoveRepo ? (
                 <>
-                  <div className="px-3 pb-1 pt-1.5 text-[10px] text-foreground-subtlest">
-                    移动到分组
-                  </div>
+                  <div className="my-1 h-px bg-border" />
                   <button
                     type="button"
-                    className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-foreground hover:bg-hover"
+                    className={cn(repoMenuItemClass, "text-destructive")}
                     onClick={(event) => {
                       event.stopPropagation();
                       closeMenu();
-                      onSetGroup(null);
+                      onRemoveRepo();
                     }}
                   >
-                    未分组
+                    <Trash2 className="size-3.5" />
+                    {/* 合并卡只删注册表条目，本地卡保留——文案如实区分，避免误解为删整卡。 */}
+                    {group.kind === "remote" ? "移除仓库" : "移除添加的仓库"}
                   </button>
-                  {groups.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      className={cn(
-                        "flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-hover",
-                        currentGroup === name ? "text-foreground" : "text-foreground-subtle",
-                      )}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        closeMenu();
-                        onSetGroup(name);
-                      }}
-                    >
-                      {name}
-                    </button>
-                  ))}
                 </>
-              ) : null}
-              {onNewGroup ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-hover"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    closeMenu();
-                    onNewGroup();
-                  }}
-                >
-                  ＋ 新建分组…
-                </button>
-              ) : null}
-              {onRemoveRepo ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-destructive hover:bg-hover"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    closeMenu();
-                    onRemoveRepo();
-                  }}
-                >
-                  {/* 合并卡只删注册表条目，本地卡保留——文案如实区分，避免误解为删整卡。 */}
-                  {group.kind === "remote" ? "移除仓库" : "移除添加的仓库"}
-                </button>
               ) : null}
             </div>
           </details>
         ) : null}
       </div>
-      <div className="truncate font-mono text-[10px] text-foreground-subtlest">
+      <div className="truncate font-mono text-ui-xs text-foreground-subtlest">
         {/* §7.4 合并卡：身份路径在前（hostname/owner/repo），本地磁盘路径保留在后。 */}
         {group.remotePath ? `${group.remotePath} · ` : ""}
         {group.path}
       </div>
-      <div className="text-[10px] text-foreground-subtle">
+      <div className="text-ui-xs text-foreground-subtle">
         {group.kind === "local" && group.remotePath ? "已克隆 · " : ""}
         {group.isDirty ? "有本地变更 · " : ""}
         {group.prsLoading
@@ -238,6 +236,8 @@ export function RepoDetail({
   onStartMr,
   onOpenBatch,
   onJumpRunningSession,
+  creatingKey,
+  launchPending,
 }: {
   group: ReviewRepoGroup;
   mrQuery: string;
@@ -248,6 +248,10 @@ export function RepoDetail({
   runningSessionIds?: ReadonlySet<string>;
   /** 批量 CR 进行中（任一 MR 会话创建中）：入口按钮禁用，防并发批量。 */
   batchPending?: boolean;
+  /** 创建中目标键（与 MR 行键同口径）：命中行显示「创建中…」。 */
+  creatingKey?: string | null;
+  /** 评审会话创建进行中（任一路径）：发起入口禁用，防「点了没反应 → 再点一次」的重复发起。 */
+  launchPending?: boolean;
   onMrQuery: (value: string) => void;
   onMrStarOnly: (value: boolean) => void;
   onStarMr: (key: string) => void;
@@ -296,7 +300,7 @@ export function RepoDetail({
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
       <div className="mb-3 flex items-start gap-2">
         <div className="min-w-0">
-          <h2 className="text-sm font-medium text-foreground">{group.name}</h2>
+          <h2 className="text-ui-lg font-medium text-foreground">{group.name}</h2>
           <div className="mt-0.5 truncate font-mono text-ui-xs text-foreground-subtlest">
             {group.path}
           </div>
@@ -306,7 +310,8 @@ export function RepoDetail({
           type="button"
           variant="outline"
           size="sm"
-          disabled={batchPending}
+          disabled={batchPending || launchPending}
+          title={launchPending ? "正在创建评审会话，请稍候" : undefined}
           onClick={onOpenBatch}
         >
           批量 CR
@@ -314,19 +319,22 @@ export function RepoDetail({
       </div>
 
       <div className="mb-2 flex items-center gap-2">
-        <input
-          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none"
+        <Input
+          className="min-w-0 flex-1"
+          size="lg"
           placeholder="搜索 MR 标题 / 编号…"
           value={mrQuery}
           onChange={(event) => onMrQuery(event.target.value)}
           aria-label="搜索 MR"
         />
-        <label className="flex cursor-pointer items-center gap-1.5 text-ui-xs text-foreground-subtle">
-          <input
-            type="checkbox"
-            className="size-3.5"
+        <label
+          htmlFor="review-center-mr-star-only"
+          className="flex flex-none cursor-pointer items-center gap-1.5 text-ui-xs text-foreground-subtle"
+        >
+          <Checkbox
+            id="review-center-mr-star-only"
             checked={mrStarOnly}
-            onChange={(event) => onMrStarOnly(event.target.checked)}
+            onCheckedChange={(checked) => onMrStarOnly(checked === true)}
           />
           只看标星
         </label>
@@ -354,6 +362,7 @@ export function RepoDetail({
           const key = `${mr.ref.owner}/${mr.ref.repo}#${mr.ref.number}`;
           const starred = Boolean(starredMrs[key]);
           const badges = mrBadges(mr);
+          const creating = creatingKey === key;
           return (
             <div
               key={key}
@@ -372,15 +381,17 @@ export function RepoDetail({
                   type="button"
                   aria-label="标星"
                   className={cn(
-                    "flex-none text-sm",
-                    starred ? "text-amber-500" : "text-foreground-subtlest",
+                    "flex-none rounded-md p-0.5",
+                    starred
+                      ? "text-amber-500"
+                      : "text-foreground-subtlest hover:text-foreground-subtle",
                   )}
                   onClick={(event) => {
                     event.stopPropagation();
                     onStarMr(key);
                   }}
                 >
-                  {starred ? "★" : "☆"}
+                  <Star className={cn("size-3.5", starred && "fill-current")} />
                 </button>
                 <span className="flex-none font-mono text-ui-xs text-foreground-subtle">
                   #{mr.ref.number}
@@ -412,12 +423,26 @@ export function RepoDetail({
                     评审中 ↗
                   </button>
                 ) : null}
+                {/* 行内动作成对等重：发起 CR 用描边按钮（每行都有，不占主按钮分量），
+                    打开用幽灵按钮 + 箭头图标；整行点击仍可直接打开。 */}
+                {creating ? (
+                  <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-blue-500">
+                    创建中…
+                  </span>
+                ) : null}
                 <Button
                   type="button"
+                  variant="outline"
                   size="sm"
                   className="flex-none"
-                  disabled={Boolean(badges.runningSessionId)}
-                  title={badges.runningSessionId ? "评审进行中，不能重复发起" : undefined}
+                  disabled={Boolean(badges.runningSessionId) || launchPending}
+                  title={
+                    badges.runningSessionId
+                      ? "评审进行中，不能重复发起"
+                      : launchPending
+                        ? "正在创建评审会话，请稍候"
+                        : undefined
+                  }
                   onClick={(event) => {
                     event.stopPropagation();
                     onStartMr(mr);
@@ -425,7 +450,20 @@ export function RepoDetail({
                 >
                   发起 CR
                 </Button>
-                <span className="flex-none text-ui-xs text-foreground-subtlest">打开 →</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="flex-none text-foreground-subtle"
+                  aria-label="打开 MR 详情"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenMr(mr);
+                  }}
+                >
+                  打开
+                  <ArrowRight className="size-3.5" />
+                </Button>
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
                 <span className="min-w-0 truncate">

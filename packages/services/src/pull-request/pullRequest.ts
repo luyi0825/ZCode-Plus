@@ -4,6 +4,7 @@ import type {
   PullRequestComment,
   PullRequestCommentResult,
   PullRequestCommentsRequest,
+  PullRequestCreateRequest,
   PullRequestCurrentRequest,
   PullRequestFilesRequest,
   PullRequestFileSnapshot,
@@ -33,6 +34,12 @@ export interface IPullRequestService {
   listPullRequests(params: PullRequestListRequest): Promise<PullRequestSummary[]>;
   /** 当前分支关联的 PR；无关联返回 null（CR-07 用它禁用发布/创建入口）。 */
   getCurrentPullRequest(params: PullRequestCurrentRequest): Promise<PullRequestSummary | null>;
+  /**
+   * 创建 MR / PR（写操作，由人触发；docs/git/create-merge-request.md）。
+   * 源分支必须在远端存在——本模块不做 git 写操作，未推送由调用方先推送。
+   * 当前分支已有 MR 时抛错，不重复创建；CLI 失败如实抛错（带 stderr）。
+   */
+  createPullRequest(params: PullRequestCreateRequest): Promise<PullRequestSummary>;
   /** 平台侧 PR 文件清单与 patch（hunk 头），行级锚点校验的唯一依据（§6.6）。 */
   getPullRequestFiles(params: PullRequestFilesRequest): Promise<PullRequestFileSnapshot[]>;
   /** 发布评论：缺省 anchor 为 PR 级；发布永远由人触发（PUB-01）。 */

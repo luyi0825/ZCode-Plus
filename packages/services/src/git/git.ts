@@ -1,6 +1,7 @@
 import type {
   GitBranchMutationResult,
   GitBranchComparison,
+  GitBranchTargets,
   GitCommitGraphRequest,
   GitCommitGraphResult,
   GitCreateBranchRequest,
@@ -41,6 +42,11 @@ export interface IGitService {
   listGitRepoCandidates(params: GitRepoScanRequest): Promise<GitRepoCandidate[]>;
   getWorkspaceRepositoryInfo(params: GitRepositoryRequest): Promise<GitWorkspaceRepositoryInfo>;
   getLocalBranches(params: GitRepositoryRequest): Promise<GitLocalBranchListResult>;
+  /**
+   * 分支基准候选：远端分支 + 仓库默认分支 + 当前分支 upstream
+   * （评审「分支差异」基准 / 创建 MR 目标分支选择器的事实源；docs/git/code-review-menu-design.md §4）。
+   */
+  listBranchTargets(params: GitRepositoryRequest): Promise<GitBranchTargets>;
   getCommitGraph(params: GitCommitGraphRequest): Promise<GitCommitGraphResult>;
   switchBranch(params: GitSwitchBranchRequest): Promise<GitBranchMutationResult>;
   createBranchAndSwitch(params: GitCreateBranchRequest): Promise<GitBranchMutationResult>;

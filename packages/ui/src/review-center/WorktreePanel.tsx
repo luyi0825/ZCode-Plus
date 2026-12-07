@@ -109,6 +109,8 @@ export function WorktreeProjectList({
   records,
   runningSessionIds,
   mergePendingPath,
+  creatingKey,
+  launchPending,
   onSelectWorktree,
   onStartWorktree,
   onMergeWorktree,
@@ -121,6 +123,10 @@ export function WorktreeProjectList({
   runningSessionIds?: ReadonlySet<string>;
   /** 合并编排进行中的 worktree 路径（按钮 pending 防重复）。 */
   mergePendingPath?: string | null;
+  /** 创建中目标键（worktree 路径）：命中行显示「创建中…」。 */
+  creatingKey?: string | null;
+  /** 评审会话创建进行中（任一路径）：发起入口禁用，防重复发起。 */
+  launchPending?: boolean;
   onSelectWorktree: (item: ReviewWorktreeItem) => void;
   onStartWorktree: (item: ReviewWorktreeItem) => void;
   onMergeWorktree: (item: ReviewWorktreeItem) => void;
@@ -153,6 +159,7 @@ export function WorktreeProjectList({
         const runningRecord = related.find((record) => runningSessionIds?.has(record.sessionId));
         const title = item.taskTitle ?? item.branchName ?? item.bucket;
         const merging = mergePendingPath === item.path;
+        const creating = creatingKey === item.path;
         return (
           <div
             key={item.path}
@@ -187,6 +194,11 @@ export function WorktreeProjectList({
                 >
                   评审中 ↗
                 </button>
+              ) : null}
+              {creating ? (
+                <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-blue-500">
+                  创建中…
+                </span>
               ) : null}
             </div>
             <div
@@ -225,8 +237,14 @@ export function WorktreeProjectList({
                 type="button"
                 size="sm"
                 className="h-7 px-2 text-ui-xs"
-                disabled={Boolean(runningRecord)}
-                title={runningRecord ? "评审进行中，不能重复发起" : undefined}
+                disabled={Boolean(runningRecord) || launchPending}
+                title={
+                  runningRecord
+                    ? "评审进行中，不能重复发起"
+                    : launchPending
+                      ? "正在创建评审会话，请稍候"
+                      : undefined
+                }
                 onClick={(event) => {
                   event.stopPropagation();
                   onStartWorktree(item);
