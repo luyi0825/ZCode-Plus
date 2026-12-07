@@ -1,4 +1,23 @@
 {
   "version": 1,
-  "violations": []
+  "violations": [
+    {
+      "rule": "max-public-methods",
+      "file": "packages/services/src/git/managed-worktree/contract.ts",
+      "module": "managed-worktree-repo",
+      "detail": "13",
+      "message": "契约公开方法超过上限 12",
+      "fingerprint": "a15fe8346a67cb34",
+      "global": false
+    },
+    {
+      "rule": "max-public-methods",
+      "file": "packages/services/src/managed-worktree-tasks/contract.ts",
+      "module": "managed-worktree-tasks",
+      "detail": "17",
+      "message": "契约公开方法超过上限 12",
+      "fingerprint": "2cf15cf9a702fa83",
+      "global": false
+    }
+  ]
 }

@@ -98,6 +98,7 @@ import {
   supportsEventPages,
   supportsRunEnumeration,
   supportsRunIntrospection,
+  supportsRunProgress,
   type DynamicWorkflowTaskLinkStore,
 } from "./dynamic-workflow-run-journal.js";
 import { createRunIntrospectionMethods } from "./dynamic-workflow-run-introspection.js";
@@ -244,6 +245,8 @@ export interface DynamicWorkflowRunServiceDeps {
   createActorRuntime: (
     input: DynamicWorkflowActorRuntimeInput,
   ) => AgentRuntime | Promise<AgentRuntime>;
+  /** 默认会话 actor 借用父 runtime；不创建、不关闭子会话。 */
+  parentRuntime?: () => AgentRuntime;
   /** actor 会话的 task link 落库面；缺席则跳过建 link（会话本身仍落库）。 */
   taskLinkStore?: DynamicWorkflowTaskLinkStore;
   /**
@@ -313,6 +316,7 @@ export {
   isDynamicWorkflowTaskLinkStore,
   resolveDynamicWorkflowJournalStore,
   supportsRunIntrospection,
+  supportsRunProgress,
   type DynamicWorkflowTaskLinkStore,
 } from "./dynamic-workflow-run-journal.js";
 

@@ -11,6 +11,7 @@ session 初始化和每个普通父 turn 开始时分别通过 `subagents/readRu
 该轮 listing、Agent、SendMessage、plugin-reference 共用固定 definitions；后续模型请求、
 重试、compact、Guide 和 running child 不刷新。terminal resume 保留身份历史，查本轮原
 agentType；缺 profile/历史明确失败，不新建空 session、不替代默认 profile。
+ACP backend/model 也遵循同一快照；Host 在 ready 快照中解析受控启动配置，已启动的 ACP child 不随父轮刷新重建。
 
 IDE 内存编辑不触发更新；Settings、自动保存、外部写盘经同一原生 watcher 更新。
 “发布”仅表示替换内存 snapshot：后台读取期间继续返回旧完整 snapshot；完成后新父轮

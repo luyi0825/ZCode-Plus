@@ -19,6 +19,7 @@ import {
   Blocks,
   Globe2,
   Cable,
+  Plug,
   WandSparkles,
   HardDrive,
   Keyboard,
@@ -106,6 +107,15 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.subagents.title",
     groupId: "agentCapabilities",
   },
+  // 插件市场是 Workspace 主视图而非设置分区:导航项点击即退出设置层打开商店
+  // (SettingsPage 的 navigateToSettingsSection 拦截),与「插件」(已安装插件管理)是两个功能。
+  // 2026-11-28 从侧边栏直达按钮移到这里,位置按需求在「子智能体」下方。
+  {
+    id: "pluginStore",
+    icon: Blocks,
+    titleId: "settings.pluginStore.title",
+    groupId: "agentCapabilities",
+  },
   {
     id: "plugin",
     icon: Blocks,
@@ -116,6 +126,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "mcp",
     icon: Cable,
     titleId: "settings.mcpTitle",
+    groupId: "agentCapabilities",
+  },
+  // ACP 外部 agent 注册（docs/acp-agent-backend.md §14）：紧随 MCP，同属外部能力接入。
+  {
+    id: "acp",
+    icon: Plug,
+    titleId: "settings.acp.title",
     groupId: "agentCapabilities",
   },
   {

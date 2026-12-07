@@ -1,0 +1,9 @@
+
+> zcode@3.18.2 typecheck D:\workspace\ZCode
+> pnpm --filter @zcode/session-control typecheck && tsc -b packages/shared/tsconfig.testing.json packages/rpc packages/provider packages/provider-node packages/shared packages/design-runtime packages/services packages/client packages/server packages/zcode-server-cli packages/ui packages/web apps/dev-docs packages/e2e-report packages/desktop/tsconfig.main.json packages/desktop/tsconfig.host.json packages/desktop/tsconfig.renderer-services.json packages/desktop/tsconfig.e2e.json packages/plugin-api && tsc -p packages/desktop/tsconfig.remote-main.json --noEmit && tsc -p packages/zcode-cua --noEmit
+
+
+> @zcode/session-control@ typecheck D:\workspace\ZCode\packages\session-control
+> tsc --noEmit -p tsconfig.json
+
+TYPECHECK_EXIT=0

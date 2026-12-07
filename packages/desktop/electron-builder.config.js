@@ -62,6 +62,13 @@ const desktopProductIdentity = resolveDesktopProductIdentity({
   ...process.env,
   ZCODE_ENV: builtinProviderConfig.environment,
 });
+// 图标资产按 flavor 拆分：Plus / Plus Dev 使用 build/plus 下的 Z+ 图标（Z 右上加号），其余 flavor 沿用 build 下的原版 Z 图标。
+// 运行时按固定文件名从 resources 读取（icon.png/icon_windows.png/tray_icon.ico），因此只切换 extraResources 的 from 源，不改 to 目标名。
+// Plus 系的 macOS icns（icon_installer.icns）尚未生成，dmg 图标暂保持原版资产；Windows ico/png 已全量提供。
+const desktopIconAssetDir =
+  desktopProductIdentity.flavor === "plus" || desktopProductIdentity.flavor === "plus-dev"
+    ? "build/plus"
+    : "build";
 const nativeSearchReleasePlan = resolveNativeSearchReleasePlan({
   platform: targetPlatform.os,
   arch: targetPlatform.arch,
@@ -251,10 +258,12 @@ const commandStdoutMaxBuffer = 64 * 1024 * 1024;
 // 产物后缀只标记后端环境（_TEST）；身份靠 productName 区分，生产后端的 Preview 包没有后缀。
 const desktopArtifactEnvSuffix = resolveDesktopArtifactSuffix(process.env);
 
-// Preview 是内部签名测试包。CI 明确打开 macOS 签名时若没有身份，必须在生成未签名包前失败，
+// Preview 与 Plus 都是内部签名测试身份。CI 明确打开 macOS 签名时若没有身份，必须在生成未签名包前失败，
 // 避免“产物存在”被误认为已经走完和生产版相同的签名链路。
 if (
-  desktopProductIdentity.flavor === "preview" &&
+  (desktopProductIdentity.flavor === "preview" ||
+    desktopProductIdentity.flavor === "plus" ||
+    desktopProductIdentity.flavor === "plus-dev") &&
   process.env.ZCODE_ENABLE_MAC_SIGN === "1" &&
   !macSigningIdentity
 ) {
@@ -881,21 +890,21 @@ export default {
     },
     {
       // 应用图标：打包后放入 resources 目录，主进程通过 process.resourcesPath 加载
-      from: "build/icon.png",
+      from: `${desktopIconAssetDir}/icon.png`,
       to: "icon.png",
     },
     ...(targetPlatform.os === "linux"
       ? [
           {
             // AppImage 用户级 hicolor 图标安装使用真实 512x512 资源，避免目录标称尺寸和 PNG IHDR 不一致。
-            from: "build/icons/512x512.png",
+            from: `${desktopIconAssetDir}/icons/512x512.png`,
             to: "icon_512x512.png",
           },
         ]
       : []),
     {
       // Windows 独立图标：开发态和打包态都统一走同一套任务栏/窗口图标资源。
-      from: "build/icon_windows.png",
+      from: `${desktopIconAssetDir}/icon_windows.png`,
       to: "icon_windows.png",
     },
     ...(targetPlatform.os === "win32"
@@ -903,7 +912,7 @@ export default {
           {
             // Windows 托盘图标：Tray 在打包态只能稳定读取 resources 下的独立资源。
             // 这里不复用窗口 PNG，避免通知区域在高 DPI 下退化成模糊缩放图。
-            from: "build/icon.ico",
+            from: `${desktopIconAssetDir}/icon.ico`,
             to: "tray_icon.ico",
           },
         ]
@@ -1019,6 +1028,10 @@ export default {
     artifactName: buildDesktopArtifactName("win"),
     verifyUpdateCodeSignature: true,
     signExts: [".node", ".dll"],
+    // exe 图标默认按约定取 build/icon.ico；Plus 系 flavor 显式指向 build/plus/icon.ico，避免打包出原版 Z 图标的 exe。
+    ...(desktopProductIdentity.flavor === "plus" || desktopProductIdentity.flavor === "plus-dev"
+      ? { icon: `${desktopIconAssetDir}/icon.ico` }
+      : {}),
     // Bugfix: Windows CI 之前完全依赖 electron-builder 内置 signtool.exe，
     // 一旦 runner 的证书链路要求改走 vsigntool，打包阶段就会在内置签名环节卡死。
     // 这里通过自定义 sign hook 把所有 Windows 可执行文件统一切到仓库内的 vsigntool 封装，
@@ -1075,6 +1088,7 @@ export default {
     // 使用自定义安装背景图。
     background: "build/dmg_background.png",
     // 安装盘图标统一使用安装专用素材，避免复用应用图标导致安装识别度不足。
+    // 已知限制：Plus flavor 的 icns 尚未生成，macOS Plus 包的 DMG 图标暂用原版 Z 资产。
     icon: "build/icon_installer.icns",
     contents: [
       // dmg-builder@1.2.5 的 dmgbuild 会对每个 type:"file" 条目执行 ditto <path>，
@@ -1090,9 +1104,9 @@ export default {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
     // Windows 安装流程使用独立安装图标，和应用运行时图标解耦。
-    installerIcon: "build/icon_installer.ico",
-    uninstallerIcon: "build/icon_installer.ico",
-    installerHeaderIcon: "build/icon_installer.ico",
+    installerIcon: `${desktopIconAssetDir}/icon_installer.ico`,
+    uninstallerIcon: `${desktopIconAssetDir}/icon_installer.ico`,
+    installerHeaderIcon: `${desktopIconAssetDir}/icon_installer.ico`,
   },
   detectUpdateChannel: false,
   publish: {

@@ -10,6 +10,10 @@ import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@zcode/shared/zcode-protocol-v
 // compact marker、goal 状态机、fork marker。传输外壳（TopicFrame/subscribe）在后续片。
 import { pluginInstallRequestPayloadSchema } from "@zcode/shared/zcode-protocol-v4";
 import type {
+  AcpBackendConfigChangedPayload,
+  AcpBackendConfigOption,
+  AcpFileChangesPayload,
+  AcpModelChangedPayload,
   AssistantFeedbackUpdatedPayload,
   HighspeedMetricsUpdatedPayload,
   CompactLifecyclePayload,
@@ -260,6 +264,18 @@ export interface SessionConfigSeed {
   thought?: string;
   thoughtLevels?: readonly string[];
   mode?: string;
+  /** ACP 会话后端标识与生效模型（docs/acp-agent-backend.md §16）；原生会话不供给。 */
+  agentBackend?: {
+    id?: string;
+    name?: string;
+    modelId?: string;
+    configOptions?: AcpBackendConfigOption[];
+    availableModes?: { id: string; name: string }[];
+    modeId?: string;
+    reasoningEffort?: string;
+    thoughtLevel?: string;
+    effortLevels?: string[];
+  };
 }
 
 export interface SessionUsageSeed {
@@ -794,6 +810,8 @@ export class ProductProjection {
   // 又避免后续种子覆盖新事件已原子发布的模型能力。
   private configThoughtLevelsTouchedByEvent = false;
   private configModeTouchedByEvent = false;
+  // ACP 后端标识/生效模型（§16）：AcpModelChanged 触碰后种子不再覆盖。
+  private configAgentBackendTouchedByEvent = false;
   // assistant 守恒：非运行期拒收的正文流计数（gateway 据此置 stale）。
   private droppedContentStreamEventCount = 0;
   // 读取期 legacy fallback 必须可观测；否则 normalizer 缺字段后仍会退化为“可见但不可寻址”。
@@ -946,6 +964,21 @@ export class ProductProjection {
     ) {
       config.planEnabled = seed.planEnabled;
       changed = true;
+    }
+    // ACP 后端标识（§16）：种子供给 id/name/生效模型；AcpModelChanged 触碰后日志优先。
+    const seedBackend = seed.agentBackend;
+    if (!this.configAgentBackendTouchedByEvent && seedBackend) {
+      const previous = config.agentBackend;
+      if (
+        previous?.id !== seedBackend.id ||
+        previous?.name !== seedBackend.name ||
+        previous?.modelId !== seedBackend.modelId
+      ) {
+        // 合并而非整替换：保留 AcpBackendConfigChanged 已投影的 configOptions/modes/
+        // thoughtLevel（§18/§21），种子只补 id/name/modelId 三个标识字段。
+        config.agentBackend = { ...previous, ...seedBackend };
+        changed = true;
+      }
     }
     if (changed) {
       this.snapshot = { ...this.snapshot, config };
@@ -1694,6 +1727,7 @@ export class ProductProjection {
     clone.configModelTouchedByEvent = this.configModelTouchedByEvent;
     clone.configThoughtLevelsTouchedByEvent = this.configThoughtLevelsTouchedByEvent;
     clone.configModeTouchedByEvent = this.configModeTouchedByEvent;
+    clone.configAgentBackendTouchedByEvent = this.configAgentBackendTouchedByEvent;
     clone.droppedContentStreamEventCount = this.droppedContentStreamEventCount;
     clone.normalizationDiagnostics = [...this.normalizationDiagnostics];
     return clone;
@@ -1746,6 +1780,7 @@ export class ProductProjection {
     this.configModelTouchedByEvent = candidate.configModelTouchedByEvent;
     this.configThoughtLevelsTouchedByEvent = candidate.configThoughtLevelsTouchedByEvent;
     this.configModeTouchedByEvent = candidate.configModeTouchedByEvent;
+    this.configAgentBackendTouchedByEvent = candidate.configAgentBackendTouchedByEvent;
     this.droppedContentStreamEventCount = candidate.droppedContentStreamEventCount;
     this.normalizationDiagnostics = candidate.normalizationDiagnostics;
   }
@@ -1896,7 +1931,10 @@ export class ProductProjection {
         nextActions = nextRowActions(
           row.actions,
           TURN_HEADER_ACTION_GROUPS,
-          row.state !== "running" && row.fileChanges?.state === "active",
+          // ACP 无 checkpoint/artifact（§17）：摘要可见但撤销不授予，命令 guard 双重锁不变。
+          row.state !== "running" &&
+            row.fileChanges?.state === "active" &&
+            this.snapshot.config.agentBackend === undefined,
         );
       } else if (row.kind === "userInput") {
         nextActions = nextRowActions(
@@ -1953,6 +1991,12 @@ export class ProductProjection {
         return this.onSessionResumed(event);
       case SessionEventType.SessionTitleUpdated:
         return this.onSessionTitleUpdated(event);
+      case SessionEventType.AcpModelChanged:
+        return this.onAcpModelChanged(event);
+      case SessionEventType.AcpBackendConfigChanged:
+        return this.onAcpBackendConfigChanged(event);
+      case SessionEventType.AcpFileChanges:
+        return this.onAcpFileChanges(event);
       case SessionEventType.TurnStarted:
         if (fact.semanticKind !== "userIntent") return [];
         return [
@@ -4889,6 +4933,94 @@ export class ProductProjection {
   }
 
   /**
+   * ACP 会话中途切模型（docs/acp-agent-backend.md §16）：AcpModelChanged →
+   * config.agentBackend.modelId。payload 自带 backendId/backendName，日志自足；
+   * 种子未就位（极早期事件）也能落最小标识。config patch → revision 递进 → 三端 delta。
+   */
+  private onAcpModelChanged(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as AcpModelChangedPayload;
+    const modelId = typeof payload.modelId === "string" ? payload.modelId : "";
+    if (!modelId) return [];
+    this.configAgentBackendTouchedByEvent = true;
+    const previous = this.snapshot.config.agentBackend;
+    const id = payload.backendId ?? previous?.id;
+    const name = payload.backendName ?? previous?.name;
+    if (previous?.modelId === modelId && previous?.id === id && previous?.name === name) {
+      return [];
+    }
+    return [
+      {
+        op: "state.updated",
+        patch: {
+          config: {
+            ...this.snapshot.config,
+            agentBackend: {
+              ...(id ? { id } : {}),
+              ...(name ? { name } : {}),
+              modelId,
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  /**
+   * ACP 后端配置事实（docs/acp-agent-backend.md §18/§19）：configOptions/modes/思考程度
+   * 合并进 config.agentBackend；id/name/modelId 由种子与 AcpModelChanged 维护，这里不覆盖。
+   */
+  private onAcpBackendConfigChanged(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as AcpBackendConfigChangedPayload;
+    if (!payload) return [];
+    // 不置 configAgentBackendTouchedByEvent：id/name/modelId 的唯一来源是种子
+    // （getAgentBackendState），置 touched 会挡掉种子导致会话态后端标识/模型回显缺失。
+    const previous = this.snapshot.config.agentBackend;
+    const next = {
+      ...previous,
+      ...(payload.configOptions ? { configOptions: payload.configOptions } : {}),
+      ...(payload.availableModes ? { availableModes: payload.availableModes } : {}),
+      ...(payload.modeId ? { modeId: payload.modeId } : {}),
+      ...(payload.reasoningEffort ? { reasoningEffort: payload.reasoningEffort } : {}),
+      ...(payload.thoughtLevel ? { thoughtLevel: payload.thoughtLevel } : {}),
+      ...(payload.effortLevels ? { effortLevels: payload.effortLevels } : {}),
+    };
+    if (JSON.stringify(next) === JSON.stringify(previous)) return [];
+    return [
+      {
+        op: "state.updated",
+        patch: { config: { ...this.snapshot.config, agentBackend: next } },
+      },
+    ];
+  }
+
+  /**
+   * ACP 轮末文件变更摘要（docs/acp-agent-backend.md §17）：fragment 级事实写入
+   * turnHeader.fileChanges，与 ModelComplete 路径同形；撤销资格在 materialize 处排除 ACP。
+   */
+  private onAcpFileChanges(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as AcpFileChangesPayload;
+    if (!payload || payload.files <= 0) return [];
+    const turnId = this.turnIdOf(event);
+    const headerRowId = this.turnHeaderRowIdByTurnId.get(turnId);
+    const headerRow = headerRowId !== undefined ? this.findRow(headerRowId) : undefined;
+    if (headerRow?.kind !== "turnHeader") return [];
+    return [
+      {
+        op: "row.upserted",
+        row: {
+          ...headerRow,
+          fileChanges: {
+            additions: payload.additions,
+            deletions: payload.deletions,
+            files: payload.files,
+            state: "active" as const,
+          },
+        },
+      },
+    ];
+  }
+
+  /**
    * Subagent row 与摘要投影在同一个 event transaction 内 materialize。
    * 旧 UI 在 spawn 后另查 session/subagents；7 个并发 child 中查询若恰好落在
    * 最后一个 session 持久化前，就会永久缓存 6，直到切换 Session 才重查。现在 renderer
@@ -5617,10 +5749,17 @@ export class ProductProjection {
   private onDynamicWorkflowRunProgress(event: SessionEvent): ConversationDelta[] {
     // 先转 contracts 的有界 payload、再赋给 shared 的结构化入参：这行赋值就是"两边形状不漂移"
     // 的编译期闸（shared 不得反向依赖 contracts，所以入参类型只能结构化定义）。
-    const envelope: WorkflowRunProgressEnvelope =
-      event.payload as DynamicWorkflowRunProgressPayload;
-    const synthetic =
-      (event.payload as DynamicWorkflowRunProgressPayload).syntheticSettlement === true;
+    //
+    // 会话事件自己的 timestamp 是节点耗时的唯一时源（shared workflow-runs-reducer 的 `at`）：
+    // 它不在引擎载荷里，所以这里补在信封上而不是改写 payload；冷回放重读同一串会话事件，
+    // 两个读面因此逐毫秒算出同一段耗时。无效时刻（0 / 负值）整段省略，不拿"现在"兜底。
+    const progressPayload = event.payload as DynamicWorkflowRunProgressPayload;
+    const at = event.timestamp instanceof Date ? event.timestamp.getTime() : undefined;
+    const envelope: WorkflowRunProgressEnvelope = {
+      ...progressPayload,
+      ...(at === undefined || !Number.isFinite(at) || at <= 0 ? {} : { at }),
+    };
+    const synthetic = progressPayload.syntheticSettlement === true;
     const known = envelope.runId ? this.workflowOutcomeByRunId.get(envelope.runId) : undefined;
     const prior = this.snapshot.workflowRuns;
     // journal 摘要水位只保护计数；只有实际消费过的事件水位才可拒绝 buffer 重放。

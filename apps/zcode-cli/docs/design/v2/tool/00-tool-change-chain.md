@@ -319,6 +319,22 @@ CompactStarted / CompactCompleted / CompactFailed
 不置位。列表仍是 conflated 最新态，不新增执行状态或持久化活动标记。完整合同见根目录
 [会话列表规格](../../../../../../docs/v4-refactor/14-sessions-index.md)。
 
+## ACP 文件变更摘要投影（2026-11-19）
+
+ACP 后端工具事件新增 `AcpFileChanges` 投影：turn 结束时从成功完成工具的入参
+（`file_path`+`old_string/new_string`、`file_path`+`content`）聚合 fragment 级 patch，
+写入 turnHeader.fileChanges，让 ACP 会话复用原生文件变更摘要卡。不改任何原生工具
+schema、执行、权限与 tools 段字节；不发 `CheckpointCreated`、不写 checkpoint artifact，
+ACP 轮不授予 `canRewindFiles`。端到端设计见根目录 `docs/acp-agent-backend.md` §17。
+
+## ACP 父会话受控子智能体 MCP（2026-11-25）
+
+ACP 父会话不注册原生 `Agent` 工具；一期新增专用 stdio MCP server `zcode_subagents`，只暴露 `list_subagents` 与同步 `run_subagent`。工具输入只有 `agent_type` 与 `prompt`；backend、model、cwd、workspace、session、turn、trace 均由 Host 当前快照绑定，拒绝客户端指定命令、原生 child、后台与递归。
+
+链路：CLI 早退命令 `acp-subagent-mcp`（只加载 MCP SDK/窄 schema，stdout 纯协议，MCP dual-era `legacy: serve` 以兼容不同 ACP agent）→ 私有 named pipe/Unix socket + 随机 token → bootstrap `AcpParentSubagentPort` → 复用 `createExploreSubagentPort`/`AcpChildExecutor` → MCP text result。broker 仅由顶层 `createAcpApp` 创建；ACP child 的 new/load 始终不注入。父 turn 首次调用固定 Host snapshot；request id 幂等；父取消/关闭先取消 active child 并等待 runner 收口。权限沿用 child ACP broker 的父会话 origin，不增加父级审批。
+
+结果预算：CR 报告作为 MCP text 返回，超过 120000 字符按头尾截断；错误只回可读 message，不堆栈、不凭据。schema、认证、超限、未知字段、取消、幂等、无递归、打包轻入口与真实 Qoder→Claude ACP smoke 必须覆盖。完整合同见 `docs/acp-agent-backend.md` §22。
+
 ## Agent 同步失败附部分报告与 agentId（2026-11-09）
 
 child 事件 → `runExploreAgent` 请求的 `onEvent` → runner 收集本次运行、本 child session 的 `ModelComplete` 与 `model_request_failed` → child turn 报错、task 记 failed

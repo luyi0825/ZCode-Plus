@@ -45,11 +45,21 @@ export function useDraftModelReadinessGate(params: {
   provider?: ZCodeProvider;
   sessionId: string | null;
   modelSelectionService: Pick<IModelSelectionService, "getView" | "onDidChange">;
+  /** ACP 草稿（agentBackendId 在场）的模型由外部 agent 提供，不依赖原生 provider/model（spec §15.6）。 */
+  acpBackendId?: string;
 }): DraftModelReadinessGate {
-  const { workspacePath, workspaceIdentity, provider, sessionId, modelSelectionService } = params;
+  const {
+    workspacePath,
+    workspaceIdentity,
+    provider,
+    sessionId,
+    modelSelectionService,
+    acpBackendId,
+  } = params;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const displayProvider = provider ?? ZCODE_AGENT_PROVIDER;
-  const enabled = sessionId === null && isZCodeAgentProvider(displayProvider);
+  const enabled =
+    sessionId === null && isZCodeAgentProvider(displayProvider) && acpBackendId === undefined;
   const gateKey = `${workspaceKey}\u0000${displayProvider}`;
   const scope = useMemo(() => ({ gateKey }), [enabled, gateKey, modelSelectionService]);
   const [state, setState] = useState<DraftModelReadinessState>(() => ({

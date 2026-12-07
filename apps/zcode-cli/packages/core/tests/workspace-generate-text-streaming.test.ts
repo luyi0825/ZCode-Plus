@@ -255,6 +255,38 @@ describe("workspace generateText streaming aggregation", () => {
     },
   );
 
+  it("applies auxiliary model options to prompt optimization and ignores caller output budget", async () => {
+    let boundOptions: ModelOptions | undefined;
+    let request: ModelRequest | undefined;
+    const model = createStreamingModel({
+      reasoningLevels: ["low", "high", "max"],
+      onBind: (options) => {
+        boundOptions = options;
+      },
+    });
+    model.generateText = async (next) => {
+      request = next;
+      return {
+        finishReason: "stop",
+        text: "Optimized prompt",
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      };
+    };
+    const runtime = createRuntimeWithModel(model);
+
+    // 提示词优化属于一次性辅助请求：与 Git 提交消息一致，套最低档位 + 5000 输出上限，
+    // 调用方传的 maxOutputTokens 不能绕过该预算（docs/ui/composer-prompt-optimize.md）。
+    await runtime.generateWorkspaceText({
+      selection: { providerId: "test-provider", modelId: "glm-test" },
+      prompt: "Optimize this prompt",
+      querySource: "prompt_optimization",
+      maxOutputTokens: 256,
+    });
+
+    expect(boundOptions).toEqual({ maxOutputTokens: 5_000, reasoningLevel: "low" });
+    expect(request?.options).toBeUndefined();
+  });
+
   it("keeps non-stream generateText for the git commit message querySource", async () => {
     let streamCalled = false;
     let boundOptions: ModelOptions | undefined;

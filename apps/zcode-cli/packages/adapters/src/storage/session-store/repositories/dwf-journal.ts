@@ -61,6 +61,7 @@ import {
 } from "./dwf-journal-codecs.js";
 import {
   countNodesByStatus,
+  getRunProgressSummary,
   getRunRow,
   listRecentLogEvents,
   listRunLifeSpans,
@@ -71,6 +72,8 @@ import {
   type DwfNodeStatusCounts,
   type DwfRunIntrospectionQueries,
   type DwfRunLifeSpan,
+  type DwfRunProgressQueries,
+  type DwfRunProgressSummary,
 } from "./dwf-journal-introspection.js";
 
 export type { DwfArtifactItem, DwfArtifactItemsQuery } from "./dwf-journal-artifacts.js";
@@ -81,9 +84,13 @@ export type {
   DwfNodeStatusCounts,
   DwfRunIntrospectionQueries,
   DwfRunLifeSpan,
+  DwfRunProgressQueries,
+  DwfRunProgressSummary,
 } from "./dwf-journal-introspection.js";
 
-class SqliteDwfJournalStore implements JournalStorePort, DwfRunIntrospectionQueries {
+class SqliteDwfJournalStore
+  implements JournalStorePort, DwfRunIntrospectionQueries, DwfRunProgressQueries
+{
   constructor(private readonly db: DatabaseSync) {}
 
   createRun(record: RunRecord): void {
@@ -266,6 +273,10 @@ class SqliteDwfJournalStore implements JournalStorePort, DwfRunIntrospectionQuer
 
   countNodesByStatus(runId: string): DwfNodeStatusCounts {
     return countNodesByStatus(this.db, runId);
+  }
+
+  getRunProgressSummary(runId: string): DwfRunProgressSummary {
+    return getRunProgressSummary(this.db, runId);
   }
 
   listRecentLogEvents(runId: string, limit: number): StoredEvent[] {

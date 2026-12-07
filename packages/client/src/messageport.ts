@@ -29,6 +29,9 @@ export function createMessagePortServiceConnection(
     deviceSyncStateService?: boolean;
     extensionsService?: boolean;
     managedWorktreeService?: boolean;
+    reviewScopeService?: boolean;
+    /** 评审发布链路（PR 协作 + 评审历史）；仅桌面本机 Host 开启。 */
+    reviewCollaborationServices?: boolean;
   } = {},
 ): MessagePortServiceConnection {
   logMessagePortDebug("[messageport] creating protocol and client...");
@@ -67,6 +70,9 @@ export function connectViaMessagePort(
     deviceSyncStateService?: boolean;
     extensionsService?: boolean;
     managedWorktreeService?: boolean;
+    reviewScopeService?: boolean;
+    /** 评审发布链路（PR 协作 + 评审历史）；仅桌面本机 Host 开启。 */
+    reviewCollaborationServices?: boolean;
   } = {},
 ): IServiceAccessor {
   return createMessagePortServiceConnection(port, options).services;

@@ -299,6 +299,17 @@ export const workflowRunNodeSchema = z.object({
   turn: z.number().int().positive().optional(),
   toolCalls: z.number().int().nonnegative().optional(),
   lastTool: workflowRunNodeLastToolSchema.optional(),
+  /**
+   * 这次 ask 的**执行起点**：第一条 `node-dispatched` 的落库时刻（epoch ms；没有 dispatched
+   * 的老 journal 退回 `node-executing`）。与相位一样由 reducer 从会话事件的 timestamp 落戳，
+   * 不从客户端时钟猜——冷回放读到的是同一串事件，两个客户端因此算出同一段耗时。
+   *
+   * **缺席是常态的一种**：还在排队、还没派下去的节点没有起点；缓存命中的结算根本没有跑过，
+   * 只有 `settledAt` 没有 `startedAt`。读面据这一个缺席就整段省略耗时，绝不用 0 顶替。
+   */
+  startedAt: z.number().int().nonnegative().optional(),
+  /** `node-settled` 的落库时刻；仍在跑的节点缺席。与 `startedAt` 同一时源、同一缺席规则。 */
+  settledAt: z.number().int().nonnegative().optional(),
 });
 export type WorkflowRunNode = z.infer<typeof workflowRunNodeSchema>;
 

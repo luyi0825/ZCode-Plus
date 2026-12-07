@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+  </defs>
+  <rect width="1200" height="560" fill="#ffffff"/>
+  <text x="600" y="45" text-anchor="middle" font-size="24" font-weight="600" fill="#1e40af">审查中心 · 合入前的 AI 质量门</text>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#a5d8ff">
+    <rect x="80" y="90" width="340" height="80" rx="10"/>
+    <rect x="450" y="90" width="340" height="80" rx="10"/>
+    <rect x="820" y="90" width="340" height="80" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="250" y="126">按仓库</text>
+    <text x="250" y="146">MR 列表一键发起 CR</text>
+    <text x="620" y="126">按 worktree</text>
+    <text x="620" y="146">合入前的质量门</text>
+    <text x="990" y="126">按会话</text>
+    <text x="990" y="146">会话发起的 CR 归集</text>
+  </g>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#c3fae8">
+    <rect x="80" y="210" width="340" height="90" rx="10"/>
+    <rect x="450" y="210" width="340" height="90" rx="10"/>
+    <rect x="820" y="210" width="340" height="90" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="250" y="251">批量 CR：跨仓库多选</text>
+    <text x="250" y="271">逐 MR 独立发起</text>
+    <text x="250" y="291">失败不中断</text>
+    <text x="620" y="261">diff 折叠 + 行级评论</text>
+    <text x="620" y="281">只锚新增行</text>
+    <text x="990" y="261">发现分级 P0 / P1 / P2</text>
+    <text x="990" y="281">上限 10 条，结构化输出</text>
+  </g>
+  <text x="80" y="343" font-size="16" fill="#374151">三个入口共用同一引擎</text>
+  <rect x="80" y="360" width="240" height="100" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="200" y="386">CR 引擎</text>
+    <text x="200" y="406">内置 code-review 插件</text>
+    <text x="200" y="426">提示词单源 · 评审输入=纯事实块</text>
+  </g>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#ffd8a8">
+    <rect x="380" y="340" width="220" height="50" rx="10"/>
+    <rect x="380" y="400" width="220" height="50" rx="10"/>
+    <rect x="380" y="460" width="220" height="50" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="490" y="371">OCR 风格审查</text>
+    <text x="490" y="431">调用链路分析</text>
+    <text x="490" y="491">代码规范检查</text>
+  </g>
+  <g stroke="#374151" stroke-width="1.5" fill="none">
+    <line x1="322" y1="400" x2="376" y2="362" marker-end="url(#ah)"/>
+    <line x1="322" y1="410" x2="376" y2="424" marker-end="url(#ah)"/>
+    <line x1="322" y1="420" x2="376" y2="486" marker-end="url(#ah)"/>
+    <line x1="602" y1="362" x2="664" y2="420" marker-end="url(#ah)"/>
+    <line x1="602" y1="424" x2="664" y2="434" marker-end="url(#ah)"/>
+    <line x1="602" y1="486" x2="664" y2="448" marker-end="url(#ah)"/>
+  </g>
+  <polygon points="750,390 840,435 750,480 660,435" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="750" y="441" text-anchor="middle" font-size="18" fill="#1e1e1e">去噪裁决</text>
+  <line x1="842" y1="435" x2="896" y2="435" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="900" y="395" width="220" height="80" rx="10" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2"/>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="1010" y="421">评审记录归档</text>
+    <text x="1010" y="441">.zcode/review-records/</text>
+  </g>
+</svg>

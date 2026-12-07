@@ -5,6 +5,9 @@ import {
   IMediaPreviewService,
   IGitService,
   IGitCheckpointService,
+  IReviewScopeService,
+  IPullRequestService,
+  IReviewHistoryService,
   ISystemService,
   ITerminalService,
   ISettingService,
@@ -79,6 +82,12 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly mediaPreviewService: IMediaPreviewService;
   readonly gitService: IGitService;
   readonly gitCheckpointService: IGitCheckpointService;
+  /** 仅桌面 base attachment 提供（评审菜单 v1 只做本地工作区）；远程/手机 scope 必须按可选消费。 */
+  readonly reviewScopeService?: IReviewScopeService;
+  /** PR / MR 远端协作；评审发布只在桌面本机 Host 提供，远程 scope 不注册。 */
+  readonly pullRequestService?: IPullRequestService;
+  /** 评审历史与评论草稿（Host 本地存储）；与评审作用域服务同范围提供。 */
+  readonly reviewHistoryService?: IReviewHistoryService;
   readonly systemService: ISystemService;
   readonly terminalService: ITerminalService;
   readonly settingService: ISettingService;
@@ -150,6 +159,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
       deviceSyncStateService?: boolean;
       extensionsService?: boolean;
       managedWorktreeService?: boolean;
+      reviewScopeService?: boolean;
+      /** 评审发布链路（PR 协作 + 评审历史）；只在本机桌面 base attachment 开启。 */
+      reviewCollaborationServices?: boolean;
       windowProjectDirectory?: boolean;
     } = {},
   ) {
@@ -221,6 +233,23 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.managedWorktreeService = options.managedWorktreeService
       ? ProxyChannel.toService<IManagedWorktreeService>(
           channelClient.getChannel(IManagedWorktreeService.channelName),
+        )
+      : undefined;
+    // 评审 v1 只做本地工作区（设计文档 §2.2 非目标排除远程）；仅桌面 base attachment 注册。
+    this.reviewScopeService = options.reviewScopeService
+      ? ProxyChannel.toService<IReviewScopeService>(
+          channelClient.getChannel(IReviewScopeService.channelName),
+        )
+      : undefined;
+    // 发布链路与评审作用域同范围：远程/手机拿不到 PR 协作与评审历史频道。
+    this.pullRequestService = options.reviewCollaborationServices
+      ? ProxyChannel.toService<IPullRequestService>(
+          channelClient.getChannel(IPullRequestService.channelName),
+        )
+      : undefined;
+    this.reviewHistoryService = options.reviewCollaborationServices
+      ? ProxyChannel.toService<IReviewHistoryService>(
+          channelClient.getChannel(IReviewHistoryService.channelName),
         )
       : undefined;
     this.zcodeSessionService = ProxyChannel.toService<IZCodeSessionService>(

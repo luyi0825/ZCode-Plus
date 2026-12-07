@@ -53,6 +53,7 @@ import type { ToolSideEffectScope } from "../tools/contract.js";
 import type { SavedWorkflowScope } from "../tools/saved-workflow.js";
 import type { GoalCompletionVerificationOutput, SessionGoal } from "../tools/target.js";
 import type { ToolResultDisplayPayload } from "../tools/tool-result-metadata.js";
+import type { DiffHunk } from "../tools/write.js";
 import type {
   StreamRecoveryAnchorPayload,
   StreamRecoveryAnchorSelectedPayload,
@@ -90,6 +91,11 @@ export const SessionEventType = {
   SessionCompacted: "session_compacted",
   SessionTitleUpdated: "session_title_updated",
   SessionModeChanged: "session_mode_changed",
+  // ACP 会话中途切换模型（docs/acp-agent-backend.md §16）：runtime setSessionModel 成功后
+  // 经同一事件 sink 发布，投影据此更新 config.agentBackend.modelId。
+  AcpModelChanged: "acp_model_changed",
+  AcpFileChanges: "acp_file_changes",
+  AcpBackendConfigChanged: "acp_backend_config_changed",
   SessionEnded: "session_ended",
   TurnStarted: "turn_started",
   TurnInputReceived: "turn_input_received",
@@ -753,6 +759,51 @@ export interface SessionModeChangedPayload {
   toolCallId?: ToolCallId;
 }
 
+/** ACP 会话模型切换事实（§16）：backendId/backendName 让事件日志自足，不依赖种子在场。 */
+export interface AcpModelChangedPayload {
+  modelId: string;
+  previousModelId?: string;
+  backendId?: string;
+  backendName?: string;
+}
+
+/**
+ * ACP 轮末文件变更摘要（docs/acp-agent-backend.md §17）：从成功工具入参派生的
+ * fragment 级 patch，不是 checkpoint；messageId 让 split product turn 可按消息归属明细。
+ */
+export interface AcpFileChangeItem extends TurnFileChangeSummaryItem {
+  patches: DiffHunk[];
+}
+
+export interface AcpFileChangesPayload {
+  additions: number;
+  deletions: number;
+  files: number;
+  items: AcpFileChangeItem[];
+  messageId: MessageId;
+}
+
+/** ACP agent configOption 投影形状（docs/acp-agent-backend.md §18）：剥 _meta 的选择器。 */
+export interface AcpBackendConfigOption {
+  id: string;
+  name: string;
+  type: "select" | "boolean";
+  category?: string;
+  currentValue?: string | boolean;
+  options?: { value: string; name: string; description?: string }[];
+}
+
+/** ACP 后端配置事实（§18/§19）：configOptions/modes/思考程度，日志自足供冷恢复重放。 */
+export interface AcpBackendConfigChangedPayload {
+  configOptions?: AcpBackendConfigOption[];
+  availableModes?: { id: string; name: string }[];
+  modeId?: string;
+  reasoningEffort?: string;
+  thoughtLevel?: string;
+  /** 登记 agent 的启动 effort 合法取值（§19）；无 flag 的 agent 缺席。 */
+  effortLevels?: string[];
+}
+
 export type TargetCompletionVerificationStatus =
   | "started"
   | "completed"
@@ -1364,6 +1415,9 @@ export type SessionEventPayload =
   | SessionCompactedPayload
   | SessionTitleUpdatedPayload
   | SessionModeChangedPayload
+  | AcpModelChangedPayload
+  | AcpFileChangesPayload
+  | AcpBackendConfigChangedPayload
   | TurnStartedPayload
   | TurnInputReceivedPayload
   | TurnSteerQueuedPayload

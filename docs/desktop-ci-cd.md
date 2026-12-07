@@ -222,6 +222,22 @@ sockets are minted as random `broker-<hex>.sock` files; do not hard-code
   默认 **`ZCODE_CI_WINDOWS_SHARED_ROOT=//172.16.0.10/shared/zcode`**，拼接规则同 mac。x64/arm64 并行构建会先写入当前 job 工作区的 `.tmp/windows-<arch>-collect` 临时目录，再同步到 **`windows-x64/`**、**`windows-arm64/`** 架构隔离子目录，正式 upload 只读取对应子目录，避免两个架构的 `latest.yml` 互相覆盖导致发布元数据或更新 feed 串架构。
 - 以上变量均可在 GitLab **CI/CD 变量**中按环境覆盖。
 
+## 产品身份 flavor 与图标资产
+
+桌面包共有四种产品身份 flavor：`production`（默认）、`preview`（`ZCODE_PREVIEW_IDENTITY=1`）、`plus`（`ZCODE_PLUS_IDENTITY=1`，ZCode Plus 独立身份，appId `dev.zcode.app.plus`）、`plus-dev`（`ZCODE_PLUS_DEV_IDENTITY=1`，ZCode Plus Dev 开发自装身份，appId `dev.zcode.app.plus.dev`，典型组合 `ZCODE_ENV=test` 连测试后端、产物名带 `_TEST`，与正式 Plus 并存安装互不覆盖）。四个开关两两互斥，任意多个同时为 `1` 时构建期直接失败。
+
+产品身份（flavor）与后端环境（`ZCODE_ENV`）是两个轴：`ZCODE_ENV` 决定烘焙进包的 provider 配置（`zcode-builtin.json` / `zcode-builtin.test.json`）与产物文件名后缀（`_TEST`），身份开关决定 appId / 产品名 / 数据目录。
+
+**身份开关是编译期常量**：`tsup.config.ts` / `vite.config.ts` 通过 `resolveDesktopProductFlavor(process.env)` 把 flavor 固化进 `__ZCODE_PRODUCT_FLAVOR__`，主进程据此计算应用名与 userData 目录。因此**重跑 `build:no-runtime-assets`（或任何 desktop 编译）时必须带上与目标包一致的身份开关**（如 `ZCODE_PLUS_DEV_IDENTITY=1 ZCODE_ENV=test`）；`ZCODE_SKIP_BUILD=1` 复用 out/ 的前提是 out/ 编译时带了正确身份，否则运行时身份会落到 fallback（production → 与正式 ZCode 同 userData），表现为启动时撞正式版单实例锁后被激活的是正式版窗口。
+
+图标资产按 flavor 拆分：`production` / `preview` 沿用 `packages/desktop/build/` 下的原版 Z 图标；`plus` / `plus-dev` 使用 `build/plus/` 下的 Z+ 图标（Z 右上加号，`icon.ico` / `icon.png` / `icon_windows.png` / `icon_installer.ico` / `icons/512x512.png`）。`electron-builder.config.js` 通过 `desktopIconAssetDir` 统一切换 `extraResources` 的 `from` 源与 NSIS 安装器图标；`to` 目标文件名保持不变，主进程运行时按 `process.resourcesPath` 固定文件名读取，无需任何代码分支。Windows Plus 系包的 exe 图标通过 `win.icon` 显式指向 `build/plus/icon.ico`。已知限制：Plus 系的 macOS icns（`icon_installer.icns`）尚未生成，DMG 图标暂用原版资产。
+
+渲染层 UI logo 同样按 flavor 切换：`packages/ui/src/lib/appLogoAsset.ts` 按 `ZCODE_PRODUCT_FLAVOR` 在 `logo-zai.svg` / `logo-zai-plus.svg` 之间选择，消费点包括桌面侧边栏左上角（`App.tsx` → `appLogoUrl`）与移动端标题栏（`ZCodeAppLogo`）；`WelcomeScreen` 的登录 logo 壳按身份在右上角叠加青色加号角标。
+
+数据目录隔离：`plus-dev` 是唯一整体隔离业务数据根的身份。`desktopDataBaseDirBootstrap.ts` 在启动早期（logger 之前）按 `desktopDataBaseDirPlan.ts` 的决策执行：数据根默认 `%APPDATA%/<productName>/data`，**设置文件也隔离到 `%APPDATA%/<productName>/setting.json`**（通过 `ZCODE_SETTINGS_FILE` 注入，`settingService` 实例创建时读取），因此 Plus Dev 的设置读写——包括 `dataBaseDir`——永不触碰所有身份共用的 `$HOME/.zcode/v2/setting.json`。任务、会话、凭据、受管 worktree、Agent 配置随 `ZCODE_DATA_BASE_DIR` 全部落到独立根。`production` / `preview` / `plus` 共享业务数据根与共享设置文件（Plus 是日常正式使用的产品，与原版 ZCode 看到同一套数据）；用户级 `AGENTS.md`（`$HOME/.zcode/AGENTS.md`）保持共享——它是用户手写的个性化指令而非运行时数据。
+
+> 共享设置文件里的 `dataBaseDir` 是**全局数据根开关**，任何身份改它都会改变所有身份下一次启动的数据根（2026-11-28 事故：开发实例改目录后正式版跟着切走）。非隔离身份必须保持"读共享文件、不写身份私有覆盖"；新增身份若需要独立设置，必须像 Plus Dev 一样注入 `ZCODE_SETTINGS_FILE`。
+
 ## Linux 安装包格式与 glibc 基线
 
 Linux 打包产出 `AppImage`、`deb`、`rpm` 三种安装包，x64 / arm64 双架构。`deb` 与 `rpm` 的 packageName 均按 flavor 拆分（`zcode` / `zcode-preview`），避免系统包管理器把另一 flavor 的安装当成升级替换。`latest.yml` 与 electron-updater 在 Linux 上固定以 AppImage 作为更新产物，`deb` / `rpm` 只做首次安装分发，不参与自更新；`upload-oss.sh` 解析更新元数据时也强制校验更新产物必须是 AppImage。

@@ -10,7 +10,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { chromium } from "playwright-core";
 
 const root = fileURLToPath(new URL("../../../../../../", import.meta.url));
-const entry = join(root, "composer-status-fixture.tsx");
+// vite 会把 Windows 反斜杠路径规范化为正斜杠模块 id；entry 保持同形，否则 load 的严格
+// 相等在本机（win32）漏配，虚拟模块回退 fs 加载而 404，整页空挂、全组用例超时（同
+// composer-status-capsules.test.mjs 0dfe953a 的修复）。
+const entry = join(root, "composer-status-fixture.tsx").replaceAll("\\", "/");
 const artifacts = join(root, "packages/desktop/.e2e-artifacts/git-action-lifecycle-browser");
 const fixture = `
 import { useState, useCallback } from "react";
@@ -36,7 +39,14 @@ const services={gitService:{
  stagePaths:async()=>{},commit:async()=>{committed=true;},
  createBranchAndSwitch:async()=>({ok:true,branchName:"new",summary,issues:[],didChange:true}),
  getCommitGraph:async(args)=>query.has("graphRace")?new Promise((resolve,reject)=>graphRequests.push({args,resolve:(name,more)=>resolve(graphResult(name,more)),reject})):graphResult("Retained commit")
-}};
+}, reviewScopeService:{resolve:async()=>({target:{scope:{kind:"repo",repoRoot:"/example",workspacePath:"/example"},source:{kind:"diff",sourceId:"unstaged"}},repos:[{repoRoot:"/example",workspacePath:"/example",workspaceInRepoPath:"",repoKind:"main-tree",source:{kind:"diff",sourceId:"unstaged"},files:[],additions:0,deletions:0,status:"pending"}],skippedRoots:[],createdAt:0})},
+ // §3.2：仓库「编辑 CR」默认配置（评审弹窗初值断言的数据源）。
+ reviewHistoryService:{listCrConfigs:async()=>[{scope:{kind:"repo",repoRoot:"/example"},config:{workflow:"Code-Review-Flow",skill:"cross-cr",customPrompt:"check tests first"}}],registerReview:async()=>({}),updateReviewRecordMeta:async()=>({})},
+ zcodeAgentService:{
+  getSkillReferenceCatalog:async()=>({skills:[{name:"zcode-code-review"},{name:"cross-cr"}]}),
+  listSavedWorkflows:async()=>({workflows:[{name:"Code-Review-Flow"}]}),
+  listAcpAgentDisabledIds:async()=>[],listCustomAcpAgents:async()=>[]
+ }};
 function Fixture(){
  const [hidden,setHidden]=useState(false),[dirty,setDirty]=useState(true),[session,setSession]=useState("a"),[cwd,setCwd]=useState("/example");
  const refresh=useCallback(()=>{if(committed)setDirty(false)},[]);
@@ -316,6 +326,57 @@ for (const scenario of ["initial", "initial-error", "refresh-error", "page", "cw
       assert.equal(await page.getByRole("button", { name: /Load more/i }).count(), 0);
       assert.equal(await page.getByTestId("retained-editor").getAttribute("data-retained"), "yes");
       await page.screenshot({ path: join(artifacts, `graph-race-${scenario}.png`) });
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+// §3.2（2026-12-03）：「发起代码评审」入口迁入「文件变更」弹层（GitActionReviewEntry）；
+// Git 中心下拉不再有「评审」组；评审对象选择器含 CR 配置区，初值取仓库「编辑 CR」默认，
+// 弹窗改动只随本次发起生效（不点确认，不真正发起）。
+for (const locale of ["zh-CN", "en-US"]) {
+  test(`review entry lives in files capsule and dialog exposes CR config ${locale}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 844 } });
+    const entryName = locale === "zh-CN" ? "发起代码评审…" : "Start code review…";
+    const groupLabel = locale === "zh-CN" ? "评审" : "Review";
+    const workflowLabel = locale === "zh-CN" ? "工作流" : "Workflow";
+    const skillLabel = locale === "zh-CN" ? "技能" : "Skill";
+    const promptLabel = locale === "zh-CN" ? "自定义提示词" : "Custom prompt";
+    try {
+      await page.goto(origin + `fixture?theme=light&locale=${locale}`);
+      await page.locator('[data-status-capsule="git"]').click();
+      // 入口在弹层内且可用（reviewScopeService 在场，插件门控 fail-open）。
+      const entry = page.getByRole("button", { name: entryName, exact: true });
+      await entry.waitFor();
+      // Git 中心下拉：菜单能打开（仍有变更 / 仓库组菜单项），但「评审」组标签已移除。
+      await page.getByTestId("git-action-center-trigger").click();
+      await page.getByRole("menuitem").first().waitFor();
+      assert.equal(await page.getByText(groupLabel, { exact: true }).count(), 0);
+      // 菜单的全屏 dismiss 层会拦截 Playwright 的点击（html intercepts pointer events），
+      // Escape 也不冒泡关闭；直接 reload 重置，再重开弹层点评审入口。
+      await page.reload();
+      await page.getByTestId("retained-editor").waitFor();
+      await page.locator('[data-status-capsule="git"]').click();
+      // 点击入口：弹层同步关闭（对话框宿主层持有不被销毁），弹窗出现并带出仓库默认配置。
+      await entry.click();
+      await page.locator('[data-status-capsule-content="git"]').waitFor({ state: "detached" });
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      assert.equal(
+        await dialog.locator(`select[aria-label="${workflowLabel}"]`).inputValue(),
+        "Code-Review-Flow",
+      );
+      assert.equal(await dialog.locator(`select[aria-label="${skillLabel}"]`).inputValue(), "cross-cr");
+      assert.equal(
+        await dialog.locator(`textarea[aria-label="${promptLabel}"]`).inputValue(),
+        "check tests first",
+      );
+      await page.screenshot({ path: join(artifacts, `review-entry-${locale}.png`) });
+      await dialog
+        .getByRole("button", { name: locale === "zh-CN" ? "取消" : "Cancel", exact: true })
+        .click();
+      await dialog.waitFor({ state: "detached" });
     } finally {
       await page.close();
     }

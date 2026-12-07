@@ -141,13 +141,21 @@ export function resolveSubmittedExecutionState(
     mode?: SubmissionMode;
     planEnabled?: boolean;
   },
-): { modelSelection: ModelSelection; mode: SubmissionMode; planEnabled: boolean } {
+): { modelSelection: ModelSelection | undefined; mode: SubmissionMode; planEnabled: boolean } {
   // 冷恢复时 Provider 暂缺会留下空运行绑定；群输入未携带模型，旧逻辑在 Provider
   // 恢复后仍报空模型。沿用 owner 保留的 Session 选择，既有准入校验继续拒绝无效模型。
   const sessionSelection =
     record.app.runtime?.getSessionModelSelection?.() ?? record.restoredModelSelection;
   let modelSelection = resolveModelSelectionAtAdmission(sessionSelection, payload);
-  if (!modelSelection) {
+  if (record.app.agentBackendKind === "acp") {
+    // ACP 会话无 ZCode 模型身份（§12.2，getModel() → ""）：原生 Selection 在 admission
+    // 边界统一丢弃，与发送端是否携带无关。旧发送端不携带时跳过模型固定（不要求
+    // provider-qualified）；新发送端（V4 composer）显式携带草稿冻结的原生选择，
+    // 旧旁路只覆盖缺席分支，显式选择会进入 preflight 并被空目录 listModels()=[]
+    // 判为 modelUnavailable，UI 首发因此失败。外部 agent 自管模型，intent 不携带
+    // modelSelection（schema optional），prompt-turn admission 按 undefined 放行。
+    modelSelection = undefined;
+  } else if (!modelSelection) {
     const entrySelection = sessionSelection
       ? undefined
       : parseProviderQualifiedModelSelection(record.app.getModel());
@@ -187,7 +195,9 @@ export function resolveSubmittedExecutionState(
  * 禁止只删 modelExecution 却保留 account:*-highspeed-card Selection（spec §3 规则 13）。
  * 只读会话当前值，不改写 session 常驻模型。
  */
-export function resolveSessionFallbackModelSelection(record: V4SessionRecordView): ModelSelection {
+export function resolveSessionFallbackModelSelection(
+  record: V4SessionRecordView,
+): ModelSelection | undefined {
   return resolveSubmittedExecutionState(record, {}).modelSelection;
 }
 
@@ -204,7 +214,8 @@ export function resolveOrdinaryQueueModelSelection(
     candidate && !isHighspeedProviderId(candidate.providerId)
       ? candidate
       : resolveSessionFallbackModelSelection(record);
-  if (isHighspeedProviderId(selection.providerId)) {
+  // ACP 会话无 ZCode Selection（undefined）：队列路径保持 fail-closed 可读拒绝。
+  if (!selection || isHighspeedProviderId(selection.providerId)) {
     throw new V4InputAdmissionRejectedError(
       "fault.command.inputRejected",
       "ordinary queue model selection is unavailable",

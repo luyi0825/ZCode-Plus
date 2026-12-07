@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-task-status-running-badge",
+  "spec": "./test/e2e/conversation-session/task-management/conversation-session-task-status-running-badge.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-task-status-running-badge.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "task-status-running-badge-title",
+      "description": "运行中徽标用例固定标题，行定位不依赖共享 fixture 的泛化响应",
+      "kind": "common",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "首发会触发默认 title sidecar；固定标题响应避免回退共享 provider fixture。"
+    },
+    {
+      "id": "task-status-running-badge-stream",
+      "description": "运行中徽标用例维持受控流运行窗口",
+      "kind": "main",
+      "timingPolicy": "controlled-stream",
+      "source": "synthetic",
+      "syntheticReason": "运行窗口由受控流维持；Stop 是真实用户操作，不使用模型速度作为屏障。"
+    }
+  ]
+}

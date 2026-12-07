@@ -13,8 +13,12 @@ import {
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
   modelSelectionSchema,
+  normalizeBuiltInAcpOverrides,
+  normalizePluginAcpOverrides,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
+  type BuiltInSubagentAcpOverrides,
+  type PluginSubagentAcpOverrides,
 } from "@zcode/shared";
 
 interface LoadZCodeAgentProfilesInput {
@@ -27,6 +31,8 @@ interface LoadZCodeAgentProfilesInput {
 interface LoadZCodeAgentProfilesResult {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
+  builtInAcpOverrides: BuiltInSubagentAcpOverrides;
+  pluginAgentAcpOverrides: PluginSubagentAcpOverrides;
   diagnostics: AgentProfileParseDiagnostic[];
   profiles: AgentProfile[];
 }
@@ -37,6 +43,7 @@ interface LoadPluginAgentProfilesInput {
   reservedProfileNames?: Iterable<string>;
   /** 来自已完成存储迁移的启动快照；不在插件 loader 另读磁盘或查询账号。 */
   modelSelectionOverrides?: PluginSubagentModelSelectionOverrides;
+  acpOverrides?: PluginSubagentAcpOverrides;
 }
 
 interface ParsedPluginAgentProfile {
@@ -143,12 +150,14 @@ export function resolvePluginAgentProfiles(
   const bareNameCounts = countBareProfileNames(parsedProfiles);
   const profiles: AgentProfile[] = [];
   for (const parsed of parsedProfiles) {
-    const override =
-      input.modelSelectionOverrides?.[createPluginAgentStateId(parsed.plugin.id, parsed.bareName)];
+    const stateId = createPluginAgentStateId(parsed.plugin.id, parsed.bareName);
+    const override = input.modelSelectionOverrides?.[stateId];
+    const acpOverride = input.acpOverrides?.[stateId];
     // 先替换完整选择再展开别名，避免同一插件的两个调用入口使用不同模型/档位。
     const canonical = {
       ...namespacePluginAgentProfile(parsed),
       ...(override ? { modelSelection: override } : {}),
+      ...(acpOverride ? { agentBackend: acpOverride } : {}),
     };
     profiles.push(canonical);
 
@@ -179,6 +188,8 @@ export function resolvePluginAgentProfiles(
   return {
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
+    builtInAcpOverrides: {},
+    pluginAgentAcpOverrides: {},
     diagnostics,
     profiles,
   };
@@ -254,6 +265,8 @@ function countBareProfileNames(
 async function readAgentState(storageRoot: string): Promise<{
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
+  builtInAcpOverrides: BuiltInSubagentAcpOverrides;
+  pluginAgentAcpOverrides: PluginSubagentAcpOverrides;
   disabledAgentIds: Set<string>;
 }> {
   try {
@@ -261,6 +274,8 @@ async function readAgentState(storageRoot: string): Promise<{
     const parsed = JSON.parse(raw) as {
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
+      builtInAcpOverrides?: unknown;
+      pluginAgentAcpOverrides?: unknown;
       disabledAgentIds?: unknown;
     };
     return {
@@ -270,6 +285,8 @@ async function readAgentState(storageRoot: string): Promise<{
       builtInModelSelectionOverrides: normalizeBuiltInSelectionOverrides(
         parsed.builtInModelSelectionOverrides,
       ),
+      builtInAcpOverrides: normalizeBuiltInAcpOverrides(parsed.builtInAcpOverrides),
+      pluginAgentAcpOverrides: normalizePluginAcpOverrides(parsed.pluginAgentAcpOverrides),
       disabledAgentIds: new Set(
         Array.isArray(parsed.disabledAgentIds)
           ? parsed.disabledAgentIds.filter(
@@ -282,6 +299,8 @@ async function readAgentState(storageRoot: string): Promise<{
     return {
       builtInModelSelectionOverrides: {},
       pluginAgentModelSelectionOverrides: {},
+      builtInAcpOverrides: {},
+      pluginAgentAcpOverrides: {},
       disabledAgentIds: new Set(),
     };
   }

@@ -1,6 +1,7 @@
 // 受管 worktree 的 Git 操作（docs/git/worktree.md §3.4、§6.3、§6.5）。
 // 唯一事实源是 `git worktree list --porcelain` + 受管目录布局；本模块不缓存、不持久化任何副本。
-// gitCliRepo 已超出行数上限，worktree 能力独立成模块，只复用同一个 GitCommandProvider。
+// gitCliRepo 已超出行数上限，worktree 能力独立成模块，只复用同一个 GitCommandProvider；
+// 合并相关操作拆在 gitWorktreeMerge（§3.13、§3.14），经 createGitWorktreeMerge 注入基础设施。
 import { randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, lstat, mkdir, realpath, rm, rmdir, stat, writeFile } from "node:fs/promises";
@@ -10,7 +11,6 @@ import type {
   CreateManagedWorktreeResult,
   ListManagedWorktreesRequest,
   ListManagedWorktreesResult,
-  ManagedWorktreeErrorCode,
   ManagedWorktreeInfo,
   ManagedWorktreeStartRefs,
   PruneWorktreesRequest,
@@ -30,11 +30,15 @@ import {
   DEFAULT_GIT_OUTPUT_BYTES,
   normalizeGitPath,
 } from "../config.js";
-import type {
-  GitCommandExecutionResult,
-  GitCommandProvider,
-} from "../providers/gitCommandProvider.js";
+import type { GitCommandProvider } from "../providers/gitCommandProvider.js";
 import type { GitWorktreeCreateOptions, GitWorktreeRepo } from "./contract.js";
+import { createGitWorktreeMerge } from "./gitWorktreeMerge.js";
+import {
+  failure,
+  stderrDetail,
+  type PorcelainWorktree,
+  type SourceRepository,
+} from "./gitWorktreeShared.js";
 
 const log = createServiceLogger("git-worktree");
 
@@ -45,7 +49,6 @@ const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
 /** bucket 冲突时的最大重试次数；4 位 hex 共 65536 个，正常远小于这个次数就能命中空位。 */
 const MAX_BUCKET_ATTEMPTS = 64;
 const BUCKET_BYTES = 2;
-const STDERR_DETAIL_LIMIT = 2_000;
 const GIT_DIRNAME = ".git";
 const HEAD_REF = "HEAD";
 /** 源仓库根目录中声明"新 worktree 需要拷贝哪些被忽略文件"的清单（§3.4）。 */
@@ -69,31 +72,6 @@ class WorktreeCopyError extends Error {
   ) {
     super(`${relativePath}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
-}
-
-interface SourceRepository {
-  /** sourcePath 所在 checkout 的 toplevel（执行 worktree add 的位置）。 */
-  checkoutRoot: string;
-  /** 主仓库 toplevel（common dir 的父目录）。 */
-  sourceRoot: string;
-  /** sourcePath 相对 checkoutRoot 的路径，用于计算 worktree 中的任务 cwd。 */
-  relativeCwd: string;
-}
-
-interface PorcelainWorktree {
-  path: string;
-  head: string | null;
-  branchName: string | null;
-  prunable: boolean;
-  bare: boolean;
-}
-
-function failure(code: ManagedWorktreeErrorCode, detail?: string) {
-  return { ok: false as const, error: { code, ...(detail ? { detail } : {}) } };
-}
-
-function stderrDetail(result: GitCommandExecutionResult): string {
-  return (result.stderr || result.stdout).trim().slice(0, STDERR_DETAIL_LIMIT);
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -616,5 +594,25 @@ export function createGitWorktreeRepo(options: {
     };
   }
 
-  return { list, create, remove, prune, resolveManagedWorktree, listStartRefs, isDirty };
+  // 合并能力拆在 gitWorktreeMerge（§3.13、§3.14），基础设施经 deps 注入。
+  const merge = createGitWorktreeMerge({
+    run,
+    resolveSourceRepository,
+    listPorcelain,
+    isDirty,
+    pathExists,
+    realpathOr,
+    managedRoot,
+  });
+
+  return {
+    list,
+    create,
+    remove,
+    prune,
+    resolveManagedWorktree,
+    listStartRefs,
+    isDirty,
+    ...merge,
+  };
 }

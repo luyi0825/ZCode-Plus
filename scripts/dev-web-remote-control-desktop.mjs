@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import process from "node:process";
+import { resolveDevIsolatedHomeEnv } from "./dev-isolated-home-env.mjs";
 
 const DEFAULT_WEB_REMOTE_CONTROL_URL = "http://localhost:5173/remote/v4";
 
@@ -14,6 +15,7 @@ const child = spawn(pnpmCommand, ["--filter", "@zcode/desktop", "dev:local-cli"]
   stdio: "inherit",
   env: {
     ...process.env,
+    ...resolveDevIsolatedHomeEnv(),
     ZCODE_WEB_REMOTE_CONTROL_URL: webRemoteControlUrl,
   },
 });

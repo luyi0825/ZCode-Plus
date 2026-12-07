@@ -1,4 +1,6 @@
 import type {
+  AcpCommitMessageConfig,
+  AcpDefaultAgentSelection,
   GitCommitMessageConversationContext,
   GitDiffResult,
   GitFileChange,
@@ -14,8 +16,13 @@ const MAX_DIFF_CHARS_PER_FILE = 2_000;
 const MAX_CONVERSATION_CONTEXT_MESSAGES = 12;
 const MAX_CONVERSATION_CONTEXT_CHARS = 4_000;
 const MAX_CONVERSATION_CONTEXT_CHARS_PER_MESSAGE = 600;
+// 整体上限按详略档位（docs/git/commit-message-generation-config.md §4）：
+// concise/standard 维持现状 1000；detailed 允许分点 body 放宽到 4000。
 const MAX_COMMIT_MESSAGE_CHARS = 1_000;
+const MAX_COMMIT_MESSAGE_CHARS_DETAILED = 4_000;
 const COMMIT_MESSAGE_QUERY_SOURCE = "git_commit_message";
+
+type CommitMessageDetailLevel = NonNullable<AcpCommitMessageConfig["detailLevel"]>;
 
 const CONVENTIONAL_COMMIT_RE =
   /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .{1,100}$/;
@@ -37,9 +44,29 @@ export interface GitCommitMessageTextGenerator {
   }): Promise<{ text: string; selection: ZCodeWorkspaceGenerateTextParams["selection"] }>;
 }
 
+export interface GitCommitMessageAcpTextGenerator {
+  generateText(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    agentBackendId: string;
+    modelId?: string;
+    thoughtLevel?: string;
+    prompt: string;
+    querySource: string;
+  }): Promise<{ text: string }>;
+}
+
+export interface GitCommitMessageConfigProvider {
+  readConfig(): Promise<AcpCommitMessageConfig | null>;
+}
+
 export interface GitCommitMessageGeneratorOptions {
   currentModelProvider: GitCommitMessageCurrentModelProvider;
   textGenerator: GitCommitMessageTextGenerator;
+  /** 提交消息生成配置（docs/git/commit-message-generation-config.md）；缺席 = 不读配置（现状）。 */
+  configProvider?: GitCommitMessageConfigProvider;
+  /** 一次性 ACP 生成端口；配置选了 acp 分支但端口缺席（旧 Host）→ 可读错误。 */
+  acpTextGenerator?: GitCommitMessageAcpTextGenerator;
   logger?: ServiceLogger;
 }
 
@@ -66,20 +93,37 @@ export class GitCommitMessageGenerator {
     diffs: readonly GitDiffResult[];
     conversationContext?: GitCommitMessageConversationContext;
   }): Promise<{ message: string; providerId: string; model: string }> {
-    const selection = await this.resolveCurrentModel(params);
+    const config = await this.readConfigSafe();
+    const selection = config?.selection;
+
     const prompt = buildGitCommitMessageGenerationPrompt({
       branchName: params.branchName,
       locale: params.locale,
       files: params.files,
       diffs: params.diffs,
       conversationContext: params.conversationContext,
+      ...(config?.promptSuffix ? { promptSuffix: config.promptSuffix } : {}),
+      ...(config?.detailLevel ? { detailLevel: config.detailLevel } : {}),
     });
+
+    // 分流（docs/git/commit-message-generation-config.md §4）：acp → 一次性 ACP 生成；
+    // native 指定模型 → 该 selection；其余 → 现状（当前会话模型）。
+    if (selection?.kind === "acp") {
+      return await this.generateWithAcp(params, selection, prompt, config);
+    }
+
+    const selectionForNative =
+      selection?.kind === "native" && selection.modelSelection
+        ? selection.modelSelection
+        : await this.resolveCurrentModel(params);
 
     this.options.logger?.info(undefined, "开始生成 Git 提交消息", {
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
-      providerId: selection.providerId,
-      model: selection.modelId,
+      providerId: selectionForNative.providerId,
+      model: selectionForNative.modelId,
+      detailLevel: config?.detailLevel ?? "standard",
+      promptSuffix: Boolean(config?.promptSuffix),
       fileCount: params.files.length,
       diffCount: params.diffs.length,
       conversationMessageCount: params.conversationContext?.messages.length ?? 0,
@@ -89,17 +133,95 @@ export class GitCommitMessageGenerator {
     const rawMessage = await this.complete({
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
-      selection,
+      selection: selectionForNative,
       prompt,
     });
-    const validation = validateGeneratedGitCommitMessage(rawMessage);
+    return this.validateAndReturn({
+      rawMessage,
+      providerId: selectionForNative.providerId,
+      model: selectionForNative.modelId,
+      detailLevel: config?.detailLevel,
+    });
+  }
+
+  private async generateWithAcp(
+    params: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      files: readonly GitFileChange[];
+      diffs: readonly GitDiffResult[];
+      conversationContext?: GitCommitMessageConversationContext;
+    },
+    selection: Extract<AcpDefaultAgentSelection, { kind: "acp" }>,
+    prompt: string,
+    config: AcpCommitMessageConfig | null,
+  ): Promise<{ message: string; providerId: string; model: string }> {
+    if (!this.options.acpTextGenerator) {
+      // 配置指向 acp 但 Host 未提供一次性生成端口（旧 Host / 远端）：显式失败，不静默回落。
+      throw new GitCommitMessageGenerationError(
+        "当前版本不支持通过 ACP agent 生成提交消息，请升级后重试。",
+        "model-unavailable",
+      );
+    }
+    const providerId = `acp:${selection.agentBackendId}`;
+    const model = selection.modelId ?? "(agent default)";
+    this.options.logger?.info(undefined, "开始生成 Git 提交消息（ACP）", {
+      workspacePath: params.workspacePath,
+      workspaceIdentity: params.workspaceIdentity,
+      providerId,
+      model,
+      thoughtLevel: selection.thoughtLevel,
+      detailLevel: config?.detailLevel ?? "standard",
+      promptSuffix: Boolean(config?.promptSuffix),
+      fileCount: params.files.length,
+      diffCount: params.diffs.length,
+      conversationMessageCount: params.conversationContext?.messages.length ?? 0,
+      conversationOmittedMessageCount: params.conversationContext?.omittedMessageCount ?? 0,
+    });
+    let rawMessage: string;
+    try {
+      const result = await this.options.acpTextGenerator.generateText({
+        workspacePath: params.workspacePath,
+        ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+        agentBackendId: selection.agentBackendId,
+        ...(selection.modelId ? { modelId: selection.modelId } : {}),
+        ...(selection.thoughtLevel ? { thoughtLevel: selection.thoughtLevel } : {}),
+        prompt,
+        querySource: COMMIT_MESSAGE_QUERY_SOURCE,
+      });
+      rawMessage = normalizeModelText(result.text);
+    } catch (error) {
+      if (error instanceof GitCommitMessageGenerationError) {
+        throw error;
+      }
+      throw new GitCommitMessageGenerationError(
+        "ACP 生成请求失败。",
+        "request-failed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+    return this.validateAndReturn({
+      rawMessage,
+      providerId,
+      model,
+      detailLevel: config?.detailLevel,
+    });
+  }
+
+  private async validateAndReturn(params: {
+    rawMessage: string;
+    providerId: string;
+    model: string;
+    detailLevel?: CommitMessageDetailLevel;
+  }): Promise<{ message: string; providerId: string; model: string }> {
+    const validation = validateGeneratedGitCommitMessage(params.rawMessage, params.detailLevel);
     if (!validation.ok) {
       // 模型可能重复 prompt 或返回解释性长文本，直接塞给 UI 会让错误提示失控。
       // 这里只保留短 preview 给用户，完整模型调用细节由 agent runtime 的模型日志记录。
       this.options.logger?.debug(undefined, "模型生成的 Git 提交消息不合规", {
-        workspacePath: params.workspacePath,
-        providerId: selection.providerId,
-        model: selection.modelId,
+        providerId: params.providerId,
+        model: params.model,
+        detailLevel: params.detailLevel ?? "standard",
         reason: validation.reason,
         preview: validation.preview,
       });
@@ -112,9 +234,22 @@ export class GitCommitMessageGenerator {
 
     return {
       message: validation.message,
-      providerId: selection.providerId,
-      model: selection.modelId,
+      providerId: params.providerId,
+      model: params.model,
     };
+  }
+
+  /** 配置读取失败（远端/旧 Host/IO 异常）按无配置处理，不阻断现状生成路径。 */
+  private async readConfigSafe(): Promise<AcpCommitMessageConfig | null> {
+    if (!this.options.configProvider) return null;
+    try {
+      return await this.options.configProvider.readConfig();
+    } catch (error) {
+      this.options.logger?.warn(undefined, "读取提交消息生成配置失败，按现状配置处理", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
   }
 
   private async resolveCurrentModel(params: {
@@ -178,6 +313,8 @@ function buildGitCommitMessageGenerationPrompt(params: {
   files: readonly GitFileChange[];
   diffs: readonly GitDiffResult[];
   conversationContext?: GitCommitMessageConversationContext;
+  promptSuffix?: string;
+  detailLevel?: CommitMessageDetailLevel;
 }): string {
   const normalizedBranchName = params.branchName?.trim() || "(detached or unknown)";
   const language = resolveCommitMessageLanguage(params.locale);
@@ -188,6 +325,8 @@ function buildGitCommitMessageGenerationPrompt(params: {
     .join("\n");
   const diffSummary = buildDiffSummary(params.diffs);
   const conversationSummary = buildConversationContextSummary(params.conversationContext);
+  // 详略档位规则段（docs/git/commit-message-generation-config.md §4）：standard 不加段（现状）。
+  const detailRules = commitMessageDetailRules(params.detailLevel);
 
   return [
     "Write exactly one Git commit message for the workspace changes below.",
@@ -203,6 +342,7 @@ function buildGitCommitMessageGenerationPrompt(params: {
     "- Do not mention the conversation, chat, prompt, or user request explicitly.",
     "- Do not explain your reasoning.",
     "- Do not repeat these instructions.",
+    ...(detailRules.length > 0 ? ["", "Detail level:", ...detailRules] : []),
     "",
     `Current branch: ${normalizedBranchName}`,
     `Current language: ${language}`,
@@ -216,9 +356,30 @@ function buildGitCommitMessageGenerationPrompt(params: {
     "",
     "Diff excerpts:",
     diffSummary || "(diff unavailable; infer only from the changed file summary)",
+    // 附加提示词（用户配置）始终在模板末尾：作为额外要求追加，不替换内置格式约束。
+    ...(params.promptSuffix?.trim()
+      ? ["", "Additional requirements:", params.promptSuffix.trim()]
+      : []),
   ]
     .filter((line) => line !== "")
     .join("\n");
+}
+
+function commitMessageDetailRules(detailLevel?: CommitMessageDetailLevel): string[] {
+  if (detailLevel === "concise") {
+    return [
+      "- Return exactly one line: the Conventional Commit subject only.",
+      "- Do not write a body.",
+    ];
+  }
+  if (detailLevel === "detailed") {
+    return [
+      "- After the subject line, add one blank line and a detailed body.",
+      "- Write the body as bullet points, one bullet per line, each starting with '- '.",
+      "- Cover what changed, where, and why; mention user-visible behavior changes.",
+    ];
+  }
+  return [];
 }
 
 function resolveCommitMessageLanguage(locale?: Locale): "Chinese" | "English" {
@@ -238,11 +399,16 @@ function readRuntimeLocale(): string | undefined {
 
 function validateGeneratedGitCommitMessage(
   rawMessage: string,
+  detailLevel?: CommitMessageDetailLevel,
 ): { ok: true; message: string } | { ok: false; reason: "empty" | "invalid"; preview?: string } {
-  const message = stripGeneratedCommitMessageDecorations(rawMessage)
-    .trim()
-    .slice(0, MAX_COMMIT_MESSAGE_CHARS)
-    .trim();
+  let candidate = stripGeneratedCommitMessageDecorations(rawMessage).trim();
+  if (detailLevel === "concise") {
+    // 精简档只保留第一行：模型多产出的 body 直接截掉（确定性收敛，不做失败回退）。
+    candidate = (candidate.split(/\r?\n/, 1)[0] ?? "").trim();
+  }
+  const maxChars =
+    detailLevel === "detailed" ? MAX_COMMIT_MESSAGE_CHARS_DETAILED : MAX_COMMIT_MESSAGE_CHARS;
+  const message = candidate.slice(0, maxChars).trim();
   if (!message) {
     return { ok: false, reason: "empty" };
   }

@@ -43,6 +43,16 @@ import type { V4ComposerToolbarProps } from "@/v4/composer/V4ComposerToolbar.js"
 
 function noop(): void {}
 
+/**
+ * ACP 会话模式菜单态（docs/acp-agent-backend.md §18）：沿用 ZCode 词表与菜单形态，
+ * 当前值/可选集来自 agent modes 的反向映射；缺失映射的档位禁用（如 Qoder 无 plan）。
+ */
+export interface V4ComposerAcpModeState {
+  currentZCodeMode: string;
+  availableZCodeModes: readonly string[];
+  onSelect: (zcodeMode: string) => void;
+}
+
 /** Plan 是独立勾选项，三种权限仍为单选；只编辑草稿，不向 Runtime 发切换命令。 */
 function V4ComposerModeSwitchImpl({
   provider,
@@ -51,6 +61,7 @@ function V4ComposerModeSwitchImpl({
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSwitchMode,
+  acpMode,
 }: Pick<
   V4ComposerToolbarProps,
   | "workspacePath"
@@ -61,15 +72,19 @@ function V4ComposerModeSwitchImpl({
   | "activeConfigPicker"
   | "onConfigPickerOpenChange"
   | "onSwitchMode"
->) {
+> & { acpMode?: V4ComposerAcpModeState }) {
   const { intl } = useZCodeIntl();
   // 原草稿回调随 scope 换代，旧确认不能把权限写入后来选中的任务。
   const confirmMode = useYoloModeConfirmation(disabled ? null : onSwitchMode, draftConfig?.mode);
   const requestSwitchMode = useCallback(
     (mode: string) => {
+      if (acpMode) {
+        acpMode.onSelect(mode);
+        return;
+      }
       confirmMode(mode, () => onSwitchMode(mode));
     },
-    [confirmMode, onSwitchMode],
+    [acpMode, confirmMode, onSwitchMode],
   );
   const displayProvider = provider ?? ZCODE_AGENT_PROVIDER;
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
@@ -77,7 +92,7 @@ function V4ComposerModeSwitchImpl({
   const permissions = modes.filter((mode) => mode.id !== "plan");
   // 新菜单隐藏 Edit，但历史草稿仍可回显，不能因候选变化隐藏整个权限入口。
   const selected =
-    permissions.find((mode) => mode.id === draftConfig?.mode) ??
+    permissions.find((mode) => mode.id === (acpMode ? acpMode.currentZCodeMode : draftConfig?.mode)) ??
     (draftConfig?.mode === "edit" ? { id: "edit", name: "Edit" } : undefined);
   const label = (mode: (typeof modes)[number]) =>
     getModeOptionDisplayLabel(intl, displayProvider, { value: mode.id, name: mode.name });
@@ -91,12 +106,12 @@ function V4ComposerModeSwitchImpl({
       name: "Mode",
       category: "mode",
       type: "select",
-      currentValue: draftConfig?.mode ?? "build",
+      currentValue: (acpMode ? acpMode.currentZCodeMode : draftConfig?.mode) ?? "build",
       options: getZCodeAgentAvailableModes()
         .filter((mode) => mode.id !== "plan")
         .map((mode) => ({ value: mode.id, name: mode.name })),
     }),
-    [draftConfig?.mode],
+    [acpMode, draftConfig?.mode],
   );
   const cycle = useCallback(() => {
     const next = getNextConfigSelectValue(modeOption);
@@ -159,8 +174,13 @@ function V4ComposerModeSwitchImpl({
           }}
         >
           <DropdownMenuCheckboxItem
-            checked={draftConfig?.planEnabled ?? false}
-            onCheckedChange={(checked) => onSwitchMode(checked ? "plan" : "plan-off")}
+            checked={acpMode ? acpMode.currentZCodeMode === "plan" : (draftConfig?.planEnabled ?? false)}
+            disabled={acpMode ? !acpMode.availableZCodeModes.includes("plan") : false}
+            onCheckedChange={(checked) =>
+              acpMode
+                ? acpMode.onSelect(checked ? "plan" : "build")
+                : onSwitchMode(checked ? "plan" : "plan-off")
+            }
             data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, "plan")}
             className="min-h-13 items-start gap-3 py-2"
           >
@@ -185,6 +205,7 @@ function V4ComposerModeSwitchImpl({
                 <DropdownMenuRadioItem
                   key={mode.id}
                   value={mode.id}
+                  disabled={acpMode ? !acpMode.availableZCodeModes.includes(mode.id) : false}
                   data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, mode.id)}
                   className="min-h-13 items-start gap-3 py-2"
                 >
@@ -203,7 +224,7 @@ function V4ComposerModeSwitchImpl({
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {draftConfig?.planEnabled && (
+      {(acpMode ? acpMode.currentZCodeMode === "plan" : draftConfig?.planEnabled) && (
         <span data-testid="v4-composer-plan-marker" className="flex items-center gap-1">
           <span
             role="separator"
@@ -217,7 +238,7 @@ function V4ComposerModeSwitchImpl({
               size="sm"
               disabled={disabled}
               data-composer-collapse-priority="2"
-              onClick={() => onSwitchMode("plan-off")}
+              onClick={() => (acpMode ? acpMode.onSelect("build") : onSwitchMode("plan-off"))}
               aria-label={intl.formatMessage({ id: "chat.plan.removeMarker" })}
               className="group/plan h-7 gap-1 rounded-lg px-2 text-ui-base text-foreground-subtle hover:text-foreground-subtle data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0"
             >

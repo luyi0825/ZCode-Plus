@@ -9,7 +9,7 @@ import {
 } from "@zcode/contracts";
 import type { CompileDiagnostic } from "@zcode/dynamic-workflow";
 import {
-  resolveSavedWorkflow,
+  resolveSavedWorkflowScript,
   validateWorkflowArgs,
 } from "../../tool/handlers/saved-workflows/index.js";
 import {
@@ -81,7 +81,13 @@ export async function startSavedWorkflowRun(
   const cwd = this.workingDirectory;
 
   // (1) 解析 + 实参校验：复用 create-workflow-source 的同一段归一化（第二个调用方，不复制）。
-  const found = resolveSavedWorkflow({ cwd, name: input.name, scope: input.scope });
+  // 声明式档在这里加载技能并编译成脚本（declarative-run），下游对两种格式同一段代码。
+  const found = await resolveSavedWorkflowScript({
+    cwd,
+    name: input.name,
+    scope: input.scope,
+    skillPort: this.skillPort,
+  });
   if (!found.ok) {
     if (found.reason === "invalid_name") {
       return {
@@ -89,6 +95,9 @@ export async function startSavedWorkflowRun(
         reason: "invalid_name",
         message: `'${input.name}' is not a usable workflow name: ${found.detail}`,
       };
+    }
+    if (found.reason === "skill_error") {
+      return { ok: false, reason: "compile_failed", message: found.detail };
     }
     if (found.reason === "not_found") {
       return {

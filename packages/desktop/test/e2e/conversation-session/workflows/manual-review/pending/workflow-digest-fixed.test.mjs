@@ -26,34 +26,10 @@ test("运行卡无箭头仍可收起，保留统计和侧栏入口", async () =>
       await page.goto(`${origin}/__workflow_hover`);
       const card = page.getByTestId("workflow-run-digest-fixed");
       await card.waitFor();
-      const rail = card.getByTestId("workflow-timeline-rail").first();
-      const railStyle = await rail.evaluate((node) => ({
-        width: getComputedStyle(node).borderTopWidth,
-        gradient: getComputedStyle(node, "::after").backgroundImage,
-        animation: getComputedStyle(node, "::after").animationName,
-      }));
-      assert.equal(railStyle.width, "2px");
-      assert.equal(
-        await rail.evaluate((node) => getComputedStyle(node).borderTopColor),
-        "rgba(0, 0, 0, 0)",
-      );
-      const stubWidths = await card
-        .locator("[data-ledge-ink]")
-        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).borderTopWidth));
-      assert.ok(stubWidths.every((width) => width === "1px"));
-      assert.match(await rail.getAttribute("class"), /rounded-full/);
-      assert.equal(
-        await rail.evaluate((node) => getComputedStyle(node, "::after").borderRadius),
-        await rail.evaluate((node) => getComputedStyle(node).borderRadius),
-      );
-      assert.match(railStyle.gradient, /^repeating-linear-gradient/);
-      assert.equal(railStyle.animation, "wf-rail-slide");
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      assert.equal(
-        await rail.evaluate((node) => getComputedStyle(node, "::after").animationName),
-        "none",
-      );
-      await page.emulateMedia({ reducedMotion: "no-preference" });
+      // 运行卡是纵向阶段清单：两站、一根竖轨，没有横向滚动器。
+      assert.equal(await card.getByTestId("workflow-timeline-station").count(), 2);
+      assert.equal(await card.getByTestId("workflow-digest-rail").count(), 1);
+      assert.equal(await card.getByTestId("workflow-timeline-scroller").count(), 0);
       const spine = page.getByTestId("workflow-run-spine-rail");
       assert.equal(await spine.evaluate((node) => getComputedStyle(node).width), "2px");
       assert.equal(

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { rootCertificates } from "node:tls";
 import {
   ZCODE_AGENT_CA_CERT_ENV_KEY,
   ZCODE_HTTP_PROXY_ENV_KEY,
@@ -132,6 +133,16 @@ export function loadTlsCaCertificates(options: NetworkTlsOptions): Buffer | unde
     return undefined;
   }
   return readFileSync(caCertFile);
+}
+
+/**
+ * 自定义 CA 必须追加在 Node 内置根之后，而不是替换默认信任链。
+ */
+export function mergeTlsCaWithRootCertificates(customCa: Buffer): Array<string | Buffer> {
+  // 修复原因：Node tls.ca 是替换语义，只传企业代理 CA 会丢掉内置根，
+  // 未被代理重签的公网证书端点（如内网网关的 DigiCert 证书）会整体失去信任链
+  //（MODEL_TLS_VALIDATION_FAILED）。与 Host 侧 mergeHostApiCaCertificates 语义对齐。
+  return [...rootCertificates, customCa];
 }
 
 function readExplicitNoProxyValue(options: NetworkProxyOptions): string | undefined {

@@ -10,18 +10,25 @@ import {
   zcodeWorkflowsGetResultSchema,
   zcodeWorkflowsListResultSchema,
   zcodeWorkflowsMoveResultSchema,
+  zcodeWorkflowsPutResultSchema,
   zcodeWorkflowsRunsParamsSchema,
   zcodeWorkflowsRunsResultSchema,
   zcodeWorkflowsUpdateMetaResultSchema,
 } from "@zcode/shared";
 import { SavedWorkflowEntrySchema, SavedWorkflowMetaSchema } from "@zcode/contracts";
-import { parseSavedWorkflow, serializeSavedWorkflow } from "@zcode/core";
+import {
+  parseDeclarativeWorkflow,
+  parseSavedWorkflow,
+  serializeDeclarativeWorkflow,
+  serializeSavedWorkflow,
+} from "@zcode/core";
 import {
   deleteSavedWorkflowOp,
   getSavedWorkflowOp,
   listSavedWorkflowRunsOp,
   listSavedWorkflowsOp,
   moveSavedWorkflowOp,
+  putSavedWorkflowOp,
   updateSavedWorkflowMetaOp,
 } from "../src/zcode-protocol/saved-workflows.js";
 import type { ZCodeProtocolAgentServerContext } from "../src/zcode-protocol/server-types.js";
@@ -247,6 +254,60 @@ describe("workflows/* protocol methods", () => {
         reason: "invalid_name",
       });
     }
+  });
+
+  it("runs：活动行附带 journal 进度，终态行与无进度能力时不带字段", async () => {
+    const progressCalls: string[] = [];
+    const journal = {
+      countNodesByStatus: () => ({ completed: 0, failed: 0, running: 0 }),
+      getRunRow: () => undefined,
+      listRecentLogEvents: () => [],
+      listRuns: () => [
+        {
+          runId: "run_live",
+          name: "pipeline",
+          status: "running",
+          spentTokens: 10,
+          timeCreated: 1,
+          timeUpdated: 2,
+          caps: { maxConcurrency: 1 },
+        },
+        {
+          runId: "run_done",
+          name: "pipeline",
+          status: "completed",
+          spentTokens: 20,
+          timeCreated: 3,
+          timeUpdated: 4,
+          caps: { maxConcurrency: 1 },
+        },
+      ],
+      getRunProgressSummary: (runId: string) => {
+        progressCalls.push(runId);
+        return {
+          totalSteps: 2,
+          settledSteps: 1,
+          runningSteps: 1,
+          failedSteps: 0,
+          currentPhase: "修复",
+        };
+      },
+    };
+    const result = await listSavedWorkflowRunsOp(
+      contextWith({ workflowJournalStore: () => journal }),
+      { workspace: workspace(), limit: 5 },
+    );
+
+    expect(progressCalls).toEqual(["run_live"]);
+    expect(result.runs[0]?.progress).toEqual({
+      totalSteps: 2,
+      settledSteps: 1,
+      runningSteps: 1,
+      failedSteps: 0,
+      currentPhase: "修复",
+    });
+    expect(result.runs[1]).not.toHaveProperty("progress");
+    expect(() => zcodeWorkflowsRunsResultSchema.parse(result)).not.toThrow();
   });
 
   it("runs：journal 缺席回空页；有 journal 时按 cwd + name 下推、多取一条判 truncated、行带归属字段", async () => {
@@ -733,5 +794,219 @@ describe("workflows/* 全局作用域与 workflows/move", () => {
     });
     expect(invalid).toMatchObject({ ok: false, reason: "invalid_name" });
     expect(() => zcodeWorkflowsMoveResultSchema.parse(invalid)).not.toThrow();
+  });
+});
+
+// 声明式工作流（docs/declarative-workflows.md）：put 创建 / 覆盖、get 回 definition、
+// updateMeta 只动描述、delete 与 list 认 `.workflow.yaml`。真实 tmp 目录 + 真实 store / codec。
+describe("workflows/put 与声明式工作流", () => {
+  const DEFINITION = {
+    description: "审查并总结",
+    whenToUse: "需要审查时",
+    steps: [
+      { name: "审查", prompt: "审查这些改动", skills: ["code-review"], model: "fast" },
+      { prompt: "总结审查结论" },
+    ],
+  };
+
+  async function seedDeclarative(
+    name: string,
+    definition: Parameters<typeof serializeDeclarativeWorkflow>[0] = DEFINITION,
+  ) {
+    await mkdir(projectDir(), { recursive: true });
+    const path = join(projectDir(), `${name}.workflow.yaml`);
+    await writeFile(path, serializeDeclarativeWorkflow(definition), "utf8");
+    return path;
+  }
+
+  it("put：新建 .workflow.yaml，get 回 kind:declarative + definition，list 条目带 kind", async () => {
+    const result = await putSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "review-flow",
+      definition: DEFINITION,
+    });
+    expect(() => zcodeWorkflowsPutResultSchema.parse(result)).not.toThrow();
+    const path = join(projectDir(), "review-flow.workflow.yaml");
+    expect(result).toEqual({ ok: true, path, scope: "project", overwritten: false });
+    // 落盘字节能被 codec 读回同一份 definition。
+    const parsed = parseDeclarativeWorkflow(await readFile(path, "utf8"));
+    expect(parsed).toEqual({ ok: true, definition: DEFINITION });
+
+    const got = await getSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "review-flow",
+    });
+    expect(() => zcodeWorkflowsGetResultSchema.parse(got)).not.toThrow();
+    expect(got).toEqual({
+      ok: true,
+      kind: "declarative",
+      name: "review-flow",
+      path,
+      scope: "project",
+      definition: DEFINITION,
+    });
+
+    const listed = await listSavedWorkflowsOp(contextWith(), { workspace: workspace() });
+    expect(() => zcodeWorkflowsListResultSchema.parse(listed)).not.toThrow();
+    expect(listed.workflows).toMatchObject([
+      { name: "review-flow", kind: "declarative", description: "审查并总结", scope: "project" },
+    ]);
+    for (const entry of listed.workflows) {
+      expect(() => SavedWorkflowEntrySchema.parse(entry)).not.toThrow();
+    }
+    // 声明式档没有脚本正文可漏。
+    expect(JSON.stringify(listed)).not.toContain("审查这些改动");
+  });
+
+  it("put：同名声明式已存在——无 overwrite 拒绝；overwrite:true 全量替换且 overwritten:true", async () => {
+    const path = await seedDeclarative("dup");
+    const before = await readFile(path, "utf8");
+
+    const refused = await putSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "dup",
+      definition: DEFINITION,
+    });
+    expect(() => zcodeWorkflowsPutResultSchema.parse(refused)).not.toThrow();
+    expect(refused).toEqual({ ok: false, reason: "target_exists", path });
+    expect(await readFile(path, "utf8")).toBe(before);
+
+    const replacement = { description: "新定义", steps: [{ prompt: "只做这一件事" }] };
+    const replaced = await putSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "dup",
+      definition: replacement,
+      overwrite: true,
+    });
+    expect(replaced).toEqual({ ok: true, path, scope: "project", overwritten: true });
+    expect(parseDeclarativeWorkflow(await readFile(path, "utf8"))).toEqual({
+      ok: true,
+      definition: replacement,
+    });
+  });
+
+  it("put：同名脚本档即使 overwrite:true 也拒绝（跨格式覆盖会丢脚本定义），脚本逐字不动", async () => {
+    const scriptPath = await seedWorkflow("guarded", { description: "脚本那份" });
+    const before = await readFile(scriptPath, "utf8");
+
+    for (const overwrite of [undefined, true]) {
+      const result = await putSavedWorkflowOp(contextWith(), {
+        workspace: workspace(),
+        name: "guarded",
+        definition: DEFINITION,
+        ...(overwrite === undefined ? {} : { overwrite }),
+      });
+      expect(result).toEqual({ ok: false, reason: "target_exists", path: scriptPath });
+    }
+    expect(await readFile(scriptPath, "utf8")).toBe(before);
+    await expect(readFile(join(projectDir(), "guarded.workflow.yaml"))).rejects.toThrow();
+  });
+
+  it("put：非法名字先验拒绝；不合 definition schema 抛 -32602（不写盘）", async () => {
+    for (const name of ["..", "../x", "a/b", "a\\b", "."]) {
+      expect(
+        await putSavedWorkflowOp(contextWith(), {
+          workspace: workspace(),
+          name,
+          definition: DEFINITION,
+        }),
+      ).toEqual({ ok: false, reason: "invalid_name" });
+    }
+    await expect(
+      putSavedWorkflowOp(contextWith(), {
+        workspace: workspace(),
+        name: "bad",
+        definition: { description: "空步骤", steps: [] },
+      }),
+    ).rejects.toThrow();
+    await expect(readFile(join(projectDir(), "bad.workflow.yaml"))).rejects.toThrow();
+  });
+
+  it("put：scope:global 落全局根；get/list 的 global 变体读得到", async () => {
+    const result = await putSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "global-flow",
+      scope: "global",
+      definition: DEFINITION,
+    });
+    const path = join(globalDir(), "global-flow.workflow.yaml");
+    expect(result).toEqual({ ok: true, path, scope: "global", overwritten: false });
+
+    const got = await getSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "global-flow",
+      scope: "global",
+    });
+    expect(got).toMatchObject({ ok: true, kind: "declarative", scope: "global", path });
+    const listed = await listSavedWorkflowsOp(contextWith(), {
+      workspace: workspace(),
+      scope: "global",
+    });
+    expect(listed.workflows).toMatchObject([{ name: "global-flow", kind: "declarative" }]);
+  });
+
+  it("updateMeta：声明式档只改 description/whenToUse，steps 逐字保留；带 args 拒绝", async () => {
+    const path = await seedDeclarative("meta-flow");
+
+    const updated = await updateSavedWorkflowMetaOp(contextWith(), {
+      workspace: workspace(),
+      name: "meta-flow",
+      meta: { description: "新说明", whenToUse: "新时机" },
+    });
+    expect(() => zcodeWorkflowsUpdateMetaResultSchema.parse(updated)).not.toThrow();
+    expect(updated).toEqual({ ok: true, path });
+    expect(parseDeclarativeWorkflow(await readFile(path, "utf8"))).toEqual({
+      ok: true,
+      definition: { ...DEFINITION, description: "新说明", whenToUse: "新时机" },
+    });
+
+    expect(
+      await updateSavedWorkflowMetaOp(contextWith(), {
+        workspace: workspace(),
+        name: "meta-flow",
+        meta: { description: "x", args: { target: { type: "string", required: true } } },
+      }),
+    ).toMatchObject({ ok: false, reason: "parse_error" });
+  });
+
+  it("delete：声明式档删 .workflow.yaml；两种格式同名时先删脚本档（与查找同向）", async () => {
+    const yamlPath = await seedDeclarative("decl-only");
+    const deleted = await deleteSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "decl-only",
+    });
+    expect(deleted).toEqual({ ok: true, path: yamlPath });
+    await expect(readFile(yamlPath)).rejects.toThrow();
+
+    const scriptPath = await seedWorkflow("both", { description: "脚本那份" });
+    const bothYaml = await seedDeclarative("both");
+    const first = await deleteSavedWorkflowOp(contextWith(), {
+      workspace: workspace(),
+      name: "both",
+    });
+    expect(first).toEqual({ ok: true, path: scriptPath });
+    // 被遮蔽的声明式档留存，下一次删除轮到它。
+    await expect(readFile(bothYaml, "utf8")).resolves.toContain("审查并总结");
+    expect(
+      await deleteSavedWorkflowOp(contextWith(), { workspace: workspace(), name: "both" }),
+    ).toEqual({ ok: true, path: bothYaml });
+  });
+
+  it("list：脚本档条目不带 kind 键（老 GUI / 工具输出逐字节不变）；坏 yaml 进 invalid", async () => {
+    await seedWorkflow("script-one", { description: "脚本档" });
+    await seedDeclarative("decl-one");
+    await writeFile(join(projectDir(), "broken.workflow.yaml"), "steps: [\n", "utf8");
+
+    const listed = await listSavedWorkflowsOp(contextWith(), { workspace: workspace() });
+    expect(() => zcodeWorkflowsListResultSchema.parse(listed)).not.toThrow();
+    const scriptEntry = listed.workflows.find((entry) => entry.name === "script-one");
+    expect(scriptEntry).toBeDefined();
+    expect(Object.hasOwn(scriptEntry!, "kind")).toBe(false);
+    expect(listed.workflows.find((entry) => entry.name === "decl-one")).toMatchObject({
+      kind: "declarative",
+    });
+    expect(listed.invalid.map((entry) => entry.path)).toContain(
+      join(projectDir(), "broken.workflow.yaml"),
+    );
   });
 });

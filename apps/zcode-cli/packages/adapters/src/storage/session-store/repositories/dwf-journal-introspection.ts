@@ -65,6 +65,20 @@ export interface DwfNodeStatusCounts {
   running: number;
 }
 
+/** 宿主卡片用的活动 run 进度摘要；阶段总数优先取启动声明，缺省时回落到已落库节点数。 */
+export interface DwfRunProgressSummary {
+  totalSteps: number;
+  settledSteps: number;
+  runningSteps: number;
+  failedSteps: number;
+  currentPhase?: string;
+}
+
+/** 进度摘要是独立能力：老 journal 仍可提供 run 内省，只是不带卡片进度。 */
+export interface DwfRunProgressQueries {
+  getRunProgressSummary(runId: string): DwfRunProgressSummary;
+}
+
 /**
  * 一个 run 的**一世**（一次 `run-started` 到它最后一条事件）的起止，epoch 毫秒。
  *
@@ -197,6 +211,56 @@ export function countNodesByStatus(db: DatabaseSync, runId: string): DwfNodeStat
   const counts: DwfNodeStatusCounts = { running: 0, completed: 0, failed: 0 };
   for (const row of rows) counts[row.status] = Number(row.total);
   return counts;
+}
+
+/**
+ * 活动 run 的卡片进度：声明阶段数给稳定总数，节点状态给实时结算/运行/失败数，
+ * 最后一条 `phase-entered` 给当前阶段。三条窄查询都不读无界 result/failure 正文。
+ */
+export function getRunProgressSummary(
+  db: DatabaseSync,
+  runId: string,
+): DwfRunProgressSummary {
+  const counts = countNodesByStatus(db, runId);
+  const launched = db
+    .prepare(
+      "select payload_json from dwf_event where run_id = ? and type = 'run-launched' order by sequence asc limit 1",
+    )
+    .get(runId) as { payload_json: string } | undefined;
+  const phase = db
+    .prepare(
+      "select payload_json from dwf_event where run_id = ? and type = 'phase-entered' order by sequence desc limit 1",
+    )
+    .get(runId) as { payload_json: string } | undefined;
+  const launchedPayload = readProgressEventPayload(launched?.payload_json);
+  const phasePayload = readProgressEventPayload(phase?.payload_json);
+  const declared = Array.isArray(launchedPayload?.phaseNames)
+    ? launchedPayload.phaseNames.filter((name): name is string => typeof name === "string" && name.length > 0)
+    : [];
+  const observed = counts.running + counts.completed + counts.failed;
+  const currentPhase =
+    typeof phasePayload?.name === "string" && phasePayload.name.trim().length > 0
+      ? phasePayload.name.trim().slice(0, 256)
+      : undefined;
+  return {
+    totalSteps: declared.length > 0 ? declared.length : observed,
+    settledSteps: counts.completed + counts.failed,
+    runningSteps: counts.running,
+    failedSteps: counts.failed,
+    ...(currentPhase === undefined ? {} : { currentPhase }),
+  };
+}
+
+function readProgressEventPayload(raw: string | undefined): Record<string, unknown> | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

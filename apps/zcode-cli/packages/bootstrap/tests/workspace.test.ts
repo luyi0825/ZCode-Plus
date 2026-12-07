@@ -33,6 +33,33 @@ describe("resolveWorkspaceRefFromId", () => {
   });
 });
 
+describe("resolveWorkspaceRefFromId（Windows 独立 Server：identity posix 路径还原本机盘符形态）", () => {
+  // Bug 背景：Windows Server 的 identity path 段是 "/D:/workspace/ZCode"，直接当 cwd
+  // 会被 path.resolve 解析成当前盘下无效目录，ACP spawn 立即 ENOENT。
+  const serverIdentity = "remote:server:desktop-test:/D:/workspace/ZCode";
+
+  it("win32 上 server identity 还原为盘符路径，identity 键不变", () => {
+    expect(resolveWorkspaceRefFromId(serverIdentity, "win32")).toEqual({
+      workspaceIdentity: serverIdentity,
+      workspaceKey: serverIdentity,
+      workspacePath: "D:\\workspace\\ZCode",
+    });
+  });
+
+  it("posix 平台保持归一路径（CLI 跑在远端 posix 机器上）", () => {
+    expect(resolveWorkspaceRefFromId(serverIdentity, "linux").workspacePath).toBe(
+      "/D:/workspace/ZCode",
+    );
+  });
+
+  it("win32 上非盘符远端路径（ssh/wsl 的 posix 目录）不受影响", () => {
+    const sshIdentity = "remote:ssh:example.test:22:coder:/workspace/project";
+    expect(resolveWorkspaceRefFromId(sshIdentity, "win32").workspacePath).toBe(
+      "/workspace/project",
+    );
+  });
+});
+
 describe("workspaceRefWithCwd（受管 worktree：workspace key 不变，只换执行路径）", () => {
   const project = buildWorkspaceRef({ workspacePath: "/Users/dev/project" });
   const cwd = "/Users/dev/.zcode/worktrees/3f2a/project";

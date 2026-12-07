@@ -51,6 +51,9 @@ describe("Git 提交弹窗 UI manual-review E2E", () => {
     await expandSummaryPanelIfCollapsed();
     await openCommitDialog();
     await waitForCommitDialogReady();
+    // 对话框状态在 GitActionMenuHost（胶囊外）承载：打开弹窗后胶囊 Popover 必须关闭，
+    // 且弹窗不得随胶囊卸载消失——胶囊浮层(z-[60])曾叠压在弹窗(z-50)上。
+    await assertGitCapsuleClosedAfterDialogOpen();
 
     await assertDialogOverlayVisible();
     // 圆角规范迁移：提交弹窗曾局部覆盖为 xl，读取计算样式防止覆盖共享 2xl 默认值。
@@ -216,6 +219,20 @@ async function openCommitDialog() {
       cause: error,
     });
   }
+}
+
+async function assertGitCapsuleClosedAfterDialogOpen() {
+  await browser.waitUntil(
+    async () => {
+      const capsuleContent = await $('[data-status-capsule-content="git"]');
+      const dialog = await $(sel(TID_GIT_COMMIT_DIALOG));
+      return !(await capsuleContent.isExisting()) && (await dialog.isDisplayed());
+    },
+    {
+      timeout: 10000,
+      timeoutMsg: "打开提交弹窗后 Git 胶囊 Popover 应关闭，且弹窗应保持显示",
+    },
+  );
 }
 
 async function waitForCommitDialogReady() {

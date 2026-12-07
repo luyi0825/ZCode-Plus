@@ -1,5 +1,13 @@
+import { readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { GitBranchComparison, GitFileChange, GitChangeSectionId } from "@zcode/shared";
+import type {
+  GitBranchComparison,
+  GitDiffTextBatchRequest,
+  GitDiffTextBatchResultItem,
+  GitFileChange,
+  GitChangeSectionId,
+  GitRepoCandidate,
+} from "@zcode/shared";
 import { isPathInWorkspaceScope, normalizeGitPath, toWorkspaceRelativeGitPath } from "./config.js";
 import { filterCommitMessageFilesByCurrentSession } from "./commitMessageFileScope.js";
 import type { IGitService } from "./git.js";
@@ -179,12 +187,37 @@ export function createGitService(options?: {
       return status.summary;
     },
 
+    // 「从项目导入」扫描：纯 fs 预筛（子目录含 .git 文件/目录即候选，worktree 的 .git 是文件也算），
+    // 不跑 git 子进程保证亚秒返回；候选真伪与身份由调用方用 getRepositorySummary / resolveRepoIdentity 复核。
+    async listGitRepoCandidates(params) {
+      const entries = await readdir(params.directory, { withFileTypes: true });
+      const candidates = await Promise.all(
+        entries
+          .filter((entry) => entry.isDirectory() && entry.name !== ".git")
+          .map(async (entry) => {
+            const path = resolve(params.directory, entry.name);
+            try {
+              await stat(resolve(path, ".git"));
+              return { name: entry.name, path } satisfies GitRepoCandidate;
+            } catch {
+              // 无 .git 的普通目录不是仓库候选。
+              return null;
+            }
+          }),
+      );
+      return candidates.filter((candidate): candidate is GitRepoCandidate => candidate !== null);
+    },
+
     async getWorkspaceRepositoryInfo(params) {
       return await repo.getWorkspaceRepositoryInfo(params.workspacePath);
     },
 
     async getLocalBranches(params) {
       return await repo.listLocalBranches(params.workspacePath);
+    },
+
+    async listBranchTargets(params) {
+      return await repo.listBranchTargets(params.workspacePath);
     },
 
     async getCommitGraph(params) {
@@ -225,6 +258,41 @@ export function createGitService(options?: {
 
     async getDiff(params) {
       return await repo.getDiff(params);
+    },
+
+    async getDiffText(params) {
+      return await repo.getDiffText(params);
+    },
+
+    // 批量只是单仓库方法的编排（§6.2），不新增 git 命令语义；
+    // 单项失败只回 error，不中断整批——项目级评审里一个仓库损坏不应拖垮其余仓库。
+    async getDiffTextBatch(params: GitDiffTextBatchRequest): Promise<GitDiffTextBatchResultItem[]> {
+      return await Promise.all(
+        params.items.map(async (item) => {
+          try {
+            const result = await repo.getDiffText({
+              workspacePath: item.workspacePath,
+              sourceId: params.sourceId,
+            });
+            return {
+              workspacePath: item.workspacePath,
+              text: result.text,
+              files: result.files,
+              additions: result.additions,
+              deletions: result.deletions,
+            };
+          } catch (error) {
+            return {
+              workspacePath: item.workspacePath,
+              text: "",
+              files: [],
+              additions: 0,
+              deletions: 0,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }),
+      );
     },
 
     async getBranchComparison(params): Promise<GitBranchComparison> {

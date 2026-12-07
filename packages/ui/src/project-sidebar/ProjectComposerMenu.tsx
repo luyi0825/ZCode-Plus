@@ -45,6 +45,8 @@ import { ProjectFolderIcon } from "@/project-sidebar/ProjectFolderIcon.js";
 import { projectKey, projectSourceServerId } from "@/project-sidebar/view.js";
 import { useProjectSelectionDirectory } from "@/project-sidebar/ProjectDirectoryProvider.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
+import { captureV4ComposerDraftHandoff } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
+import { useComposerClientNamespace } from "@/hooks/useServices.js";
 
 export function ProjectComposerMenu({
   workspacePath,
@@ -104,6 +106,7 @@ export function ProjectComposerMenu({
     refresh,
   } = useProjectSelectionDirectory();
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+  const composerClientNamespace = useComposerClientNamespace();
   const projectId = useZCodeSessionStore((state) => state.workspaces[workspaceKey]?.draftProjectId);
   const activeTaskId = useZCodeSessionStore(
     (state) => state.workspaces[workspaceKey]?.activeTaskId,
@@ -121,6 +124,23 @@ export function ProjectComposerMenu({
           }
         : request,
     );
+  // 注册表是 Host 本地事实：跨 Host 交接剥离 ACP 选择，避免把本地 id 交给远端 Host 门禁
+  // 拒绝（docs/acp-agent-backend.md §15.8）；正文与原生选型照常交接。
+  const captureDraftHandoffForProject = (targetHostId: string) => {
+    const handoff = captureV4ComposerDraftHandoff(
+      workspacePath,
+      workspaceIdentity,
+      composerClientNamespace,
+    );
+    const sourceHostId =
+      (workspaceIdentity ? remoteHostIdFromWorkspaceIdentity(workspaceIdentity) : null) ?? "local";
+    return targetHostId === sourceHostId
+      ? handoff
+      : {
+          ...handoff,
+          draft: { ...handoff.draft, agentBackendId: undefined, agentBackendModelId: undefined },
+        };
+  };
   const draftVersion = useZCodeSessionStore(
     (state) => state.workspaces[workspaceKey]?.draftFocusVersion,
   );
@@ -437,6 +457,17 @@ export function ProjectComposerMenu({
                               ...(compactForRemoteControl ||
                               directory.hosts.some((host) => host.id === project.hostId)
                                 ? { hostId: project.hostId }
+                                : {}),
+                              // Bug 根因：先选 ACP 后端/模型后选项目时，目标 scope 草稿为空，
+                              // ACP 选择被静默丢弃、prewarm 重建出原生会话。为当前草稿选项目
+                              // 是显式归属交接，沿用新建项目同一交接动作；仅草稿态交接，
+                              // 不覆盖目标已有草稿由 startDraftInWorkspace 统一裁决（§15.8）。
+                              ...(!activeTaskId
+                                ? {
+                                    initialComposerDraft: captureDraftHandoffForProject(
+                                      project.hostId,
+                                    ),
+                                  }
                                 : {}),
                             }),
                           completed: { resultSource: "local_commit" },

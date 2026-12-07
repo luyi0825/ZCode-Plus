@@ -7,14 +7,22 @@
 // 全局作用域：五个方法的 params 收可选 `scope`（缺省
 // `project`）。`global` 时改按本机全局根（`~/.zcode/workflows/`）操作，`workspace` 只是**载体**——
 // 处理器对全局档不读它的路径。`workflows/move` 把全局档搬回 `workspace` 项目（只此一向）。
-import { unlink, writeFile } from "node:fs/promises";
-import { SavedWorkflowMetaSchema, isValidSavedWorkflowName } from "@zcode/contracts";
+import { access, unlink, writeFile } from "node:fs/promises";
 import {
+  DeclarativeWorkflowSchema,
+  SavedWorkflowMetaSchema,
+  isValidSavedWorkflowName,
+} from "@zcode/contracts";
+import {
+  declarativeWorkflowPath,
   listSavedWorkflows,
   moveSavedWorkflow,
   resolveSavedWorkflow,
+  saveDeclarativeWorkflow,
+  savedWorkflowExists,
   savedWorkflowPath,
   savedWorkflowRoot,
+  serializeDeclarativeWorkflow,
   serializeSavedWorkflow,
   type SavedWorkflowResolveFailure,
 } from "@zcode/core";
@@ -24,6 +32,7 @@ import {
   zcodeWorkflowsGetParamsSchema,
   zcodeWorkflowsListParamsSchema,
   zcodeWorkflowsMoveParamsSchema,
+  zcodeWorkflowsPutParamsSchema,
   zcodeWorkflowsRunsParamsSchema,
   zcodeWorkflowsUpdateMetaParamsSchema,
   type ZCodeSavedWorkflowRun,
@@ -32,6 +41,7 @@ import {
   type ZCodeWorkflowsGetResult,
   type ZCodeWorkflowsListResult,
   type ZCodeWorkflowsMoveResult,
+  type ZCodeWorkflowsPutResult,
   type ZCodeWorkflowsRunsResult,
   type ZCodeWorkflowsUpdateMetaResult,
 } from "@zcode/shared";
@@ -40,6 +50,7 @@ import { artifactsOf } from "../app/dynamic-workflow-run-observation.js";
 import {
   resolveDynamicWorkflowJournalStore,
   supportsRunIntrospection,
+  supportsRunProgress,
 } from "../app/dynamic-workflow-run-service.js";
 import { parseParams, type ZCodeProtocolAgentServerContext } from "./server-types.js";
 
@@ -78,6 +89,16 @@ export async function getSavedWorkflowOp(
     scope: scopeOf(params),
   });
   if (!resolved.ok) return toFailure(resolved);
+  if (resolved.kind === "declarative") {
+    return {
+      ok: true,
+      kind: "declarative",
+      name: resolved.name,
+      path: resolved.path,
+      scope: resolved.scope,
+      definition: resolved.definition,
+    };
+  }
   return {
     ok: true,
     name: resolved.name,
@@ -86,6 +107,57 @@ export async function getSavedWorkflowOp(
     meta: resolved.meta,
     script: resolved.script,
   };
+}
+
+/**
+ * 声明式工作流的创建 / 全量更新（GUI 编辑器保存）。只写 `.workflow.yaml`；同名已存在
+ * （任一格式）且未传 overwrite 时拒绝；脚本档同名时即使 overwrite 也拒绝——两种格式的
+ * 覆盖语义不同，跨格式覆盖会让用户在编辑器里丢掉一份脚本定义。
+ */
+export async function putSavedWorkflowOp(
+  _context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+): Promise<ZCodeWorkflowsPutResult> {
+  const params = parseParams(zcodeWorkflowsPutParamsSchema, rawParams);
+  if (!isValidSavedWorkflowName(params.name)) {
+    return { ok: false, reason: "invalid_name" };
+  }
+  // shared 与 contracts 的 schema 逐字对齐；再过一遍让两边漂移炸成 -32602 而不是写出
+  // 一个自己读不回来的文件（updateMeta 的同一条纪律）。
+  const definition = DeclarativeWorkflowSchema.parse(params.definition);
+  const cwd = params.workspace.workspacePath;
+  const scope = scopeOf(params);
+  const root = savedWorkflowRoot(cwd, scope);
+  const scriptPath = savedWorkflowPath(root, params.name);
+  const declarativePath = declarativeWorkflowPath(root, params.name);
+  if (savedWorkflowExists({ cwd, name: params.name, scope })) {
+    // 冲突落点报**实际存在的那份**：同名可能是脚本档，指一个不存在的 yaml 路径会误导 GUI。
+    let existingPath = declarativePath;
+    try {
+      await access(scriptPath);
+      existingPath = scriptPath;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return { ok: false, reason: "write_error", path: scriptPath, detail: describeError(error) };
+      }
+    }
+    // 同名脚本档不允许被声明式覆盖（跨格式覆盖会丢脚本定义），overwrite 也救不了。
+    if (params.overwrite !== true || existingPath === scriptPath) {
+      return { ok: false, reason: "target_exists", path: existingPath };
+    }
+  }
+  try {
+    const written = saveDeclarativeWorkflow({ cwd, name: params.name, definition, scope });
+    return {
+      ok: true,
+      path: written.path,
+      scope: written.scope,
+      overwritten: written.overwritten,
+    };
+  } catch (error) {
+    return { ok: false, reason: "write_error", path: declarativePath, detail: describeError(error) };
+  }
 }
 
 /**
@@ -106,6 +178,23 @@ export async function updateSavedWorkflowMetaOp(
     scope: scopeOf(params),
   });
   if (!resolved.ok) return toFailure(resolved);
+  if (resolved.kind === "declarative") {
+    // 声明式档没有 args 声明；带了就是调用方拿错了 meta 形状，明说而不是静默丢。
+    if (meta.args !== undefined) {
+      return {
+        ok: false,
+        reason: "parse_error",
+        detail: "declarative workflows do not declare args",
+      };
+    }
+    const definition = DeclarativeWorkflowSchema.parse({
+      ...resolved.definition,
+      description: meta.description,
+      ...(meta.whenToUse === undefined ? {} : { whenToUse: meta.whenToUse }),
+    });
+    await writeFile(resolved.path, serializeDeclarativeWorkflow(definition), "utf8");
+    return { ok: true, path: resolved.path };
+  }
   await writeFile(resolved.path, serializeSavedWorkflow(meta, resolved.script), "utf8");
   return { ok: true, path: resolved.path };
 }
@@ -124,15 +213,23 @@ export async function deleteSavedWorkflowOp(
     return { ok: false, reason: "invalid_name" };
   }
   const root = savedWorkflowRoot(params.workspace.workspacePath, scopeOf(params));
-  const path = savedWorkflowPath(root, params.name);
-  try {
-    await unlink(path);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") return { ok: false, reason: "not_found" };
-    return { ok: false, reason: "read_error", detail: describeError(error) };
+  // 两种格式按查找同向的优先级删（脚本档先）：删掉的是「这个名字会跑到的那一份」，
+  // 被遮蔽的另一份随下次刷新浮出，与 list 的 first-wins 语义一致。
+  const candidates = [
+    savedWorkflowPath(root, params.name),
+    declarativeWorkflowPath(root, params.name),
+  ];
+  for (const path of candidates) {
+    try {
+      await unlink(path);
+      return { ok: true, path };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") continue;
+      return { ok: false, reason: "read_error", detail: describeError(error) };
+    }
   }
-  return { ok: true, path };
+  return { ok: false, reason: "not_found" };
 }
 
 /**
@@ -164,6 +261,14 @@ export async function listSavedWorkflowRunsOp(
   // 产物汇总：每行一次 `listArtifactRows`（journal 的持久家），只在能力在场时做——缺席即
   // 整字段缺席，中枢的 chips 就不画。**只对这一页的行**取数，所以代价与页大小同阶（≤ 50）。
   const artifactsByRun = savedWorkflowRunArtifacts(journal, page);
+  const progressJournal = supportsRunProgress(journal) ? journal : undefined;
+  const progressByRun = new Map<string, NonNullable<ZCodeSavedWorkflowRun["progress"]>>();
+  if (progressJournal) {
+    for (const row of page) {
+      if (row.status !== "pending" && row.status !== "running") continue;
+      progressByRun.set(row.runId, progressJournal.getRunProgressSummary(row.runId));
+    }
+  }
   const runs: ZCodeSavedWorkflowRun[] = page.map((row) => ({
     runId: row.runId,
     ...(row.name === undefined ? {} : { name: row.name }),
@@ -172,6 +277,9 @@ export async function listSavedWorkflowRunsOp(
     createdAt: row.timeCreated,
     updatedAt: row.timeUpdated,
     spentTokens: row.spentTokens,
+    ...(progressByRun.get(row.runId) === undefined
+      ? {}
+      : { progress: progressByRun.get(row.runId)! }),
     ...(row.parentSessionId === undefined ? {} : { parentSessionId: row.parentSessionId }),
     ...(row.toolCallId === undefined ? {} : { toolCallId: row.toolCallId }),
     ...(row.args === undefined ? {} : { args: row.args }),

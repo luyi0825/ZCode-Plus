@@ -110,6 +110,7 @@ export interface ExploreSubagentRuntimeResult {
   response: string;
   traceId: TraceContext["traceId"];
   events: SessionEvent[];
+  totalTokens?: number;
 }
 
 export interface ParentTaskNotificationCommand {
@@ -149,6 +150,9 @@ export interface ExploreSubagentPortOptions {
   getAgentDefinitions?: GetAgentDefinitions;
   builtInModelSelectionOverrides?: Partial<
     Record<"general-purpose" | "Explore", import("@zcode/shared").ModelSelection>
+  >;
+  builtInAcpOverrides?: Partial<
+    Record<"general-purpose" | "Explore", import("@zcode/shared").AcpSubagentBackendSelection>
   >;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   createAgentId?: () => string;
@@ -201,6 +205,7 @@ export function createExploreSubagentPort(options: ExploreSubagentPortOptions): 
   const borrowedForegroundAgentIds = new Set<string>();
   const initialProfiles = normalizeAgentProfiles(options.profiles ?? [], {
     builtInModelSelectionOverrides: options.builtInModelSelectionOverrides,
+    builtInAcpOverrides: options.builtInAcpOverrides,
   });
   const getProfiles = () => options.getAgentDefinitions?.().activeAgents ?? initialProfiles;
   const autoBackgroundMs = normalizeAutoBackgroundMs(options.autoBackgroundMs);
@@ -1268,6 +1273,13 @@ async function sendMessageToLocalAgent(
 
   const message = createRuntimeTaskPendingMessage(request);
   if (!isTerminalRuntimeTask(task)) {
+    const profile = getProfiles().find((candidate) => candidate.name === task.agentType);
+    if (profile?.agentBackend) {
+      return createSendMessageFailure(
+        request,
+        `ACP 子智能体 ${task.agentId} 正在执行，当前不支持排队或 steer 消息；请等待本轮结束后再发送。`,
+      );
+    }
     return deliverMessageToRunningAgent(registry, task, message);
   }
 
@@ -1650,7 +1662,7 @@ async function runAgentToCompletion(
   await notifySessionReady();
 
   const usage = aggregateModelUsage(childResult.events);
-  const totalTokens = usage?.totalTokens;
+  const totalTokens = usage?.totalTokens ?? childResult.totalTokens;
   const totalToolUseCount = resolveSubagentToolUseCount(childResult.events);
   const totalDurationMs = Date.now() - lifecycle.startedAt;
 

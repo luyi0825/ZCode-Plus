@@ -883,15 +883,8 @@ describe("虚拟项目旧产品体验", () => {
         (await $(`[data-testid="${TID_AUTOMATIONS_OPEN}"]`).getAttribute("aria-pressed")) ===
         "true",
     );
-    await $('[data-testid="plugin-store-sidebar-open"]').click();
-    await browser.waitUntil(
-      async () =>
-        (await $('[data-testid="plugin-store-sidebar-open"]').getAttribute("aria-pressed")) ===
-        "true",
-    );
-    expect(await $(`[data-testid="${TID_AUTOMATIONS_OPEN}"]`).getAttribute("aria-pressed")).toBe(
-      "false",
-    );
+    // 2026-11-28 侧栏「插件市场」按钮移除：原「切到插件市场清除自动化选中」互斥段删除，
+    // 选中互斥由 SNAV01（自动化 × 任务状态）覆盖。
     await $(rowSelector).$('[data-testid="virtual-project-toggle"]').click();
     await $(rowSelector).$('[data-testid="virtual-project-unread"]').waitForDisplayed();
     await $(rowSelector).scrollIntoView({ block: "end" });
@@ -1274,7 +1267,8 @@ async function captureLayouts(
         const toolbar = await browser.execute(() => {
           const search = document.querySelector('[data-testid="sidebar-search-open"]')!;
           const filter = document.querySelector('[data-testid="sidebar-view-menu"]')!;
-          const store = document.querySelector('[data-testid="plugin-store-sidebar-open"]')!;
+          // 2026-11-28 侧栏插件市场按钮移除:工具栏位置参照改为首个导航入口(自动化)。
+          const store = document.querySelector('[data-testid="automations-open"]')!;
           const a = search.getBoundingClientRect(),
             b = filter.getBoundingClientRect();
           return {

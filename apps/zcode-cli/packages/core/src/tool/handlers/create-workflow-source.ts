@@ -15,13 +15,15 @@ import {
   type ModelCatalogPort,
   type SavedWorkflowArgsDeclaration,
   type SavedWorkflowScope,
+  type SkillPort,
 } from "@zcode/contracts";
 import type { ToolHandlerFailure, ToolInputResolutionResult } from "../types.js";
 import { resolveModelReference } from "./model-reference.js";
 import {
   listSavedWorkflows,
-  resolveSavedWorkflow,
+  resolveSavedWorkflowScript,
   validateWorkflowArgs,
+  type SavedWorkflowResolveFailure,
 } from "./saved-workflows/index.js";
 import { writeWorkflowDraft } from "./workflow-drafts.js";
 import { readWorkflowScriptFile } from "./workflow-path-source.js";
@@ -122,6 +124,7 @@ export async function resolveCreateWorkflowInput(
   input: unknown,
   cwd: string,
   catalog?: ModelCatalogPort,
+  skillPort?: SkillPort,
 ): Promise<ToolInputResolutionResult> {
   const parsed = CreateWorkflowInputSchema.safeParse(input);
   if (!parsed.success) return { result: true, input };
@@ -165,8 +168,18 @@ export async function resolveCreateWorkflowInput(
     };
   }
 
-  const found = resolveSavedWorkflow({ cwd, name: model.saved.name, scope: model.saved.scope });
-  if (!found.ok) return describeResolveFailure(model.saved.name, found, cwd, model.saved.scope);
+  // 声明式档在这里加载技能并编译成脚本（与 GUI 中枢启动同一个合流点），确认窗看到的
+  // 仍是将要执行的那份字节。
+  const found = await resolveSavedWorkflowScript({
+    cwd,
+    name: model.saved.name,
+    scope: model.saved.scope,
+    skillPort,
+  });
+  if (!found.ok) {
+    if (found.reason === "skill_error") return failure(found.detail);
+    return describeResolveFailure(model.saved.name, found, cwd, model.saved.scope);
+  }
 
   const validated = validateWorkflowArgs(found.meta.args, model.saved.args);
   if (!validated.ok) {
@@ -275,7 +288,7 @@ async function resolvePathSource(
  */
 function describeResolveFailure(
   name: string,
-  found: Exclude<ReturnType<typeof resolveSavedWorkflow>, { ok: true }>,
+  found: SavedWorkflowResolveFailure,
   cwd: string,
   scope: SavedWorkflowScope | undefined,
 ): ToolHandlerFailure {

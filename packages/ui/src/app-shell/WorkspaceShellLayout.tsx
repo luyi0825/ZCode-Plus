@@ -45,11 +45,15 @@ import {
   useRemotePaneSessionLookup,
 } from "@/v4/usePaneSessionPersistence.js";
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
+import { DraftScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
+import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
+import { ScheduleFeedbackContext } from "@/draft-schedule/contract.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
 import { WorkspacePluginPreview } from "@/workspace-plugin-preview/index.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
+import { useCodeReviewPluginGate } from "@/code-review-gate/index.js";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import {
   ManagedWorktreeCreationView,
@@ -59,7 +63,7 @@ import {
   useManagedWorktreeSettlements,
   useWorktreeSupport,
 } from "@/managed-worktrees/index.js";
-import type { ManagedWorktreeCreationSettlement } from "@zcode/shared";
+import type { ManagedWorktreeCreationSettlement, ZCodeAutomation } from "@zcode/shared";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 
 import { AUTOMATIONS_TOAST_ANCHOR_ID, AutomationsSection } from "@/settings/AutomationsSection.js";
@@ -70,6 +74,8 @@ import type {
 } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
 import { AutomationsMainBreadcrumbFrame } from "@/settings/AutomationsMainBreadcrumbFrame.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
+import { TaskStatusPage } from "@/task-lifecycle/index.js";
+import { ReviewCenterPage } from "@/review-center/index.js";
 import { TaskFindDialog } from "@/quickpick/TaskFindDialog.js";
 import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
 import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/WorkspaceHeader.js";
@@ -320,6 +326,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   onOpenAutomationConsumed,
   handleOpenAutomations,
   handleOpenPluginStore,
+  handleOpenTaskStatus,
+  handleOpenReview,
   onConnectRemote,
   onSelectRemoteProject,
   onCancelRemoteProject,
@@ -521,6 +529,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const [draftHeaderDropTargetController, registerDraftHeaderDropTarget] =
     useConversationDropTarget();
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+  // CR 插件门控（docs/plugins/code-review-plugin.md §2）：review 主视图两个渲染分支
+  // 与侧栏「审查」入口（App 层按同一 hook 门控 handleOpenReview）共用判定。
+  const reviewPluginEnabled = useCodeReviewPluginGate({
+    workspacePath: workspaceAbsPath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
   const fileTreeOpenRequestIdRef = useRef(0);
   const [fileTreeOpenRequest, setFileTreeOpenRequest] = useState<SidebarFileTreeOpenRequest | null>(
     () =>
@@ -870,7 +884,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const workspaceSessionActionDisabled =
     Boolean(workspaceReadOnlyReason) || reloadSessionDisabled || reloadSessionPending;
   const simplifyHeaderForNarrowRemote = isWebRemoteControlShell && isWebRemoteControlMobileViewport;
-  const showTopOverlayNewTaskButton = !isSidebarVisible;
   const workspaceSidebarResizeLabel = intl.formatMessage({
     id: "workspaceSidebar.resizeSidebar",
   });
@@ -1479,18 +1492,33 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
   const primaryNavigationBack =
-    workspaceMainView === "plugin-store" ? showChatMainView : handleTaskNavBack;
-  const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review"
+      ? showChatMainView
+      : handleTaskNavBack;
+  const canPrimaryNavigationBack =
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "task-status" ||
+    workspaceMainView === "review" ||
+    canTaskNavBack;
   useEffect(() => {
     if (
       isWebRemoteControlShell &&
-      (workspaceMainView === "automations" || workspaceMainView === "plugin-store")
+      (workspaceMainView === "automations" ||
+        workspaceMainView === "plugin-store" ||
+        workspaceMainView === "task-status")
     ) {
       // 修复原因：手机远控复用桌面 shell 时可能保留上一次主视图状态；
       // 远控不承载 Automations，必须立即回落到 continuous/replayable 边界之外的聊天页。
       onWorkspaceMainViewChange("chat");
     }
-  }, [isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
+    if (!reviewPluginEnabled && workspaceMainView === "review") {
+      // CR 插件停用 / 卸载后 review 主视图分支不再渲染，必须回落聊天页，
+      // 否则停留在 review 状态会渲染成聊天页且侧栏高亮错位。
+      onWorkspaceMainViewChange("chat");
+    }
+  }, [isWebRemoteControlShell, onWorkspaceMainViewChange, reviewPluginEnabled, workspaceMainView]);
   const handleCreateTaskInChat = useCallback(
     (request?: Parameters<typeof onCreateTask>[0]) => {
       // workspaceReadOnlyReason 判定的是活动 workspace；当 request 显式带 targetWorkspace 时
@@ -1911,75 +1939,132 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     ],
   );
   useManagedWorktreeSettlements(handleWorktreeSettlement);
+  // 定时执行反馈胶囊指针 + 首帧投影（draft-composer-scheduled-task.md / session-scheduled-send.md）：
+  // 会话级 UI state，不持久化；surface 标注归属（"draft" 或会话 id），展示内容以胶囊回源为准，
+  // 调度事实仍归 AutomationRepo。会话侧经 ScheduleFeedbackContext 消费，不逐层穿 props。
+  const [scheduledFeedback, setScheduledFeedback] = useState<{
+    automation: ZCodeAutomation;
+    surface: string;
+  } | null>(null);
+  const handleScheduleFeedback = useCallback((automation: ZCodeAutomation, surface: string) => {
+    setScheduledFeedback({ automation, surface });
+  }, []);
+  const handleDraftScheduled = useCallback(
+    (automation: ZCodeAutomation) => handleScheduleFeedback(automation, "draft"),
+    [handleScheduleFeedback],
+  );
+  const handleDismissScheduledFeedback = useCallback(() => {
+    setScheduledFeedback(null);
+  }, []);
+  const scheduleFeedbackApi = useMemo(
+    () => ({
+      pointer: scheduledFeedback,
+      schedule: handleScheduleFeedback,
+      dismiss: handleDismissScheduledFeedback,
+    }),
+    [scheduledFeedback, handleScheduleFeedback, handleDismissScheduledFeedback],
+  );
   const draftComposerHeader = useMemo(
     () => (
       <>
-        <ProjectComposerMenu
-          showEditProject
-          workspacePath={workspaceAbsPath}
-          workspaceIdentity={workspaceIdentity}
-          compactForRemoteControl={isWebRemoteControlShell}
-          onCreateTask={handleCreateTaskInChat}
-          onSelectConversationWorkspace={handleSelectConversationWorkspace}
-          allowRemoteWorkspace={allowRemoteWorkspace}
-          onOpenRemoteWorkspace={onOpenRemoteWorkspace}
-          onConnectRemote={onConnectRemote}
-          onCancelRemote={onCancelRemoteProject}
-        >
-          {isOfficeMode && !isWebRemoteControlShell ? (
-            <WorkspacePluginPreview
-              onOpen={handleOpenPluginStore}
-              onSelectPlugin={handleSelectComposerPlugin}
+        {/* 头部行：workspace/分支菜单 + 时钟入口 + worktree 复选框（ml-auto 贴最右），保持单行。 */}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-0">
+          <ProjectComposerMenu
+            showEditProject
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            compactForRemoteControl={isWebRemoteControlShell}
+            onCreateTask={handleCreateTaskInChat}
+            onSelectConversationWorkspace={handleSelectConversationWorkspace}
+            allowRemoteWorkspace={allowRemoteWorkspace}
+            onOpenRemoteWorkspace={onOpenRemoteWorkspace}
+            onConnectRemote={onConnectRemote}
+            onCancelRemote={onCancelRemoteProject}
+          >
+            {isOfficeMode && !isWebRemoteControlShell ? (
+              <WorkspacePluginPreview
+                onOpen={handleOpenPluginStore}
+                onSelectPlugin={handleSelectComposerPlugin}
+                workspacePath={workspaceAbsPath}
+                workspaceIdentity={workspaceIdentity}
+                remoteSessionId={workspaceRemoteSessionId ?? undefined}
+              />
+            ) : !isOfficeMode &&
+              activeWorkspacePurpose === "project" &&
+              draftWorktree &&
+              draftProjectId ? (
+              // worktree 模式：分支只决定新 worktree 的起点，不切换主目录（§3.2）。
+              <WorktreeBranchPicker
+                projectId={draftProjectId}
+                selectedRef={draftWorktree.ref}
+                // Bug 原因：这里曾用 branchName ?? "HEAD"，GitBranchSwitcher 用 resolveGitBranchTriggerLabel；
+                // 游离 HEAD 时一个显示"HEAD"、一个显示"游离 HEAD"，勾选 worktree 时胶囊文字和宽度跳变（WT-34）。
+                currentBranchLabel={resolveGitBranchTriggerLabel({
+                  headRefType: gitState.summary.headRefType,
+                  currentBranchName: gitState.summary.branchName ?? null,
+                  detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
+                  fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
+                })}
+                onSelect={draftWorktreeCallbacks.onSelect}
+                // Bug 原因：两个分支胶囊的外层间距不同（px-1 pt-2 与 px-0 pt-0），勾选 worktree 时
+                // composer 头部变高 4px、复选框右移 8px，看起来抖动。两者使用同一外层间距。
+                className="px-0 pt-0"
+              />
+            ) : !isOfficeMode && activeWorkspacePurpose === "project" ? (
+              <GitBranchSwitcher
+                workspacePath={workspaceAbsPath}
+                gitSummary={gitState.summary}
+                dirtyFileCount={gitDirtyFileCount}
+                onRefreshGit={handleRefreshGit}
+                compactForRemoteControl={isWebRemoteControlShell}
+                className="px-0 pt-0"
+                popoverClassName="w-72"
+                branchListClassName="max-h-48"
+                // Bugfix（旧注释保真）：输入框区域在底部，Radix 碰撞避让会把分支菜单翻到下方。
+                // 这里锁定上方弹出，避免菜单遮挡输入区并保持操作方向稳定。
+                avoidPopoverCollisions={false}
+              />
+            ) : null}
+          </ProjectComposerMenu>
+          {/* 定时执行一次入口（docs/ui/draft-composer-scheduled-task.md）：仅桌面本地草稿态；
+              server/Web 与手机远控没有调度器，不提供入口。 */}
+          {isDesktop && !isWebRemoteControlShell ? (
+            <DraftScheduleButton
               workspacePath={workspaceAbsPath}
               workspaceIdentity={workspaceIdentity}
-              remoteSessionId={workspaceRemoteSessionId ?? undefined}
-            />
-          ) : !isOfficeMode &&
-            activeWorkspacePurpose === "project" &&
-            draftWorktree &&
-            draftProjectId ? (
-            // worktree 模式：分支只决定新 worktree 的起点，不切换主目录（§3.2）。
-            <WorktreeBranchPicker
               projectId={draftProjectId}
-              selectedRef={draftWorktree.ref}
-              // Bug 原因：这里曾用 branchName ?? "HEAD"，GitBranchSwitcher 用 resolveGitBranchTriggerLabel；
-              // 游离 HEAD 时一个显示"HEAD"、一个显示"游离 HEAD"，勾选 worktree 时胶囊文字和宽度跳变（WT-34）。
-              currentBranchLabel={resolveGitBranchTriggerLabel({
-                headRefType: gitState.summary.headRefType,
-                currentBranchName: gitState.summary.branchName ?? null,
-                detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
-                fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
-              })}
-              onSelect={draftWorktreeCallbacks.onSelect}
-              // Bug 原因：两个分支胶囊的外层间距不同（px-1 pt-2 与 px-0 pt-0），勾选 worktree 时
-              // composer 头部变高 4px、复选框右移 8px，看起来抖动。两者使用同一外层间距。
-              className="px-0 pt-0"
-            />
-          ) : !isOfficeMode && activeWorkspacePurpose === "project" ? (
-            <GitBranchSwitcher
-              workspacePath={workspaceAbsPath}
-              gitSummary={gitState.summary}
-              dirtyFileCount={gitDirtyFileCount}
-              onRefreshGit={handleRefreshGit}
-              compactForRemoteControl={isWebRemoteControlShell}
-              className="px-0 pt-0"
-              popoverClassName="w-72"
-              branchListClassName="max-h-48"
-              // Bugfix（旧注释保真）：输入框区域在底部，Radix 碰撞避让会把分支菜单翻到下方。
-              // 这里锁定上方弹出，避免菜单遮挡输入区并保持操作方向稳定。
-              avoidPopoverCollisions={false}
+              onScheduled={handleDraftScheduled}
             />
           ) : null}
-        </ProjectComposerMenu>
-        {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
-            ml-auto 吃掉中间剩余空间。高度跟随其他胶囊的 h-7，避免三个 hover 容器高度不一致。 */}
-        {worktreeEligible && worktreeSupport.visible ? (
-          <WorktreeToggle
-            className="ml-auto"
-            checked={Boolean(draftWorktree)}
-            disabled={!worktreeSupport.available}
-            onCheckedChange={draftWorktreeCallbacks.onCheckedChange}
-          />
+          {/* worktree 复选框固定贴在头部最右端（docs/git/worktree.md §3.2）：渲染在项目菜单之后，
+              ml-auto 吃掉中间剩余空间。高度跟随其他胶囊的 h-7，避免三个 hover 容器高度不一致。 */}
+          {worktreeEligible && worktreeSupport.visible ? (
+            <WorktreeToggle
+              className="ml-auto"
+              checked={Boolean(draftWorktree)}
+              disabled={!worktreeSupport.available}
+              onCheckedChange={draftWorktreeCallbacks.onCheckedChange}
+            />
+          ) : null}
+        </div>
+        {/* 排期后反馈胶囊独占一行（头部行下方）：胶囊含「取消/查看/关闭」后过宽，与头部同排会把
+            worktree 复选框按 flex-wrap 挤换行（用户实测）；持续展示执行时间/状态，toast 消失后
+            仍可见（spec 验收 7-10）。 */}
+        {isDesktop && !isWebRemoteControlShell && scheduledFeedback?.surface === "draft" ? (
+          <div className="mt-1 flex w-full min-w-0 items-center">
+            <DraftScheduleFeedbackCapsule
+              // Bug 原因：胶囊内 record 用 useState(automation) 初始化，新排期覆盖旧胶囊时
+              // 若不重挂载，会在新 automationId 下沿用旧任务的时间/状态首帧（回源失败时持续误导）。
+              // key 绑定 automationId，覆盖即重挂载，首帧投影与指针始终一致。
+              key={scheduledFeedback.automation.automationId}
+              automation={scheduledFeedback.automation}
+              workspacePath={workspaceAbsPath}
+              workspaceIdentity={workspaceIdentity}
+              variant="task"
+              onOpenAutomations={handleOpenAutomations}
+              onDismiss={handleDismissScheduledFeedback}
+            />
+          </div>
         ) : null}
       </>
     ),
@@ -2007,6 +2092,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       draftWorktree,
       draftProjectId,
       draftWorktreeCallbacks,
+      isDesktop,
+      scheduledFeedback,
+      handleDraftScheduled,
+      handleDismissScheduledFeedback,
+      handleOpenAutomations,
+      // 分支胶囊 detachedLabel 等文案用到 intl；语言切换时头部需重算。
+      intl,
     ],
   );
   const handleV4SessionDeleted = useCallback(() => {
@@ -2316,7 +2408,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   // 与 Task Header 分叉。桌面端统一复用 WorkspaceHeader，只由 variant 裁剪 task 专属内容；
   // 手机远控无 active task 时仍不渲染桌面 chrome，继续遵守 replayable overlay 边界。
   const shouldRenderMainViewHeader =
-    workspaceMainView !== "automations" && workspaceMainView !== "plugin-store";
+    workspaceMainView !== "automations" &&
+    workspaceMainView !== "plugin-store" &&
+    workspaceMainView !== "task-status";
   const shouldRenderWorkspaceHeader =
     shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
@@ -2387,8 +2481,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenCommandCenter={handleOpenCommandCenter}
       onOpenAutomations={handleOpenAutomations}
       automationsActive={workspaceMainView === "automations"}
-      onOpenPluginStore={handleOpenPluginStore}
-      pluginStoreActive={workspaceMainView === "plugin-store"}
+      onOpenReview={handleOpenReview}
+      reviewActive={workspaceMainView === "review"}
+      onOpenTaskStatus={handleOpenTaskStatus}
+      taskStatusActive={workspaceMainView === "task-status"}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2574,6 +2670,50 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   </div>
                 </div>
               </AutomationsMainBreadcrumbFrame>
+            </main>
+          ) : workspaceMainView === "task-status" && !isWebRemoteControlShell ? (
+            // 任务状态扩展主视图（docs/task-lifecycle/spec.md）：与 plugin-store 同款框架。
+            <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+              <AutomationsMainBreadcrumbFrame
+                isDesktop={Boolean(isDesktop)}
+                sectionLabel={intl.formatMessage({
+                  id: "taskLifecycle.nav",
+                })}
+                ariaLabel={intl.formatMessage({
+                  id: "settings.breadcrumbLabel",
+                })}
+              >
+                <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+                  <div className="mx-auto flex w-full max-w-4xl flex-col px-4 py-4 md:px-6 md:py-6">
+                    <TaskStatusPage
+                      workspacePath={workspaceAbsPath}
+                      workspaceIdentity={workspaceIdentity}
+                      onOpenTask={(task) =>
+                        handleSelectTaskInChat(
+                          task.workspacePath,
+                          task.taskId,
+                          task.workspaceIdentity,
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              </AutomationsMainBreadcrumbFrame>
+            </main>
+          ) : workspaceMainView === "review" && reviewPluginEnabled ? (
+            // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，页面自带左右分栏。
+            // 设计 §4 双端范围要求桌面与手机 Web 都可用，因此不排除 webRemoteControlShell
+            //（web 端恒带 workspace switcher，不等于手机远控壳）。插件停用时由主视图重置 effect 回落 chat。
+            <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+              <ReviewCenterPage
+                workspacePath={workspaceAbsPath}
+                {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                isDesktop={isDesktop}
+                // v7.2 RUN-02/SESSJUMP-01：评审中/跳转原会话 → 切回 chat 主视图并选中该会话。
+                onOpenSession={(sessionId) =>
+                  handleSelectTaskInChat(workspaceAbsPath, sessionId, workspaceIdentity)
+                }
+              />
             </main>
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -3021,6 +3161,48 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               </div>
                             </AutomationsMainBreadcrumbFrame>
                           </main>
+                        ) : workspaceMainView === "task-status" && !isWebRemoteControlShell ? (
+                          <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+                            <AutomationsMainBreadcrumbFrame
+                              isDesktop={Boolean(isDesktop)}
+                              sectionLabel={intl.formatMessage({
+                                id: "taskLifecycle.nav",
+                              })}
+                              ariaLabel={intl.formatMessage({
+                                id: "settings.breadcrumbLabel",
+                              })}
+                            >
+                              <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+                                <div className="mx-auto flex w-full max-w-4xl flex-col px-4 py-4 md:px-6 md:py-6">
+                                  <TaskStatusPage
+                                    workspacePath={workspaceAbsPath}
+                                    workspaceIdentity={workspaceIdentity}
+                                    onOpenTask={(task) =>
+                                      handleSelectTaskInChat(
+                                        task.workspacePath,
+                                        task.taskId,
+                                        task.workspaceIdentity,
+                                      )
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </AutomationsMainBreadcrumbFrame>
+                          </main>
+                        ) : workspaceMainView === "review" && reviewPluginEnabled ? (
+                          // 审查中心（docs/git/code-review-menu-design.md §4）：web 端布局同样支持，
+                          // 设计 §4 双端范围要求手机 Web 也能看发现与发布评论。插件停用时由主视图重置 effect 回落 chat。
+                          <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+                            <ReviewCenterPage
+                              workspacePath={workspaceAbsPath}
+                              {...(workspaceIdentity ? { workspaceIdentity } : {})}
+                              isDesktop={isDesktop}
+                              // v7.2 RUN-02/SESSJUMP-01：评审中/跳转原会话 → 切回 chat 主视图并选中该会话。
+                              onOpenSession={(sessionId) =>
+                                handleSelectTaskInChat(workspaceAbsPath, sessionId, workspaceIdentity)
+                              }
+                            />
+                          </main>
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                             {renderChatFindDialog()}
@@ -3114,7 +3296,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                     </section>
                   </ResizablePanel>
                   {isWebRemoteControlShell ||
-                  (workspaceMainView !== "automations" && workspaceMainView !== "plugin-store") ? (
+                  (workspaceMainView !== "automations" &&
+                    workspaceMainView !== "plugin-store" &&
+                    workspaceMainView !== "task-status") ? (
                     <AnimatedTerminalPanel
                       frameClassName={cn(
                         isSidePaneVisible
@@ -3175,7 +3359,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             canTaskNavForward={canTaskNavForward}
             canGoBack={canGoBack}
             canGoForward={canGoForward}
-            showNewTaskButton={showTopOverlayNewTaskButton}
             appLogoUrl={appLogoUrl}
             platform={platform}
             onToggleSidebar={handleToggleSidebar}
@@ -3212,7 +3395,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       isWindowsDesktop={isWindowsDesktop}
       headerTestId={TID_APP_HEADER}
     >
-      {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+      {/* 排期反馈胶囊指针通道：会话侧 SessionPane/ConversationComposer 经 context 消费
+          （session-scheduled-send.md），避免沿 pane 链逐层穿 props。 */}
+      <ScheduleFeedbackContext.Provider value={scheduleFeedbackApi}>
+        {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+      </ScheduleFeedbackContext.Provider>
     </DesktopWindowFrame>
   );
 });

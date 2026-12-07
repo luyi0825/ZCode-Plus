@@ -149,6 +149,11 @@ export type RevokeWorkspaceHookTrustInput =
 export type ZCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface ZCodeAppOptions {
+  /**
+   * ACP 会话后端（docs/acp-agent-backend.md §12.1）：在场时 createZCodeApp 改用
+   * createAcpApp 替代原生 Core loop。command 必须由 Host 受控注册表提供（fail-closed）。
+   */
+  agentBackend?: import("./acp/contract.js").AcpAgentBackendConfig;
   /** 独立 CLI 的配置菜单编辑输入默认值；其他装配保留显式 Session 配置语义。 */
   modelSelectionMode?: "cli-default";
   /** 仅独立 TUI/headless 入口开启；不得由模型或项目配置指定。 */
@@ -368,6 +373,35 @@ export interface ZCodeApp {
   readonly sessionId: SessionId;
   readonly traceId: string;
   readonly runtime: AgentRuntime;
+  /**
+   * 外部会话后端标识（docs/acp-agent-backend.md §12.2）：ACP facade 置 "acp"，
+   * 原生装配缺省。命令层据此跳过「会话模型必须 provider-qualified」的 M3 固定路径。
+   */
+  readonly agentBackendKind?: "acp";
+  /**
+   * ACP 会话态投影种子（docs/acp-agent-backend.md §16）：注册表 id/displayName/生效模型。
+   * 仅 ACP facade 实现；原生装配缺省，config 种子不携带 agentBackend。
+   */
+  getAgentBackendState?(): {
+    id?: string;
+    name?: string;
+    modelId?: string;
+    configOptions?: import("@zcode/adapters/acp").AcpConfigOption[];
+    availableModes?: { id: string; name: string }[];
+    modeId?: string;
+    reasoningEffort?: string;
+    thoughtLevel?: string;
+    effortLevels?: string[];
+  };
+  /**
+   * 会话中途切换 ACP 模型（§16）：委托 runtime session/set_model，成功发 AcpModelChanged。
+   * 原生 setModel 写路径不复用；changed:false 由命令层转 noop ACK。
+   */
+  setAgentBackendModel?(modelId: string): Promise<{ changed: boolean; previousModelId?: string }>;
+  /** 思考程度切换（§18/§19）：thought_level configOption 或登记 agent 的 restart+loadSession。 */
+  setAgentBackendThoughtLevel?(value: string): Promise<{ changed: boolean }>;
+  /** ZCode 模式词表切换（§18）：runtime 映射 agent modes 后 set_mode。 */
+  setAgentBackendMode?(zcodeMode: string): Promise<{ changed: boolean }>;
   respondWorkspaceHookReview(
     input: RespondWorkspaceHookReviewInput,
   ): Promise<WorkspaceHookReviewCommandResult>;

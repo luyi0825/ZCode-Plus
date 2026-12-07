@@ -6,10 +6,14 @@ import type {
   GitBranchMutationAction,
   GitBranchMutationIssue,
   GitBranchMutationResult,
+  GitBranchTargets,
   GitCommitGraphCommit,
   GitCommitGraphRef,
   GitDiffQuery,
   GitDiffResult,
+  GitDiffTextRequest,
+  GitDiffTextResult,
+  GitDiffTextSourceId,
   GitIdentity,
   GitLocalBranch,
   GitLocalBranchListResult,
@@ -27,6 +31,7 @@ import {
   getGitNullDevicePath,
   normalizeGitPath,
   normalizeWorkspaceInRepoPath,
+  REVIEW_DIFF_TEXT_MAX_BYTES,
 } from "../config.js";
 import {
   createGitCommandProvider,
@@ -78,6 +83,39 @@ function toUnavailableDiff(path: string, summary: string): GitDiffResult {
     afterContent: null,
     summary,
   };
+}
+
+// ── 评审整仓 diff（docs/git/code-review-menu-design.md §6.2）──
+
+/**
+ * 构造评审 diff 的选择器参数，patch 文本与 numstat 两种调用共用。
+ * 分支差异与 GitPane 的 branch source 同语义：未显式指定 base 时跟当前分支的 upstream 比。
+ */
+function buildReviewDiffSelector(
+  sourceId: GitDiffTextSourceId,
+  baseRef: string | undefined,
+  headRef: string | undefined,
+  trackingBranchName: string | null,
+): string[] {
+  if (sourceId === "staged") {
+    return ["--cached", "--no-color", "--find-renames"];
+  }
+  if (sourceId === "branch-comparison") {
+    const base = baseRef ?? trackingBranchName;
+    if (!base) {
+      throw new Error("Branch comparison diff requires a base ref or an upstream branch.");
+    }
+    return ["--no-color", "--find-renames", `${base}...${headRef ?? "HEAD"}`];
+  }
+  return ["--no-color", "--find-renames"];
+}
+
+function buildReviewDiffArgs(selector: string[], kind: "patch" | "numstat"): string[] {
+  if (kind === "numstat") {
+    // 与 getStatus 的 numstat 用法一致：--numstat -z 输出按 \0 分隔，配 parseNumstat 解析。
+    return ["diff", "--numstat", "-z", ...selector, "--"];
+  }
+  return ["diff", ...selector, "--"];
 }
 
 interface GitDiffContents {
@@ -1006,6 +1044,68 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
       };
     },
 
+    async listBranchTargets(workspacePath: string): Promise<GitBranchTargets> {
+      const status = await this.getStatus(workspacePath);
+      const currentBranch =
+        status.summary.headRefType === "branch" ? status.summary.branchName : null;
+      if (!status.resolution.isGitAvailable || !status.resolution.isRepository) {
+        return {
+          defaultBranch: null,
+          upstreamBranch: status.summary.trackingBranchName,
+          currentBranch,
+          remoteBranches: [],
+          localBranches: [],
+        };
+      }
+
+      // 远端分支与默认分支一次拿全：`<remote>/HEAD` 是符号引用，它的 symref 目标就是该 remote 的默认分支。
+      const [remoteResult, localResult] = await Promise.all([
+        commandProvider.run({
+          cwd: status.resolution.repoRoot,
+          args: ["for-each-ref", "refs/remotes", "--format=%(refname:short)%00%(symref:short)"],
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+        commandProvider.run({
+          cwd: status.resolution.repoRoot,
+          args: ["for-each-ref", "refs/heads", "--format=%(refname:short)"],
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+      ]);
+      ensureGitCommandSucceeded("git for-each-ref refs/remotes", remoteResult);
+      ensureGitCommandSucceeded("git for-each-ref refs/heads", localResult);
+
+      let defaultBranch: string | null = null;
+      const remoteBranches: string[] = [];
+      for (const record of remoteResult.stdout.split("\n")) {
+        const [name, symref] = record.split("\0");
+        if (!name) {
+          continue;
+        }
+        if (symref) {
+          // 符号引用（`<remote>/HEAD`）本身不是分支；多 remote 时取第一个声明的默认分支。
+          defaultBranch ??= symref;
+          continue;
+        }
+        remoteBranches.push(name);
+      }
+      remoteBranches.sort();
+
+      const localBranches = localResult.stdout
+        .split("\n")
+        .filter((name) => name.length > 0 && name !== currentBranch)
+        .sort();
+
+      return {
+        defaultBranch,
+        upstreamBranch: status.summary.trackingBranchName,
+        currentBranch,
+        remoteBranches,
+        localBranches,
+      };
+    },
+
     async getCommitGraph(
       workspacePath: string,
       maxCount?: number,
@@ -1365,6 +1465,64 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
         allowedExitCodes: [0, 1],
         emptySummary: "No previewable diff is available for this file.",
       });
+    },
+
+    // 评审取整仓 diff 文本：非仓库直接抛错（调用方 scope 解析已先过滤），
+    // diff 与 numstat 并行取，统计从 numstat 汇总，文本不做任何截断。
+    async getDiffText(params: GitDiffTextRequest): Promise<GitDiffTextResult> {
+      const resolution = await this.resolveRepository(params.workspacePath);
+      if (!resolution.isGitAvailable) {
+        throw new Error(
+          `Git binary is not available for review diff at ${params.workspacePath}.`,
+        );
+      }
+      if (!resolution.isRepository) {
+        throw new Error(
+          `Workspace is not inside a Git repository for review diff: ${params.workspacePath}.`,
+        );
+      }
+
+      const trackingBranchName =
+        params.sourceId === "branch-comparison" && !params.baseRef
+          ? (await this.getStatus(params.workspacePath)).summary.trackingBranchName
+          : null;
+      const selector = buildReviewDiffSelector(
+        params.sourceId,
+        params.baseRef,
+        params.headRef,
+        trackingBranchName,
+      );
+
+      const [diffResult, numstatResult] = await Promise.all([
+        commandProvider.run({
+          cwd: resolution.repoRoot,
+          args: buildReviewDiffArgs(selector, "patch"),
+          timeoutMs: DEFAULT_GIT_DIFF_TIMEOUT_MS,
+          maxOutputBytes: REVIEW_DIFF_TEXT_MAX_BYTES,
+        }),
+        commandProvider.run({
+          cwd: resolution.repoRoot,
+          args: buildReviewDiffArgs(selector, "numstat"),
+          timeoutMs: DEFAULT_GIT_DIFF_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        }),
+      ]);
+      ensureGitCommandSucceeded("git diff (review)", diffResult);
+      ensureGitCommandSucceeded("git diff --numstat (review)", numstatResult);
+
+      const stats = parseNumstat(numstatResult.stdout);
+      let additions = 0;
+      let deletions = 0;
+      for (const stat of stats.values()) {
+        additions += stat.added;
+        deletions += stat.removed;
+      }
+      return {
+        text: diffResult.stdout,
+        files: [...stats.keys()],
+        additions,
+        deletions,
+      };
     },
 
     async getBranchComparison(workspacePath: string): Promise<GitBranchComparisonSnapshot> {

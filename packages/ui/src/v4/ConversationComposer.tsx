@@ -1,5 +1,5 @@
 import { ComposerStatusRow } from "@/v4/ConversationStatusPanel.js";
-import type { SessionLifecycleSnapshot } from "@zcode/shared";
+import type { ModelSelection, SessionLifecycleSnapshot } from "@zcode/shared";
 import {
   WorkspaceHookPendingIndicator,
   WorkspaceMcpPendingIndicator,
@@ -47,13 +47,16 @@ import { cn } from "@/components/lib/utils.js";
 import { HighspeedComposerBackground } from "@/highspeed/HighspeedActivationVisual.js";
 import { useHighspeedComposerEntrance } from "@/highspeed/useHighspeedComposerEntrance.js";
 import {
+  ACP_ZCODE_MODE_TO_AGENT_MODE,
   type HighspeedCardSnapshot,
   type PlanIdentitySnapshot,
   type ZCodeProvider,
 } from "@zcode/shared";
+import type { V4ComposerAcpModeState } from "@/v4/composer/V4ComposerModeControls.js";
 import {
   TID_CHAT_ATTACHMENT_BUTTON,
   TID_CHAT_ATTACHMENT_MENU_ITEM,
+  TID_CHAT_AGENT_BACKEND_SESSION_LABEL,
   TID_V4_COMPOSER,
   TID_V4_COMPOSER_CLEAR_QUEUE_SEND,
   TID_V4_COMPOSER_INPUT,
@@ -73,6 +76,7 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import {
   ArrowUpIcon,
+  BotIcon,
   ClipboardPenLineIcon,
   InfoIcon,
   RotateCcwIcon,
@@ -108,6 +112,11 @@ import {
   useVoiceInputShortcut,
   VoiceInputButton,
 } from "@/voice-input/index.js";
+import {
+  PromptOptimizeButton,
+  useComposerPromptOptimization,
+} from "@/v4/composer/prompt-optimize/index.js";
+import { completeNewModelSelection, normalizeModelSelection } from "@zcode/provider";
 import { ImagePreviewDialog } from "@/components/ai-elements/image-preview-dialog.js";
 import {
   ChatMediaAttachmentPreviewDialog,
@@ -118,6 +127,7 @@ import { ChatPromptEditor } from "@/prompt-editor/ChatPromptEditor.js";
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { advanceComposerDraftRevision } from "@/v4/composer/composerDraftRevision.js";
+import { ComposerDraftScheduleContext } from "@/v4/composer/composerDraftScheduleContext.js";
 import type { AppSlashCommand } from "@/slashCommandHelpers.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
@@ -218,6 +228,12 @@ import {
 } from "@/lib/conversationSelectionReference.js";
 import { deleteConversationAnnotationWithUndo } from "@/selection-comment/index.js";
 import { V4ComposerCuaEntry } from "@/v4/composer/V4ComposerCuaEntry.js";
+import { SessionScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
+import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
+import { useScheduleFeedback } from "@/draft-schedule/contract.js";
+import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
+import { V4ComposerBackendSwitch } from "@/v4/composer/V4ComposerBackendSwitch.js";
+import { V4ComposerAcpModelSelect, V4ComposerAcpThoughtSelect, useAcpAgentModels } from "@/acp-composer-model/index.js";
 import type { ModelConfigSelectGuide } from "@/ModelConfigSelect.js";
 import {
   V4ComposerModeSwitch,
@@ -463,6 +479,10 @@ export interface ConversationComposerProps {
   ownsKeyboardShortcut?: (event: KeyboardEvent) => boolean;
   /** 当前 composer 是否运行在手机 Web 远控壳中。 */
   isWebRemoteControl?: boolean;
+  /** 桌面环境标记：定时发送入口仅桌面渲染（无调度器的 server/Web 不提供）。 */
+  isDesktop?: boolean;
+  /** 桌面 shell 的自动化主视图入口；会话定时胶囊「查看」复用（session-scheduled-send.md）。 */
+  onOpenAutomationsMain?: OpenAutomationsMain;
   workspacePath: string;
   workspaceIdentity?: string;
   /** 受管 worktree 任务的会话 cwd；Hook 待审核入口据此让设置页按 worktree 发现（D23）。 */
@@ -504,6 +524,31 @@ export interface ConversationComposerProps {
   /** 选中思考深度；同时带上用户操作时看到的模型，避免异步回流后把 thought 归到另一模型。 */
   onSelectThought: (thought: string, modelContext: { provider: string; model: string }) => void;
   onSwitchMode: (mode: string) => void;
+  /** ACP 会话后端选择（仅新任务草稿且 CLI 支持时由 SessionPane 注入）；缺省 = 不渲染入口。 */
+  onSelectAgentBackend?: (agentBackendId: string | undefined) => void;
+  /** ACP 草稿模型选择（仅新任务草稿且 CLI 支持时由 SessionPane 注入）；缺省 = 不渲染 ACP 模型入口。 */
+  onSelectAgentBackendModel?: (agentBackendModelId: string | undefined) => void;
+  /**
+   * ACP 会话态模型切换（docs/acp-agent-backend.md §16，仅活跃 ACP 会话注入）：
+   * 发 switchModelConfig.agentBackendModelId，展示更新来自投影事件，不改草稿。
+   */
+  onSelectSessionAgentBackendModel?: (agentBackendModelId: string) => void;
+  /** ACP 草稿思考程度选择（§18/§19）：写草稿 agentBackendThoughtLevel。 */
+  onSelectAgentBackendThoughtLevel?: (value: string | undefined) => void;
+  /** ACP 会话态思考程度切换（§18/§19）：发 switchModelConfig.agentBackendThoughtLevel。 */
+  onSelectSessionAgentBackendThoughtLevel?: (value: string) => void;
+  /** ACP 草稿模式选择（§18）：ZCode 词表 id，写草稿 agentBackendMode。 */
+  onSelectAgentBackendMode?: (zcodeMode: string | undefined) => void;
+  /** ACP 会话态模式切换（§18）：发 switchModelConfig.agentBackendMode。 */
+  onSelectSessionAgentBackendMode?: (zcodeMode: string) => void;
+  /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
+  onOpenRunningBackgroundWorks?: () => void;
+  /**
+   * 后台任务入口点击的落点：`"workflow-run"` = 唯一在跑的工作流直达详情页（宿主判定），
+   * 缺省 `"panel"` = 展开状态胶囊。入口据此换 tooltip；行为本身在 onOpenRunningBackgroundWorks 里。
+   */
+  backgroundWorkOpenTarget?: "panel" | "workflow-run";
+  runningSubagentCount?: number;
   /** prepare/configOptions 失败时，custom provider 选择走 workspace recovery 链。 */
   onRecoverCustomModelSelection?: (
     value: string,
@@ -577,6 +622,7 @@ function ConversationComposerImpl({
   skillCatalogSessionId = sessionId,
   pluginUiSessionId = sessionId,
   draftMode = false,
+  onOpenAutomationsMain,
   draftConfig,
   composerDraft,
   composerDraftScopeToken,
@@ -605,6 +651,7 @@ function ConversationComposerImpl({
   autoFocusEnabled = true,
   ownsKeyboardShortcut,
   isWebRemoteControl = false,
+  isDesktop = false,
   workspacePath,
   workspaceIdentity,
   worktreeCwd,
@@ -627,6 +674,16 @@ function ConversationComposerImpl({
   onSelectModel,
   onSelectThought,
   onSwitchMode,
+  onSelectAgentBackend,
+  onSelectAgentBackendModel,
+  onSelectSessionAgentBackendModel,
+  onSelectAgentBackendThoughtLevel,
+  onSelectSessionAgentBackendThoughtLevel,
+  onSelectAgentBackendMode,
+  onSelectSessionAgentBackendMode,
+  onOpenRunningBackgroundWorks,
+  backgroundWorkOpenTarget = "panel",
+  runningSubagentCount = 0,
   onRecoverCustomModelSelection,
   onSendCompressionCommand,
   modelGuide = null,
@@ -768,6 +825,12 @@ function ConversationComposerImpl({
   const activeShareContext = resolveAttachableShareContext(snapshot?.sharedContextImport);
   const pendingShareContext = activeShareContext?.status === "pending" ? activeShareContext : null;
   const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
+  // 提示词优化只处理纯文本（docs/ui/composer-prompt-optimize.md）：mention 存在与否由编辑器
+  // 状态判定，输入变化（含程序性 setText）时同步；不能用持久化草稿推断。
+  const [hasPromptMention, setHasPromptMention] = useState(false);
+  useEffect(() => {
+    setHasPromptMention(inputApiRef.current?.hasPromptMentions() ?? false);
+  }, [draftScopeId]);
   // 语音输入只在桌面本机可用（docs/chat/composer-voice-input.md）；手机远控不显示。
   // 输入框不可用（禁用，或被审批/问答卡片隐藏）时语音输入一起不可用：按钮禁用、快捷键不注册、
   // 进行中的录音取消。按钮、快捷键与 hook 共用这一个值。
@@ -837,6 +900,39 @@ function ConversationComposerImpl({
       onTextChange?.(next);
     },
     [onTextChange, workspaceIdentity, workspacePath],
+  );
+
+  // 新建任务定时执行（docs/ui/draft-composer-scheduled-task.md）：顶栏定时按钮经此通道
+  // 读取正文并在排期成功后清空编辑器；清空复用提交结算后的同一路径。
+  // Bug 根因：输入正文不走配置 setState（persistComposerContent 只写 staged buffer），
+  // composerDraft.text 输入期间不变化；启用信号必须用编辑器 presence，正文用 textRef。
+  const draftScheduleApi = useMemo(
+    () => ({
+      hasDraftText: textPresence.trimmed,
+      getDraftText: () => textRef.current,
+      clearDraftText() {
+        inputApiRef.current?.clear();
+        updateText("");
+        updateComposerContent({ text: "" });
+      },
+      // 排期配置快照（session-scheduled-send.md）：模型选型与草稿提交模式与发送按钮同源
+      // （draftConfig 优先，回退 snapshot——prewarm projection 迟到时不能落成空模型）。
+      getScheduleConfig: () => ({
+        modelSelection: draftMode
+          ? (draftConfig?.modelSelection ?? snapshot?.config.modelSelection)
+          : snapshot?.config.modelSelection,
+        mode: draftConfig?.mode,
+      }),
+    }),
+    [
+      textPresence.trimmed,
+      updateText,
+      updateComposerContent,
+      draftMode,
+      draftConfig?.modelSelection,
+      draftConfig?.mode,
+      snapshot?.config.modelSelection,
+    ],
   );
 
   const initialization = snapshot?.runtimeInitialization;
@@ -2006,6 +2102,10 @@ function ConversationComposerImpl({
 
   const handleUserInputPresenceChange = useCallback(
     (presence: { raw: boolean; trimmed: boolean }) => {
+      // 每次文本变化都同步 mention 判定（插入/删除 mention 不一定改变空/非空），
+      // 仅值变化时 setState，避免逐字符重渲染。
+      const nextHasMention = inputApiRef.current?.hasPromptMentions() ?? false;
+      setHasPromptMention((current) => (current === nextHasMention ? current : nextHasMention));
       const currentPresence = textPresenceRef.current;
       if (currentPresence.raw === presence.raw && currentPresence.trimmed === presence.trimmed) {
         return;
@@ -2653,6 +2753,65 @@ function ConversationComposerImpl({
   // 避免每个 token 批次都重建 Tooltip/Select 子树。
   const composerUsage = snapshot?.usage ?? null;
   const composerPhase = snapshot?.control.phase ?? null;
+  // ACP 草稿后端/模型选择（docs/acp-agent-backend.md §15.5）：仅草稿态有意义，创建期事实。
+  const draftAgentBackendId = composerDraft.agentBackendId;
+  const draftAgentBackendModelId = composerDraft.agentBackendModelId;
+  // ACP 会话态（§16）：后端标识/生效模型唯一来源是投影 config.agentBackend；
+  // 发送后不再回落原生模型簇，后端只读展示、模型可经专用命令切换。
+  const sessionAgentBackend = !draftMode ? snapshot?.config.agentBackend : undefined;
+  // ACP 思考/模式选择（§18/§19）：草稿清单来自探测缓存（与模型选择同一 hook），
+  // 会话态唯一来源是投影 config.agentBackend；ZCode 词表经共享映射表落到 agent modes。
+  const acpProbe = useAcpAgentModels(
+    workspacePath,
+    workspaceIdentity,
+    draftMode ? draftAgentBackendId : undefined,
+  );
+  const acpModeState = useMemo<V4ComposerAcpModeState | undefined>(() => {
+    const availableModes = draftMode
+      ? acpProbe.modes
+      : (sessionAgentBackend?.availableModes ?? []);
+    const backendActive = draftMode ? Boolean(draftAgentBackendId) : Boolean(sessionAgentBackend?.id);
+    if (!backendActive) return undefined;
+    const availableZCodeModes = Object.entries(ACP_ZCODE_MODE_TO_AGENT_MODE)
+      .filter(([, agentModes]) =>
+        agentModes.some((agentMode) => availableModes.some((mode) => mode.id === agentMode)),
+      )
+      .map(([zcodeMode]) => zcodeMode);
+    const currentZCodeMode = draftMode
+      ? (composerDraft.agentBackendMode ?? "build")
+      : (Object.entries(ACP_ZCODE_MODE_TO_AGENT_MODE).find(([, agentModes]) =>
+          agentModes.includes(sessionAgentBackend?.modeId ?? ""),
+        )?.[0] ?? "build");
+    const onSelect = draftMode ? onSelectAgentBackendMode : onSelectSessionAgentBackendMode;
+    if (!onSelect) return undefined;
+    return { currentZCodeMode, availableZCodeModes, onSelect };
+  }, [
+    draftMode,
+    acpProbe.modes,
+    draftAgentBackendId,
+    sessionAgentBackend,
+    composerDraft.agentBackendMode,
+    onSelectAgentBackendMode,
+    onSelectSessionAgentBackendMode,
+  ]);
+  const acpThoughtOptions = useMemo(() => {
+    const configOptions = draftMode
+      ? acpProbe.configOptions
+      : (sessionAgentBackend?.configOptions ?? []);
+    return (
+      configOptions.find((option) => option.category === "thought_level" && option.type === "select")
+        ?.options ?? []
+    );
+  }, [draftMode, acpProbe.configOptions, sessionAgentBackend]);
+  const acpThoughtLevels = draftMode
+    ? acpProbe.effortLevels
+    : (sessionAgentBackend?.effortLevels ?? []);
+  const acpThoughtValue = draftMode
+    ? composerDraft.agentBackendThoughtLevel
+    : (sessionAgentBackend?.thoughtLevel ?? sessionAgentBackend?.reasoningEffort);
+  const handleAcpThoughtSelect = draftMode
+    ? onSelectAgentBackendThoughtLevel
+    : onSelectSessionAgentBackendThoughtLevel;
   const handleSelectModelTrace = useCallback(
     (
       nextProvider: string,
@@ -2675,6 +2834,88 @@ function ConversationComposerImpl({
       }),
     [onSelectModel],
   );
+  // 提示词优化（docs/ui/composer-prompt-optimize.md）：按钮在发送簇内，请求走
+  // workspace/generateText；正文写回仍走 Composer 的统一路径（updateText + 草稿持久化）。
+  const promptOptimizationCurrentModelSelection = useMemo<ModelSelection | null>(() => {
+    if (!modelSelectionView) return null;
+    const rawSelection = draftMode
+      ? (draftConfig?.modelSelection ?? snapshot?.config.modelSelection)
+      : snapshot?.config.modelSelection;
+    if (!rawSelection) return null;
+    const normalized = normalizeModelSelection(modelSelectionView, rawSelection);
+    if (!normalized) return null;
+    // CLI 的 workspace 模型工厂要求完整 reasoningLevel；辅助请求随后会 bind 最低档位，
+    // 这里只负责让选择通过 Registry 校验。
+    return (
+      normalized.options?.reasoningLevel
+        ? normalized
+        : (completeNewModelSelection(modelSelectionView, normalized) ?? null)
+    );
+  }, [draftMode, draftConfig?.modelSelection, snapshot?.config.modelSelection, modelSelectionView]);
+  const isPromptOptimizationModelSelectable = useCallback(
+    (candidate: ModelSelection) => {
+      if (!modelSelectionView) return false;
+      const normalized = normalizeModelSelection(modelSelectionView, candidate);
+      return Boolean(normalized?.options?.reasoningLevel);
+    },
+    [modelSelectionView],
+  );
+  // 只允许纯文本优化：附件、@mention、代码评论、元素引用、会话选择与插件上下文都会在
+  // 替换正文时丢结构，因此统一禁用（spec「初版边界」）。
+  const hasStructuredPromptContext =
+    composerAttachments.length > 0 ||
+    hasPromptMention ||
+    codeCommentContexts.length > 0 ||
+    pillWebElementContexts.length > 0 ||
+    pptxElementReferences.length > 0 ||
+    conversationSelectionReferences.length > 0 ||
+    pluginUiContexts.length > 0;
+  const promptOptimization = useComposerPromptOptimization({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    scopeKey: configPickerScopeKey,
+    draft: {
+      getText: () => inputApiRef.current?.getText() ?? textRef.current,
+      replaceText: (text) => {
+        inputApiRef.current?.setText(text);
+        updateText(text);
+        updateComposerContent({ text });
+        scheduleDraftPersist();
+      },
+      hasText: textPresence.trimmed,
+      hasStructuredContext: hasStructuredPromptContext,
+      getRevision: () => contentRevisionRef.current,
+    },
+    currentModelSelection: promptOptimizationCurrentModelSelection,
+    services,
+    isModelSelectable: isPromptOptimizationModelSelectable,
+    agentService: services?.zcodeAgentService ?? null,
+    // 运行中/停止态不允许优化（spec「可用条件」）：输入框在排队模式下仍可编辑，
+    // 不能只依赖 composer 的 disabled。
+    disabled: disabled || canStop,
+  });
+  // 会话定时发送的持久胶囊（session-scheduled-send.md）：指针归 shell（surface=会话 id），
+  // 只在本会话 composer 上方渲染；草稿态胶囊由 shell 头部行独立一行渲染，互不越界。
+  const scheduleFeedbackApi = useScheduleFeedback();
+  const scheduleFeedbackPointer = scheduleFeedbackApi?.pointer ?? null;
+  const sessionScheduleFeedbackAutomation =
+    !draftMode &&
+    sessionId !== null &&
+    isDesktop &&
+    scheduleFeedbackPointer?.surface === sessionId
+      ? scheduleFeedbackPointer.automation
+      : null;
+  const scheduleFeedbackBanner = sessionScheduleFeedbackAutomation ? (
+    <DraftScheduleFeedbackCapsule
+      key={sessionScheduleFeedbackAutomation.automationId}
+      automation={sessionScheduleFeedbackAutomation}
+      workspacePath={workspacePath}
+      workspaceIdentity={workspaceIdentity}
+      variant="session"
+      onOpenAutomations={() => onOpenAutomationsMain?.()}
+      onDismiss={() => scheduleFeedbackApi?.dismiss()}
+    />
+  ) : null;
   const submitControlNode = useMemo(
     () => (
       <div className="flex min-w-0 items-center gap-1">
@@ -2695,39 +2936,103 @@ function ConversationComposerImpl({
               workspaceIdentity={workspaceIdentity}
               sessionId={pluginUiSessionId ?? null}
             />
-            <V4ComposerModelControls
-              workspacePath={workspacePath}
-              workspaceIdentity={workspaceIdentity}
-              modelSelectionView={modelSelectionView}
-              modelSelectionState={modelSelectionState}
-              modelSelectionReload={modelSelectionReload}
-              modelSelectionRefresh={modelSelectionRefresh}
-              sessionId={sessionId ?? null}
-              phase={composerPhase}
-              provider={provider}
-              isWebRemoteControl={isWebRemoteControl}
-              isMobileViewport={isMobileTextInputViewport}
-              draftMode={draftMode}
-              draftConfig={draftConfig}
-              usage={composerUsage}
-              disabled={disabled || runtimeBlocked}
-              modelSelectionPending={modelSelectionPending}
-              onConnectionPendingChange={handleConnectionPendingChange}
-              modelLocked={highspeedCard !== null}
-              highspeedPresented={highspeedPresented}
-              highspeedEntranceAnimated={highspeedEntranceAnimated}
-              highspeedSweepActive={highspeedSweepActive}
-              highspeedExpiresAt={highspeedCard?.expiresAt}
-              highspeedModel={highspeedCard?.model}
-              activeConfigPicker={activeConfigPicker}
-              onConfigPickerOpenChange={handleConfigPickerOpenChange}
-              onSelectModel={handleSelectModelTrace}
-              onSelectThought={onSelectThought}
-              onSwitchMode={onSwitchMode}
-              onRecoverCustomModelSelection={onRecoverCustomModelSelection}
-              onSendCompressionCommand={onSendCompressionCommand}
-              modelGuide={modelGuide}
-            />
+            {/* 定时发送入口（session-scheduled-send.md tier=A）：仅桌面进行中会话；
+                到点经既有绑定投递送回本会话，busy 输入走 CommandInbox admission。 */}
+            {!draftMode && sessionId && isDesktop && !isWebRemoteControl ? (
+              <SessionScheduleButton
+                sessionId={sessionId}
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                getPrompt={() => textRef.current}
+                clearPrompt={() => {
+                  inputApiRef.current?.clear();
+                  updateText("");
+                  updateComposerContent({ text: "" });
+                }}
+                getScheduleConfig={() => ({
+                  modelSelection: snapshot?.config.modelSelection,
+                  mode: snapshot?.config.mode,
+                })}
+                onScheduled={
+                  scheduleFeedbackApi && sessionId
+                    ? (automation) => scheduleFeedbackApi.schedule(automation, sessionId)
+                    : undefined
+                }
+                disabled={disabled || runtimeBlocked}
+              />
+            ) : null}
+            {draftMode && draftAgentBackendId && onSelectAgentBackendModel ? (
+              <V4ComposerAcpModelSelect
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                agentBackendId={draftAgentBackendId}
+                agentBackendModelId={draftAgentBackendModelId}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectAgentBackendModel={onSelectAgentBackendModel}
+              />
+            ) : sessionAgentBackend?.id && onSelectSessionAgentBackendModel ? (
+              // 会话态（§16）：当前值 = 投影生效模型；无「Agent 默认模型」回退项，
+              // 选择经 switchModelConfig.agentBackendModelId 生效，展示更新来自投影事件。
+              <V4ComposerAcpModelSelect
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                agentBackendId={sessionAgentBackend.id}
+                agentBackendModelId={sessionAgentBackend.modelId}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectAgentBackendModel={(modelId) => {
+                  if (modelId) onSelectSessionAgentBackendModel(modelId);
+                }}
+                allowDefault={false}
+              />
+            ) : (
+              <V4ComposerModelControls
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                modelSelectionView={modelSelectionView}
+                modelSelectionState={modelSelectionState}
+                modelSelectionReload={modelSelectionReload}
+                modelSelectionRefresh={modelSelectionRefresh}
+                sessionId={sessionId ?? null}
+                phase={composerPhase}
+                provider={provider}
+                isWebRemoteControl={isWebRemoteControl}
+                isMobileViewport={isMobileTextInputViewport}
+                draftMode={draftMode}
+                draftConfig={draftConfig}
+                usage={composerUsage}
+                disabled={disabled || runtimeBlocked}
+                modelSelectionPending={modelSelectionPending}
+                onConnectionPendingChange={handleConnectionPendingChange}
+                modelLocked={highspeedCard !== null}
+                highspeedPresented={highspeedPresented}
+                highspeedEntranceAnimated={highspeedEntranceAnimated}
+                highspeedSweepActive={highspeedSweepActive}
+                highspeedExpiresAt={highspeedCard?.expiresAt}
+                highspeedModel={highspeedCard?.model}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelectModel={handleSelectModelTrace}
+                onSelectThought={onSelectThought}
+                onSwitchMode={onSwitchMode}
+                onRecoverCustomModelSelection={onRecoverCustomModelSelection}
+                onSendCompressionCommand={onSendCompressionCommand}
+              modelGuide={modelGuide}/>
+            )}
+            {handleAcpThoughtSelect ? (
+              <V4ComposerAcpThoughtSelect
+                thoughtOptions={acpThoughtOptions}
+                effortLevels={acpThoughtLevels}
+                currentValue={acpThoughtValue}
+                disabled={disabled || runtimeBlocked}
+                activeConfigPicker={activeConfigPicker}
+                onConfigPickerOpenChange={handleConfigPickerOpenChange}
+                onSelect={handleAcpThoughtSelect}
+              />
+            ) : null}
           </span>
         ) : null}
         {voiceInput.available && remoteAvailable ? (
@@ -2740,6 +3045,7 @@ function ConversationComposerImpl({
             disabled={voiceInputBlocked}
           />
         ) : null}
+        <PromptOptimizeButton optimization={promptOptimization} />
         {showStopControl ? (
           <ControlHintTooltip title={stopTooltipTitle} shortcut="Esc">
             <Button
@@ -2780,6 +3086,7 @@ function ConversationComposerImpl({
     ),
     [
       canSend,
+      scheduleFeedbackApi,
       activeConfigPicker,
       composerPhase,
       voiceInput.available,
@@ -2789,6 +3096,7 @@ function ConversationComposerImpl({
       voiceInput.permissionGuide,
       voiceInputShortcut,
       voiceInputBlocked,
+      promptOptimization,
       composerUsage,
       disabled,
       modelSelectionPending,
@@ -2796,6 +3104,15 @@ function ConversationComposerImpl({
       runtimeBlocked,
       draftConfig,
       draftMode,
+      draftAgentBackendId,
+      draftAgentBackendModelId,
+      onSelectAgentBackendModel,
+      sessionAgentBackend,
+      onSelectSessionAgentBackendModel,
+      acpThoughtOptions,
+      acpThoughtLevels,
+      acpThoughtValue,
+      handleAcpThoughtSelect,
       handleStopClick,
       handleSendButtonClick,
       handleConfigPickerOpenChange,
@@ -2804,6 +3121,12 @@ function ConversationComposerImpl({
       highspeedPresented,
       highspeedSweepActive,
       isWebRemoteControl,
+      isDesktop,
+      sessionId,
+      updateText,
+      updateComposerContent,
+      snapshot?.config.modelSelection,
+      snapshot?.config.mode,
       mode,
       handleSelectModelTrace,
       modelSelectionReload,
@@ -2850,7 +3173,37 @@ function ConversationComposerImpl({
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
+          acpMode={acpModeState}
         />
+        {draftMode && onSelectAgentBackend ? (
+          <V4ComposerBackendSwitch
+            agentBackendId={draftAgentBackendId}
+            disabled={disabled || runtimeBlocked}
+            activeConfigPicker={activeConfigPicker}
+            onConfigPickerOpenChange={handleConfigPickerOpenChange}
+            onSelectAgentBackend={onSelectAgentBackend}
+          />
+        ) : null}
+        {!draftMode ? (
+          // 会话态后端只读标识（§16.1，2026-11-30 起 ACP / 原生统一常显）：后端是创建期
+          // 事实，不可切换。ACP 显示所选后端名（投影种子）；原生显示「ZCode 原生」，
+          // 投影缺身份时同样回退原生文案（不渲染空壳）。
+          <ControlHintTooltip
+            title={intl.formatMessage({ id: "chat.toolbar.agentBackend.sessionTooltip" })}
+          >
+            <span
+              data-testid={TID_CHAT_AGENT_BACKEND_SESSION_LABEL}
+              className="flex h-7 min-w-0 items-center gap-1 rounded-lg px-2 text-ui-base text-foreground-subtle"
+            >
+              <BotIcon className="size-4 shrink-0" />
+              <span className="inline max-w-40 truncate">
+                {sessionAgentBackend?.name ??
+                  sessionAgentBackend?.id ??
+                  intl.formatMessage({ id: "chat.toolbar.agentBackend.native" })}
+              </span>
+            </span>
+          </ControlHintTooltip>
+        ) : null}
         {sessionId && workspaceHookAdmission ? (
           <WorkspaceHookPendingIndicator
             key={JSON.stringify([sessionId, workspaceHookAdmission.bundleDigest])}
@@ -2891,9 +3244,16 @@ function ConversationComposerImpl({
       canStop,
       disabled,
       runtimeBlocked,
+      draftAgentBackendId,
       draftConfig,
+      draftMode,
+      sessionAgentBackend,
       handleConfigPickerOpenChange,
+      intl,
       isWebRemoteControl,
+      backgroundWorkOpenTarget,
+      onOpenRunningBackgroundWorks,
+      onSelectAgentBackend,
       onSwitchMode,
       provider,
       remoteSessionId,
@@ -3024,9 +3384,18 @@ function ConversationComposerImpl({
         {contextHeader ? (
           // 旧 ChatViewComposer contextHeaderContent 同款包装（workspace 菜单 + Git 分支）。
           <div className="relative z-10 p-1.5 flex min-w-0 flex-wrap items-center gap-0">
-            <ComposerSubmissionPendingContext.Provider value={updateTargetSelectionPending}>
-              {contextHeader}
-            </ComposerSubmissionPendingContext.Provider>
+            <ComposerDraftScheduleContext.Provider value={draftScheduleApi}>
+              <ComposerSubmissionPendingContext.Provider value={updateTargetSelectionPending}>
+                {contextHeader}
+              </ComposerSubmissionPendingContext.Provider>
+            </ComposerDraftScheduleContext.Provider>
+          </div>
+        ) : null}
+        {scheduleFeedbackBanner ? (
+          // 会话定时胶囊贴输入框：渲染在 surface 内、编辑器正上方（此前悬在状态行上方 48px，
+          // 与输入框脱节显得突兀）；px-3 与编辑器左缘对齐，flex 收缩保持内容宽度。
+          <div className="relative z-10 flex w-full min-w-0 items-center px-3 pb-1.5 pt-2">
+            {scheduleFeedbackBanner}
           </div>
         ) : null}
         {conversationSelectionLimitReason ? (

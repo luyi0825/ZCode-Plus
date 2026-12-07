@@ -11,6 +11,7 @@ import {
   goForward as navGoForward,
   pushAutomationsNavEntry,
   pushPluginStoreNavEntry,
+  pushTaskStatusNavEntry,
   removeTaskFromHistory,
   type AutomationsNavigationTab,
   type WorkspaceNavEntry,
@@ -83,6 +84,16 @@ export function createNavigationSlice(set: SetFn, get: GetFn) {
     taskNavPushPluginStore: (workspacePath: string, workspaceIdentity?: string) => {
       set((state) => ({
         taskNavHistory: pushPluginStoreNavEntry(
+          state.taskNavHistory,
+          workspacePath,
+          workspaceIdentity,
+        ),
+      }));
+    },
+
+    taskNavPushTaskStatus: (workspacePath: string, workspaceIdentity?: string) => {
+      set((state) => ({
+        taskNavHistory: pushTaskStatusNavEntry(
           state.taskNavHistory,
           workspacePath,
           workspaceIdentity,

@@ -2,7 +2,10 @@ import type { ConfigResult } from "@zcode/adapters/config";
 import { GEN_UI_OUTPUT_ROOT_ENV } from "@zcode/shared/node";
 import { resolveInitialModelSelection, type ModelSelectionOptions } from "@zcode/provider";
 import { resolveBashTimeoutPolicy, type AgentProfile, type AgentRuntimeConfig } from "@zcode/core";
-import { type BuiltInSubagentModelSelectionOverrides } from "@zcode/shared";
+import {
+  type BuiltInSubagentModelSelectionOverrides,
+  type BuiltInSubagentAcpOverrides,
+} from "@zcode/shared";
 import {
   type CollaborationMode,
   type HookConfigSource,
@@ -36,6 +39,7 @@ export function resolveAppRuntimeConfig(input: {
   persistedMode?: CollaborationMode;
   mcpConfiguration: Partial<McpConfigurationSnapshot>;
   builtInSubagentModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
+  builtInSubagentAcpOverrides?: BuiltInSubagentAcpOverrides;
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
   pluginRuntimeFeatures?: AgentRuntimeConfig["runtimeFeatures"];
   subagentOutputRootDir: string;
@@ -154,6 +158,10 @@ export function resolveAppRuntimeConfig(input: {
       builtInModelSelectionOverrides: {
         ...(input.builtInSubagentModelSelectionOverrides ?? {}),
         ...runtimeBuiltInModelSelectionOverrides,
+      },
+      builtInAcpOverrides: {
+        ...(input.builtInSubagentAcpOverrides ?? {}),
+        ...(options.runtimeConfig?.subagents?.builtInAcpOverrides ?? {}),
       },
       profiles: [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
     },

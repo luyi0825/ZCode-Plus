@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { isRealComputerUseProducerInstalled } from "../packages/desktop/scripts/computer-use-producer.mjs";
 import { resolveDevDesktopWindowsCuaEnv } from "./dev-desktop-cua-env.mjs";
+import { resolveDevIsolatedHomeEnv } from "./dev-isolated-home-env.mjs";
 import { withPinnedNodePath } from "./mise-toolchain-env.mjs";
 import { quoteArgsForWindowsShell } from "./spawn-command.mjs";
 
@@ -22,6 +23,8 @@ const hasComputerUseProducer = isRealComputerUseProducerInstalled({
   desktopPackageRoot: join(repoRoot, "packages", "desktop"),
 });
 const computerUseDevEnv = hasComputerUseProducer ? await resolveComputerUseDevEnv() : {};
+// dev/源码运行统一隔离存储 home，避免与本机已安装 ZCode 共用数据目录。
+const devIsolatedHomeEnv = resolveDevIsolatedHomeEnv();
 
 async function resolveComputerUseDevEnv() {
   const { DEV_HELPER_APP_NAME } = await import("@zcode/zcode-cua/broker/helperConstants");
@@ -69,6 +72,7 @@ function run(command, args) {
       env: withPinnedNodePath(
         {
           ...process.env,
+          ...devIsolatedHomeEnv,
           ZCODE_ENV: requestedEnv,
           ZCODE_DESKTOP_AGENT_BYTECODE: agentBytecode ? "1" : "0",
           ...computerUseDevEnv,

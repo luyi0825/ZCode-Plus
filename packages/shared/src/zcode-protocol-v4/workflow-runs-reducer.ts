@@ -105,6 +105,13 @@ export interface WorkflowRunProgressEnvelope {
   eventType?: string;
   payload?: Record<string, unknown>;
   actorSessionId?: string;
+  /**
+   * 这条会话事件自己的时刻（epoch ms；宿主从 `SessionEvent.timestamp` 取，不来自引擎载荷）。
+   * 节点耗时的唯一时源：`node-dispatched` / `node-executing` 落成 `startedAt`，`node-settled`
+   * 落成 `settledAt`。它不是持久化载荷的一部分——冷回放读回同一串会话事件，因此两个读面
+   * 算出的耗时逐毫秒相同；客户端时钟不参与。
+   */
+  at?: number;
 }
 
 /**
@@ -125,6 +132,7 @@ export function reduceWorkflowRunsState(
   const runId = envelope.runId;
   if (!runId || typeof envelope.eventType !== "string") return null;
   const sequence = typeof envelope.sequence === "number" ? envelope.sequence : 0;
+  const at = readEventTime(envelope.at);
   const payload = isPlainRecord(envelope.payload) ? envelope.payload : {};
 
   const prior: WorkflowRunsState = previous ?? { revision: 0, runs: [] };
@@ -146,6 +154,7 @@ export function reduceWorkflowRunsState(
     applyWorkflowRunEvent(base, envelope.eventType, payload, {
       ...(envelope.actorSessionId === undefined ? {} : { actorSessionId: envelope.actorSessionId }),
       ...(envelope.toolCallId === undefined ? {} : { toolCallId: envelope.toolCallId }),
+      ...(at === undefined ? {} : { at }),
       // 单调：迟到/重放的事件不会把水位拉回去。
       sequence: Math.max(base.lastEventSequence, sequence),
       // 被拒实例的计数器是**加出来**的，没有可去重的身份，所以只认抬过水位的事件
@@ -181,6 +190,8 @@ function applyWorkflowRunEvent(
   derived: {
     actorSessionId?: string;
     toolCallId?: string;
+    /** 会话事件的时刻；节点耗时的唯一时源（见 {@link WorkflowRunProgressEnvelope.at}）。 */
+    at?: number;
     sequence: number;
     advancesWaterMark: boolean;
     limits: WorkflowRunEntryLimits;
@@ -299,6 +310,8 @@ function applyWorkflowRunEvent(
         // 任务摘要与进度读数：node-queued 取载荷、其余事件向前携带，出生事件清掉上一世的计数。
         // 规则在同族的 workflow-runs-node-progress.ts（那里也讲了为什么必须显式携带）。
         ...carryNodeProgress(eventType, payload, previousNode),
+        // 执行起止：同样是出生事件清空、其余向前携带；时刻来自会话事件，不来自载荷。
+        ...carryNodeTimings(eventType, payload, previousNode, derived.at),
       };
       const upsertedNodes = upsertBoundedByInstance(seated.nodes, node, derived.limits.maxNodes, {
         admitNew: seating.admitNew,
@@ -594,6 +607,44 @@ function applyWorkflowRunEvent(
     default:
       return run;
   }
+}
+
+/**
+ * 这条会话事件的时刻是否可用：有限、正整数。0 是 1970 年，只可能是漏填；负值同。
+ * 读不出即整段省略耗时——绝不用「现在」顶替一个不知道的起点。
+ */
+function readEventTime(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : undefined;
+}
+
+/**
+ * 节点的执行起止（docs/dynamic-workflow/presentation.md「The run card」的 executor line）。
+ *
+ * 与 `carryNodeProgress` 同一组结构与同一套出生规则：`node-queued` 是上一世清空、这一世重置；
+ * 缓存命中的 `node-settled { cached: true }` 也是出生事件，但它**没有跑过**——只有结算没有
+ * 起点，所以两个键都不落（一个只有 settledAt 的节点会被读面算成 0 耗时，那是假话）。
+ * 起点取第一条 `node-dispatched`（老 journal 没 dispatched 时退回 `node-executing`）；结算取
+ * `node-settled`。其余生命周期事件显式向前携带，否则下一次相位跃迁会把刚落下的戳擦掉。
+ */
+function carryNodeTimings(
+  eventType: string,
+  payload: Record<string, unknown>,
+  previousNode: WorkflowRunNode | undefined,
+  at: number | undefined,
+): Pick<WorkflowRunNode, "startedAt" | "settledAt"> {
+  if (eventType === "node-settled" && payload.cached === true) return {};
+  if (eventType === "node-queued") return {};
+  const startedAt =
+    previousNode?.startedAt ??
+    (eventType === "node-dispatched" || eventType === "node-executing" ? at : undefined);
+  const settledAt =
+    eventType === "node-settled" ? (at ?? previousNode?.settledAt) : previousNode?.settledAt;
+  return {
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(settledAt === undefined ? {} : { settledAt }),
+  };
 }
 
 /**

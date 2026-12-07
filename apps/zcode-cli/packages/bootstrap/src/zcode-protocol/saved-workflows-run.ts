@@ -22,6 +22,7 @@ import {
   savedWorkflowExists,
   savedWorkflowPath,
   savedWorkflowRoot,
+  type ResolvedDeclarativeWorkflow,
   type ResolvedSavedWorkflow,
 } from "@zcode/core";
 import {
@@ -66,7 +67,21 @@ function boundedDiagnostics(
 }
 
 /** 解析结果 → 协议 entry（与 `workflows/list` 的行同形，不含脚本正文）。 */
-function entryOf(resolved: ResolvedSavedWorkflow): ZCodeSavedWorkflowEntry {
+function entryOf(
+  resolved: ResolvedSavedWorkflow | ResolvedDeclarativeWorkflow,
+): ZCodeSavedWorkflowEntry {
+  if (resolved.kind === "declarative") {
+    return {
+      name: resolved.name,
+      description: resolved.definition.description,
+      ...(resolved.definition.whenToUse === undefined
+        ? {}
+        : { whenToUse: resolved.definition.whenToUse }),
+      scope: resolved.scope,
+      path: resolved.path,
+      kind: "declarative",
+    };
+  }
   return {
     name: resolved.name,
     description: resolved.meta.description,
@@ -183,7 +198,8 @@ export async function findSavedWorkflowForRunOp(
       const listed = listSavedWorkflows({ cwd, scope });
       for (const entry of listed.entries.slice(0, SCRIPT_MATCH_SCAN_LIMIT)) {
         const resolved = resolveSavedWorkflow({ cwd, name: entry.name, scope });
-        if (resolved.ok && resolved.script === script) {
+        // 声明式档的正文是 YAML 定义而非脚本，逐字节比对不适用；它经规则 3（名字）归属。
+        if (resolved.ok && resolved.kind === "script" && resolved.script === script) {
           return { entry: entryOf(resolved), match: "script", ...runArgs };
         }
       }

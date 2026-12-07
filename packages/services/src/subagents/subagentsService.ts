@@ -2,12 +2,17 @@
 import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  ACP_AGENT_CATALOG,
   createAgentStateId,
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   ZCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   modelSelectionSchema,
+  normalizeBuiltInAcpOverrides,
+  normalizePluginAcpOverrides,
+  acpSubagentBackendSelectionSchema,
+  type AcpResolvedBackend,
   type SubagentRuntimeConfig,
   type AgentCreateParams,
   type AgentDeleteParams,
@@ -19,8 +24,12 @@ import {
   type AgentsListResult,
   type BuiltInSubagentModelOverrideParams,
   type BuiltInSubagentModelSelectionOverrides,
+  type BuiltInSubagentAcpOverrideParams,
+  type BuiltInSubagentAcpOverrides,
   type PluginSubagentModelOverrideParams,
   type PluginSubagentModelSelectionOverrides,
+  type PluginSubagentAcpOverrideParams,
+  type PluginSubagentAcpOverrides,
   type SubAgentConfig,
   type SubagentsListMode,
   type ZCodeProvider,
@@ -45,12 +54,19 @@ import {
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 
 import { createSubagentRuntimeConfigCache } from "./subagentRuntimeConfig.js";
+import {
+  resolveAcpAgentBackend,
+  listDisabledAcpAgentIds,
+  listCustomAcpAgents,
+} from "../zcode-agent/acpAgentRegistry.js";
 
 const subagentLogger = createServiceLogger("subagents");
 
 interface AgentsStateFile {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
+  builtInAcpOverrides?: BuiltInSubagentAcpOverrides;
+  pluginAgentAcpOverrides?: PluginSubagentAcpOverrides;
   disabledAgentIds: string[];
   // 仅供旧版本回滚保留；新版存在选择字段后，禁止再从这两个字段恢复覆盖。
   builtInModelOverrides?: unknown;
@@ -92,9 +108,12 @@ const PLUGIN_MANIFEST_PATHS = [
 
 function createBuiltInAgents(
   modelSelectionOverrides: BuiltInSubagentModelSelectionOverrides = {},
+  acpOverrides: BuiltInSubagentAcpOverrides = {},
 ): AgentSummary[] {
   const generalPurposeOverride = modelSelectionOverrides["general-purpose"];
   const exploreOverride = modelSelectionOverrides.Explore;
+  const generalPurposeAcp = acpOverrides["general-purpose"];
+  const exploreAcp = acpOverrides.Explore;
   return [
     {
       id: createAgentStateId({
@@ -110,6 +129,9 @@ function createBuiltInAgents(
       injectAgentsMd: true,
       modelSelection: generalPurposeOverride,
       modelSelectionOverride: generalPurposeOverride,
+      ...(generalPurposeAcp
+        ? { agentBackend: generalPurposeAcp, agentBackendOverride: generalPurposeAcp }
+        : {}),
       systemPrompt: "",
       tools: ["*"],
       path: "built-in:general-purpose",
@@ -130,6 +152,7 @@ function createBuiltInAgents(
       injectAgentsMd: false,
       modelSelection: exploreOverride,
       modelSelectionOverride: exploreOverride,
+      ...(exploreAcp ? { agentBackend: exploreAcp, agentBackendOverride: exploreAcp } : {}),
       systemPrompt: "",
       tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
       path: "built-in:Explore",
@@ -169,6 +192,8 @@ async function readAgentStateAtPath(stateFile: string): Promise<AgentsStateFile>
     const parsed = JSON.parse(raw) as {
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
+      builtInAcpOverrides?: unknown;
+      pluginAgentAcpOverrides?: unknown;
       builtInModelOverrides?: unknown;
       builtInThoughtLevelOverrides?: unknown;
       disabledAgentIds?: unknown;
@@ -180,6 +205,8 @@ async function readAgentStateAtPath(stateFile: string): Promise<AgentsStateFile>
       pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
         parsed.pluginAgentModelSelectionOverrides,
       ),
+      builtInAcpOverrides: normalizeBuiltInAcpOverrides(parsed.builtInAcpOverrides),
+      pluginAgentAcpOverrides: normalizePluginAcpOverrides(parsed.pluginAgentAcpOverrides),
       disabledAgentIds: Array.isArray(parsed.disabledAgentIds)
         ? parsed.disabledAgentIds.filter(
             (id): id is string => typeof id === "string" && id.trim().length > 0,
@@ -530,11 +557,14 @@ function collectPluginAgentRoots(rootPath: string, manifestAgents: unknown): str
 
 function applyPluginAgentOverrides(agent: AgentSummary, state: AgentsStateFile): AgentSummary {
   const override = state.pluginAgentModelSelectionOverrides[agent.id];
+  const acpOverride = state.pluginAgentAcpOverrides?.[agent.id];
   // 插件文件只提供默认值；覆盖替换整份选择，不能混入原模型的档位。
   return {
     ...agent,
     defaultModelSelection: agent.modelSelection,
+    defaultAgentBackend: agent.agentBackend,
     ...(override ? { modelSelection: override, modelSelectionOverride: override } : {}),
+    ...(acpOverride ? { agentBackend: acpOverride, agentBackendOverride: acpOverride } : {}),
   };
 }
 
@@ -553,6 +583,47 @@ export function normalizeBuiltInSelectionOverrides(
   if (generalPurpose) result["general-purpose"] = generalPurpose;
   if (explore) result.Explore = explore;
   return result;
+}
+
+async function withResolvedAcpBackends(
+  snapshot: SubagentRuntimeConfig,
+): Promise<SubagentRuntimeConfig> {
+  if (snapshot.kind !== "ready") return snapshot;
+  // 工作流步骤可以临时选择任意 ACP，不要求它已被某个子智能体 profile 引用。
+  // Host 快照因此携带全部已启用的内置/自定义后端，CLI 才能为 workflow actor 解析启动配置。
+  const backendIds = new Set<string>(ACP_AGENT_CATALOG.map((agent) => agent.id));
+  for (const agent of await listCustomAcpAgents()) backendIds.add(agent.id);
+  for (const profile of snapshot.profiles) {
+    if (profile.agentBackend) backendIds.add(profile.agentBackend.backendId);
+  }
+  for (const override of Object.values(snapshot.builtInAcpOverrides ?? {})) {
+    if (override) backendIds.add(override.backendId);
+  }
+  for (const override of Object.values(snapshot.pluginAgentAcpOverrides ?? {})) {
+    if (override) backendIds.add(override.backendId);
+  }
+  const disabledIds = new Set(await listDisabledAcpAgentIds());
+  const acpBackends: Record<string, AcpResolvedBackend> = {};
+  for (const backendId of backendIds) {
+    if (disabledIds.has(backendId)) {
+      subagentLogger.warn(undefined, "ACP 子智能体后端已停用", { backendId });
+      continue;
+    }
+    const resolved = await resolveAcpAgentBackend(backendId);
+    if (!resolved) {
+      subagentLogger.warn(undefined, "ACP 子智能体后端无法解析", { backendId });
+      continue;
+    }
+    acpBackends[backendId] = {
+      kind: "acp",
+      command: resolved.command,
+      ...(resolved.args ? { args: resolved.args } : {}),
+      ...(resolved.env ? { env: resolved.env } : {}),
+      displayName: resolved.displayName,
+      id: resolved.id ?? backendId,
+    };
+  }
+  return { ...snapshot, acpBackends };
 }
 
 export function createSubagentsService(options?: SubagentsServiceOptions): ISubagentsService & {
@@ -593,7 +664,11 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     });
   }
   const service = {
-    readRuntimeConfig: runtimeConfig.read,
+    readRuntimeConfig: async (workspace: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+    }): Promise<SubagentRuntimeConfig> =>
+      withResolvedAcpBackends(await runtimeConfig.read(workspace)),
     disposeAll() {
       disposed = true;
       runtimeConfig.dispose();
@@ -631,7 +706,10 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           });
       }
       const state = await readAgentStateFile(storageOptions);
-      const builtInAgents = createBuiltInAgents(state.builtInModelSelectionOverrides);
+      const builtInAgents = createBuiltInAgents(
+        state.builtInModelSelectionOverrides,
+        state.builtInAcpOverrides,
+      );
       const fileAgents = await discoverFileAgents({
         diagnostics,
         includeUserAgents: capability.userScopeAvailable,
@@ -731,6 +809,34 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         );
       };
       await mutate(runUpdate);
+    },
+
+    async setBuiltInAcpOverride(params: BuiltInSubagentAcpOverrideParams): Promise<void> {
+      const agentBackend = params.agentBackend
+        ? acpSubagentBackendSelectionSchema.parse(params.agentBackend)
+        : undefined;
+      await mutate(async () => {
+        const state = await readAgentStateFile(storageOptions);
+        const overrides = { ...state.builtInAcpOverrides };
+        if (agentBackend) overrides[params.agentName] = agentBackend;
+        else delete overrides[params.agentName];
+        await writeAgentStateFile({ ...state, builtInAcpOverrides: overrides }, storageOptions);
+      });
+    },
+
+    async setPluginAgentAcpOverride(params: PluginSubagentAcpOverrideParams): Promise<void> {
+      if (!params.agentId.startsWith("plugin:") || params.agentId.trim() !== params.agentId)
+        throw new Error("无效插件 Subagent 身份");
+      const agentBackend = params.agentBackend
+        ? acpSubagentBackendSelectionSchema.parse(params.agentBackend)
+        : undefined;
+      await mutate(async () => {
+        const state = await readAgentStateFile(storageOptions);
+        const overrides = { ...state.pluginAgentAcpOverrides };
+        if (agentBackend) overrides[params.agentId] = agentBackend;
+        else delete overrides[params.agentId];
+        await writeAgentStateFile({ ...state, pluginAgentAcpOverrides: overrides }, storageOptions);
+      });
     },
 
     async getPrimaryUserAgentsDirectory(_params: { provider: ZCodeProvider }): Promise<{

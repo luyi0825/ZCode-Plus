@@ -100,6 +100,8 @@ export interface E2EModelProviderSnapshot {
     openai?: string;
     paths?: Partial<Record<E2EProviderKind, string>>;
   };
+  /** 供应商自定义请求头（docs/model-provider-custom-headers.md）。 */
+  headers?: Record<string, string>;
   id: string;
   models: E2EProviderModelSnapshot[];
   name: string;
@@ -793,6 +795,7 @@ function convertPersonalProviderConfig(
         baseURL: provider.api?.baseUrl?.trim() || "",
         paths: { [kind]: "" },
       },
+      ...(provider.api?.headers ? { headers: { ...provider.api.headers } } : {}),
       apiFormat: provider.api?.type ?? "openai-chat-completions",
       apiKeyRequired: true,
       // 套餐手动 Key 同样是 API Key；仅识别普通类型会把已保存凭据误报为空。

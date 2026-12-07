@@ -14,16 +14,17 @@ card, notifications and the script transcript are
 A workflow is drawn as one horizontal **timeline**: a rail, with the script's phases as
 **stations** on it, the subagents of each phase as **pills** hanging under their station,
 and the control-flow edges that skip or loop as **arcs** in the air above the rail. Phases
-whose subagents run at the same time stand on parallel **tracks** between a fork and a
-merge. The same timeline appears in three places, and all three build it with one pure
-function,
+whose subagents run at the same time stack in one **column**, joined by a vertical **spine**,
+entering and leaving the main line at its first and last member. The run card under the turn
+reads the same model vertically as a phase digest (see "The run card"); every surface builds
+it with one pure function,
 `buildWorkflowTimeline(graph, run)` (`packages/ui/src/components/workflow-timeline/timeline-model.ts`):
 
 | Surface | What it draws | Run data |
 |---|---|---|
 | The `CreateWorkflow` and `AmendWorkflow` tool rows in the chat | while the model is still writing: the phase line alone, written out by a pen; after that a one-line summary | none |
 | The confirmation window | the full timeline, static, above the collapsed script | none |
-| The run card under the turn (`WorkflowRunDigest`) | the timeline, live: lamps, pills and ink follow the run | `workflowRuns` |
+| The run card under the turn (`WorkflowRunDigest`) | the same model read vertically as a compact phase digest: phases top to bottom, parallel bands bracketed, pills inline; long runs windowed | `workflowRuns` |
 | The run side pane | the same model read vertically as a **spine**: one section per phase, pills as rows, questions under their asker, artifacts at the bottom | `workflowRuns` |
 
 The timeline changes shape during a run in exactly one way: at a **fill**, when the main
@@ -298,7 +299,10 @@ tracks of one band is not drawn; the fork and the merge already say the two run 
 
 A track's `entry` is the ink of its fork, or, with no `pred`, strong iff its first member is
 visited; its `exit` is the ink of its merge, or, with no `join`, strong iff its last member
-is visited. The spine inks the branches of its fork and merge rows from those two.
+is visited. The spine inks the branches of its fork and merge rows from those two. The model
+is rendering-agnostic: the horizontal timeline draws a band as one column ("Bands on the
+horizontal timeline") while the sidebar keeps the track vocabulary ("The sidebar run line");
+the run card reads the same model vertically as a phase digest ("The run card").
 
 **Edges with bands.** A band is one node to an edge. For a folded edge `(f, t)`, with `B(x)`
 the band of `x`:
@@ -539,8 +543,7 @@ one SVG layer for the arcs. There is no canvas library.
 | `TERMINAL_PITCH` | 10 | distance between two arc terminals on one lamp |
 | `PILL_HEIGHT` / `PILL_GAP` | 32 / 6 | |
 | `PILL_STAGGER_MS` | 30 | delay between pills landing |
-| `PLATFORM_ROW` | 24 | height of the caption row; only a banded timeline has one |
-| `CAPTION_X` | 12 | a caption's left edge from its station's left edge |
+| `SPINE_X` | 12 | the column spine's x, left of the member lamps' column |
 | `TAIL` / `STUB` | 4 / 6 | the main line's tail before a band with no `pred`, its stub after one with no `join` |
 
 `ARC_BASE` must leave room after the 8px corner radius for a downward run long enough to
@@ -548,17 +551,17 @@ hold the 5.25px arrowhead; at 16 the last segment pointed up by a pixel and the 
 vanished.
 
 **The rows.** `timelineLayout(arcs, bands)` lays the picture out from the top down and is
-pure, so `timelineHeight(model)` can be had without rendering: the run card animates its
-frame between two of these values. There are `R` track rows, 1 without bands and otherwise
-the largest track count of any band, at least 2. For each track from the top down the layout
-leaves that track's **air** — 6px for the top row when that air holds no lanes, 0 for the
-others when theirs holds none, else `8 + 26 − 12 + 14 × (lanes − 1)` counted over the arcs of
-that air alone — and then a 24px row with the rail down its middle. The main line is
-therefore the bottom row. After the rows comes the platform row, 24px, only when there is a
-band; then 8px, the tallest pill column, and 8px for the scrollbar. The whole rail shifts
-right by an **inset** of 12px when a band starts at station 0, so that the fork has somewhere
-to stand. Without a band `R` is 1, there is no platform row, and the arithmetic is the old
-arc air + 24 + 8 + pills + 8 to the pixel.
+pure, so `timelineHeight(model)` can be had without rendering: the horizontal timeline
+(confirmation window and tool rows) animates its frame between two of these values. With
+bands there are no track rows: one arc air above the main line — 6px when that air holds no
+lanes, else `8 + 26 − 12 + 14 × (lanes − 1)` — then the 24px main-line row. A band column
+hangs below the main line, its members stacking head-over-pills in declared order, and the
+timeline clears the tallest column (heads plus every member's pills); serial stations' pills
+hang under the main line as before. Then 8px for the scrollbar. The whole rail shifts right
+by an **inset** of 12px when a band starts at station 0, so that the spine has somewhere to
+stand. Without a band the arithmetic is the old arc air + 24 + 8 + pills + 8 to the pixel;
+with bands the platform row is gone — every head stands on or directly below its own
+lamp — and the air above the main line is always the top air.
 
 ### The station head
 
@@ -643,8 +646,8 @@ here — so the motion belongs to the lamp; anything travelling the edge reads a
 on its way between two phases, which is the one thing it does not mean. The edge is given
 light instead: the lamp's own colour, brightest where it meets the lamp and fading toward
 where control came from, as if the lamp lit the way it came in. On a rail that light is the
-gradient above; on an arc, on a band's fork and merge curves, and on the spine's curves, it
-is one `wf-lit` path laid over the base path (`MarchLight`, `WorkflowMarchLight.tsx`): 1.5px,
+gradient above; on an arc and on a band's exit bracket it is one `wf-lit` path laid over the
+base path (`MarchLight`, `WorkflowMarchLight.tsx`): 1.5px,
 round caps, stroked with a `userSpaceOnUse` linear gradient from the path's first point to
 its last, warning at zero opacity at the first point and full warning from 80% on. The
 gradient runs along x, which is what these paths do but for two short risers.
@@ -671,56 +674,50 @@ Motion is allowed here and nowhere else on an edge. A march edge must not move b
 motion along it reads as "control on its way between two phases", which a march edge never
 means; a flowing stream means exactly that — items are travelling from one stage to the
 next right now — so its chevrons move, and only they do. Why chevrons: the ledge's stubs,
-the sidebar's twin segment and the leaders already use doubled and dotted lines; a chevron is
+the sidebar's twin segment already use doubled and dotted lines; a chevron is
 the one mark that says direction without an arrowhead and reads in monochrome at 1px. Three,
 not a row along the whole rail: the rail stays a rail and the chevrons stay a label.
 
-### Bands on the card
+### Bands on the horizontal timeline
 
-Without a band nothing above changes. With one, the rails move into the SVG layer beside the
-arcs, because a fork and a merge are curves and a border cannot draw them.
+The confirmation window and the static tool row draw the horizontal timeline; the run card
+reads the same model vertically as a phase digest ("The run card"), so the band-column
+geometry below belongs to those horizontal surfaces only. Without a band nothing above
+changes. With one, the band renders as a **column**: its members
+stack vertically in declared order, each member a head directly above its own pills, exactly
+the anatomy of a station outside a band. The first member's head stands on the main-line row;
+the rest hang below it. A band occupies one station slot — columns advance in x like single
+stations, `STATION_PITCH` apart — so the platform row and the dotted leaders are retired: no
+head is ever separated from its lamp.
 
-The main line is the bottom row, directly above the platform row, and branch tracks stack
-above it. Lamps stay DOM spans — the status classes, the halo and the beat live in CSS
-— absolutely positioned on their own track's row at their station's left edge + 17. The
-station heads move to the platform row at their station's left edge + `CAPTION_X`, 156px
-wide, keeping their name, their metadata and their `<button>`-or-`<span>` semantics. A branch
-phase gets a **leader** joining its lamp to its caption: 1px, dotted 1 on 2 with round caps,
-in the trace colour, from 7px below the lamp to 10px above the caption row's centre line. A
-main-line phase has none, its caption already standing under its lamp. Leaders and lamps fold
-with their station.
+The **spine** joins the members: a 1px `foreground-subtlest` vertical at `SPINE_X` (12px left
+of the column's station edge, where `MARK_X` puts the lamps), from the first member's lamp row
+down to the last member's row. Each member's lamp meets the spine with an 8px horizontal stub.
+The spine never marches — it says "these run together", not "control went this way" — and its
+ink is `strong` when any member is visited, else `faint`. The model still emits the fork,
+merge and twin rails; the horizontal timeline draws the plain and stream ones and lets the
+spine stand for the rest.
 
-A band forks at `forkX`, 16px before its first station's left edge, or at 4px when the band
-starts at station 0. Branch track `t` leaves the main line 8px earlier for each track above
-the first, rises to its own row through two 8px quarter-rounds, and runs on to 8px before its
-first lamp. A band merges at `mergeX`, 10px before the join's left edge, or 6px past the last
-station's slot when there is no join; branch track `t` turns down 8px earlier for each track
-below the top one and lands back on the main line, the mirror of the fork. Without a `pred`
-the main line grows a 4px `TAIL` before the fork point; without a `join` a 6px `STUB` after
-the merge point. The model has no rail for the branch curves of such a band, so they are
-drawn from the tracks' `entry` and `exit` ink.
-
-A rail inside one track is a straight segment from lamp + 8 to lamp − 8 on that track's row;
-a stream rail on a track is that segment with the chevron gap in it.
-The main row's rails run through the fork and the merge points, so the main line reads as one
-straight line; a plain rail whose two ends lie in different bands is that line's piece
-between the first band's merge point and the second's fork point. A marching rail is lit
+Control enters and leaves on the main line. The rail from `pred` runs straight into the first
+member's lamp on the main-line row, a plain rail and `march`-eligible like any rail. The exit
+leaves the last member's lamp: a short horizontal stub to the column's right edge, one 8px
+quarter-round up to the main-line row, and the plain rail on to `join` — the column as a whole
+rejoins, one compact bracket where the fork and merge curves used to stand. Without a `pred`
+the main line grows a 4px `TAIL` before the column; without a `join` a 6px `STUB` after the
+bracket, on the main-line row. A rail whose two ends lie in different bands is the main-row
+piece between the first band's exit bracket and the second's entry. A marching rail is lit
 along its own path by the same component the arcs use.
 
-An arc crosses at its lane's height in its air, but takes off from its source's own row and
-lands on its target's own row. A source inside a band takes off from the merge point on the
-main line, 3px above it; a target inside a band is landed on at the fork point on the main
-line, 4px above it. A station takes off 7px above its lamp's row and is landed on 9px above
-it. A band-level arc therefore passes the branch rows on its way up and down, in the columns
-those rows leave empty. An arc leaving a band rises along the merge column itself, so its
-riser overlaps the top track's merge vertical; that is the reading intended, the loop leaving
-from where the strands met. A lamp's terminals still take slots (see "Rails and arcs"); the fork
-and merge points take none, and the arcs re-rooted there do not count toward the slots of the
-station whose index they carry. A fork is a point and not a row of lamps: only landings meet
-it and only takeoffs leave a merge, so risers sharing one of those columns never stand over an
-arrowhead.
+An arc crosses at its lane's height in the single air above the main line, taking off from its
+source's own row and landing on its target's own row — for a band endpoint the model re-roots
+to the band's first or last station, and the horizontal timeline draws that re-rooted arc at
+the entry or the exit bracket, 3px above the row for a takeoff and 4px for a landing. A
+station outside a band takes off 7px above its lamp's row and is landed on 9px above it. The
+single air is enough: nothing flies below the main line, so no arc ever crosses a column. A
+lamp's terminals still take slots (see "Rails and arcs"); the spine and the brackets take
+none.
 
-A collapsed card keeps the tracks and the platform row and drops only the pills.
+A collapsed tool row keeps the columns and drops only the pills.
 
 ### The pill
 
@@ -1088,7 +1085,7 @@ card — it names a run it neither started nor resumed, and that run's card is a
 transcript where it was launched ("Joining cards to runs").
 
 On the v4 host the joined row is intercepted before the renderer and replaced by the
-summary, because the run card under the turn already draws the live timeline; the
+summary, because the run card under the turn already draws the live phase digest; the
 renderer's own live card remains only for older hosts. The join is by `toolCallId`: the run
 state carries the tool call that started it, and a row whose tool call has a run gets the
 open callback. Rows for `ResumeWorkflowRun` join by run id and render a one-line compact
@@ -1301,7 +1298,13 @@ is pending or running and "{n} phases · {m} agents" after (agents = the larger 
 actor count and the graph's agent lanes), with the **subagent model name** appended as a last
 segment when the run chose one ("{n} phases · {m} agents working · GLM-5.3-Flash") in the same
 dim text, no chip and no prefix, the reasoning level and the canonical string in the detail's
-tooltip; then the **Configure** icon button (sliders, `icon-md` ghost, tooltip "Configure
+tooltip. The run card appends **the run's spent tokens** as the last segment ("· 42.1k tokens"),
+read once from `run.usage.spentTokens` and formatted compactly (`formatWorkflowTokenCount`):
+it is the whole run's spend, not a phase's, and it moves while the run runs. A run that has
+spent nothing does not say "0 tokens" — the segment appears with its first spend. The protocol
+carries no per-actor or per-phase token count, so the card never attributes tokens to a row;
+the static tool row and the share card keep counts only and do not show this segment. Then
+the **Configure** icon button (sliders, `icon-md` ghost, tooltip "Configure
 workflow" / 「配置工作流」) when the run can be configured (`docs/dynamic-workflow/launch.md`,
 "Which runs can be configured"), which opens the settings popover under it (see "The settings
 popover"); then one of **Resume run** (when the run state
@@ -1345,24 +1348,67 @@ Both facts still travel in the v4 run state (`resumedFrom`, `supersededBy`), fed
 projection from the `run-started` and `run-settled` progress payloads, so the pane can show
 them; a run outside the projection window shows neither.
 
-The card is expanded by default. When it has a rail, the whole card is a toggle: a click on
-blank space, or Enter/Space with focus, collapses it to header plus phase line (pills
-stripped, stations, arcs and ink kept as a progress overview); clicks on buttons, links,
-form controls and `[role=button]` descendants belong to them. The timeline is built only
-when both the graph and the live run state exist, since a graph with no run would draw a
-finished run as never started. Its stations are not buttons here (they bubble to the
-toggle), pills open transcripts, and the "{n} more" row opens the run pane landed on its
-station (`onOpenRun({ phaseId })`); `⤢` and the chip open the whole run. Below the
-timeline, in both states, an artifact strip shows up to three artifact pills and `+N`
+The card is expanded by default. Its body reads the same `buildWorkflowTimeline` model
+**vertically**, as a compact phase digest: one row per phase from top to bottom, a
+continuous rail through the row lamps. Phases that belong to one parallel band share a
+dashed bracket and are stacked in declaration order; serial phases follow one another
+directly. Subagent pills sit inline on the row, at most three, then a `{n} more` door that
+opens the run pane landed on that phase. Each pill is the **executor's line**, answering who,
+on what model, for how long: the subagent's display name, its model, and the work's elapsed
+time (`12s`, `5m 10s`), separated by `·`. A pill whose display name repeats the phase name
+(the common case in a declarative workflow, where the executor of a step is the step itself)
+does not say it a second time — the row's own label already answers "who", so the pill carries
+only the model and the duration. A pill whose name differs keeps that name; a script /
+unresolved lane always keeps its name, because there the name says what runs here, not who.
+The model is the actor's own
+(`actor.model`, resolved through `describeWorkflowSubagentModel`) when its persona named one,
+else the run's subagent model, else the localized session-model word ("会话模型" / "Session
+model"); a script / unresolved lane shows no model because it is not an agent. The duration
+spans that pill's nodes: the earliest `startedAt` to the latest `settledAt`, with `startedAt`
+stamped from the first `node-dispatched` (falling back to `node-executing`) and `settledAt` from
+`node-settled`, both taken from the session event's own timestamp — no client clock and no
+guessed start. A running node keeps adding to its elapsed time once a second while the card is
+live; a node that has not dispatched, or whose ask was served from cache without running, shows
+no duration at all rather than `0s`. The tooltip carries the full display name, the full task
+head (`instructionsHead`) and the model's canonical string, and the accessible name still opens
+"the subagent's transcript". The horizontal rail and the arcs live only in the confirmation
+window and the static tool row; the side pane keeps its vertical spine. All surfaces still build
+from the one model, so a run never has two sources of truth.
+
+**Windowing.** A long workflow must not grow the card without bound. When the model has at
+most eight stations, every station is rendered. Above eight, the card renders a **window**
+around the activity: the group (a band, or a single station) containing the first running
+station, else the first failed station, else the first waiting hole, else the last visited
+group, else the first group; one group before and one after it; plus every group that
+contains a running, failed or waiting-hole station. Hidden groups collapse into summary
+rows — earlier, middle and later gaps each read "{count} phases earlier / in between /
+later" and open the run pane landed on the first hidden station. The focus group is always
+expanded, all of its members visible; failures and waiting holes are never hidden, so a
+failure far from the live edge still surfaces. A station holding more than three pills shows three plus
+the `{n} more` door. A fill that wrote stations keeps its **head**: one row with the pen
+mark and the hole's name immediately before the first visible station it wrote, opening the
+run pane landed on that station; the horizontal fill frames and their hover highlight stay
+confirmation-window / tool-row presentation. The card height is therefore bounded by the
+window, not by the workflow's length.
+
+When the card has rows, the whole card remains a toggle: a click on blank space, or
+Enter/Space with focus, collapses it to the header only (no phase rows); clicks on buttons,
+links, form controls and `[role=button]` descendants belong to them. The phase list is built
+only when both the graph and the live run state exist, since a graph with no run would draw
+a finished run as never started. Phase rows are buttons that open the run pane landed on
+their station (`onOpenRun({ phaseId })`) when the host provides that callback; without it
+they bubble to the card toggle. Pills open transcripts; the "{n} more" door opens the pane
+landed on its station. `⤢` and the chip open the whole run. Below the phase list, in both
+states, an artifact strip shows up to three artifact pills and `+N`
 (see `docs/dynamic-workflow/authoring.md` for artifacts); a pill opens its artifact, an
 HTML one straight in the browser tab. A `truncated` run whose node table lists fewer
 instances than the run has (`nodes.length` below the real step count; `truncated` alone is
-not enough, the small collections set it too) grows one subtle line under the timeline,
+not enough, the small collections set it too) grows one subtle line under the phase list,
 "Details shown for {shown} of {total} steps" / 「仅展示 {shown}/{total} 步的详情」, where
 {shown} is the instances the key lists and {total} the run's real step count: the counts
 above it are already the real ones, and the line says that the per-step detail, not the
-run, stopped at the bound. The line belongs to the timeline: the header-only card below has
-no counts for it to qualify and does not carry it. When the run is in the
+run, stopped at the bound. The line belongs to the phase list: the header-only card below
+has no counts for it to qualify and does not carry it. When the run is in the
 projection but the graph is not in the visible row window, the card is a single header line
 with no rail, no detail and no toggle; when the run has been evicted from the projection
 there is no card.
@@ -2100,10 +2146,14 @@ fields ride the event like the names.
   a false chain `A → B → writer` — the picture the parallel-phases work removed — and a plain
   rail between two stages claims the second ran after the first. Stream edges give the same
   line for every pipeline and leave independent futures a band.
-- **Keeping the band and joining its stages with diagonal stream connectors.** Honest about
-  concurrency, but it keeps every cost of a band of single-station strands: one row per stage,
-  most of it empty line, the forks and merges bunched at the card's edges, the ledge folding
-  branch tracks, and the diagonals crossing the leaders.
+- **Keeping the band's horizontal track rows, and joining its stages with diagonal stream
+  connectors.** The diagonals were honest about concurrency but kept every cost of a band of
+  single-station strands: one row per stage, most of it empty line, the forks and merges
+  bunched at the card's edges, and the diagonals crossing the leaders. The horizontal band
+  itself was retired on 2026-12-02 for the same costs — the horizontal timeline now renders a
+  band in one station slot, as a column ("Bands on the horizontal timeline"), and the run
+  card reads it vertically as a phase digest ("The run card") — and the ledge folding branch
+  tracks went with it.
 - **Moving dashes instead of chevrons on a stream rail.** Reads as motion from afar, but it is
   the look the march edge retired, and at rest a dashed rail is indistinguishable from the
   leaders and the sidebar's twin segment.
@@ -2149,9 +2199,10 @@ fields ride the event like the names.
   lamp. The terminal slots are the landing spread the card already had, given to takeoffs too.
 - **A siding for a parallel phase** (the second phase on a short twin rail beside the first)
   and **span bars** (a Gantt row per phase, length by duration): the siding says "beside"
-  without saying where control rejoins, and bars need a clock the projection does not have. A
-  fork and a merge say both, in the vocabulary the timeline already speaks. The siding
-  survives only on the ledge and in the sidebar, where a fork does not fit in 6px.
+  without saying where control rejoins, and bars need a clock the projection does not have.
+  The column's spine says both — members stack beside each other and the entry and exit stubs
+  say where control rejoins (2026-12-02: the column replaced the fork-and-merge tracks). The
+  siding survives on the ledge and in the sidebar, where a spine does not fit in 6px.
 - **Drawing the `A → B` "next" edge inside a band**: the fork already says control passed
   through both, and an arrow between two parallel phases reads as "B runs after A", which is
   the one thing it does not mean.

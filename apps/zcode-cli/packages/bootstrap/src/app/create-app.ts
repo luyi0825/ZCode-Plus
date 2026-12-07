@@ -52,8 +52,12 @@ import {
   SessionEventType,
   type ExecutionShellSelection,
   type MessageId,
+  type AcpChildExecutor,
 } from "@zcode/contracts";
 import { isRemoteWorkspaceIdentity, resolveZCodeRuntimeEnv } from "@zcode/shared";
+import type { SubagentRuntimeConfig } from "@zcode/shared";
+import type { AcpAgentBackendConfig } from "./acp/contract.js";
+import { createAcpWorkflowActorRuntime } from "./workflow-acp-actor-runtime.js";
 import {
   ZCODE_ATTACHMENT_FAULT_CODES,
   ZCodeAttachmentFaultError,
@@ -107,7 +111,7 @@ import { getWorkflowConcurrencyGovernor } from "./workflow-concurrency-governor.
 import { createDynamicWorkflowSnippetService } from "./dynamic-workflow-snippet-service.js";
 import { createModelCatalogPort } from "./model-catalog-port.js";
 import { createDynamicWorkflowRunProgressSink } from "./dynamic-workflow-run-progress-sink.js";
-import { createScriptWorkflowAgentRuntime } from "./script-workflow-child-runtime.js";
+import { createScriptWorkflowAgentRuntime as createNativeWorkflowActorRuntime } from "./script-workflow-child-runtime.js";
 import { workflowActorModelPolicy } from "./workflow-actor-model.js";
 import {
   workflowActorInteractionDescription,
@@ -181,6 +185,14 @@ function decodePromptAttachmentDataUrl(
 }
 
 export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp> {
+  // ACP 分支早于原生初始化，Protocol 未显式传 logger 时必须在此补齐，否则子智能体 MCP 会被静默关闭。
+  const loggerFactory = options.loggerFactory ?? createNodeLoggerFactory({ env: options.env });
+  // ACP 会话后端（docs/acp-agent-backend.md §12.1）：外部 agent 自管模型与执行，
+  // 不需要 Provider Registry/原生 Core loop；必须在 Registry 门禁之前分支。
+  if (options.agentBackend?.kind === "acp") {
+    const { createAcpApp } = await import("./acp/app.js");
+    return createAcpApp({ ...options, loggerFactory });
+  }
   if (!options?.providerRegistry) {
     throw new Error("createZCodeApp requires a Provider Registry");
   }
@@ -211,7 +223,6 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     }),
     options,
   );
-  const loggerFactory = options.loggerFactory ?? createNodeLoggerFactory({ env: options.env });
   const logger = loggerFactory.createLogger("zcode").child({
     ...traceContextToLogContext(traceContext),
     module: "bootstrap",
@@ -262,6 +273,15 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       signal: new AbortController().signal,
       traceContext,
     });
+    const acpBackends = new Map<string, AcpAgentBackendConfig>();
+    const updateAcpBackends = (snapshot: SubagentRuntimeConfig | undefined) => {
+      acpBackends.clear();
+      if (snapshot?.kind !== "ready") return;
+      for (const [backendId, config] of Object.entries(snapshot.acpBackends ?? {})) {
+        acpBackends.set(backendId, config);
+      }
+    };
+    updateAcpBackends(hostSubagentSnapshot);
     const zcodeSubagentProfileOutcome = hostSubagentSnapshot
       ? subagentProfilesFromSnapshot(hostSubagentSnapshot)
       : await loadZCodeAgentProfiles({
@@ -293,6 +313,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
               reservedProfileNames: zcodeSubagentProfiles.map((profile) => profile.name),
               modelSelectionOverrides:
                 zcodeSubagentProfileOutcome.pluginAgentModelSelectionOverrides,
+              acpOverrides: zcodeSubagentProfileOutcome.pluginAgentAcpOverrides,
             },
             pluginTemplates,
           ).profiles;
@@ -443,6 +464,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       pluginRuntimeFeatures,
       builtInSubagentModelSelectionOverrides:
         zcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
+      builtInSubagentAcpOverrides: zcodeSubagentProfileOutcome.builtInAcpOverrides,
       subagentOutputRootDir: getSubagentOutputRootDir(cliStorageRoot),
       subagentProfiles,
       storageRoot,
@@ -834,6 +856,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     // journal 窄化失败（store 不带 dwf_* 表）时**不构造**服务——端口保持 undefined，
     // CreateWorkflow 因此回到占位诊断路径。这是一个记了日志的可见降级，而不是一条
     // 会静默丢掉持久化的运行路径（详见 dynamic-workflow-run-service.ts 的文件头）。
+    let acpChildExecutor: AcpChildExecutor | undefined;
     const dynamicWorkflowJournal = resolveDynamicWorkflowJournalStore(sessionStore, logger);
     const dynamicWorkflowRunPort =
       dynamicWorkflowJournal === undefined
@@ -853,8 +876,28 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
               escalatePort,
               webSearchBudgetPort,
               modelRequestAdmission,
-            }) =>
-              createScriptWorkflowAgentRuntime({
+            }) => {
+              if (persona.acp !== undefined) {
+                if (acpChildExecutor === undefined) {
+                  throw new Error("ACP workflow actors require a Host ACP child executor.");
+                }
+                return createAcpWorkflowActorRuntime({
+                  executor: acpChildExecutor,
+                  sessionId: actorSessionId,
+                  parentSessionId: sessionId,
+                  persona,
+                  workingDirectory,
+                  workspaceRoot: runtimeConfig.workspacePath ?? workingDirectory,
+                  ...(runtimeConfig.memory?.workspaceIdentity
+                    ? { workspaceIdentity: runtimeConfig.memory.workspaceIdentity }
+                    : {}),
+                  traceContext,
+                  ...(options.permissionBroker
+                    ? { permissionBroker: options.permissionBroker }
+                    : {}),
+                });
+              }
+              return createNativeWorkflowActorRuntime({
                 childSessionId: actorSessionId,
                 configOverrides: {
                   // persona 的身份（有效名 + system）→ context builder 的工作流子代理路径。
@@ -935,7 +978,10 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                 webSearchBudget: webSearchBudgetPort,
                 // 请求级准入端口：driver 在治理器在场时给出，runner 每次尝试先过闸门。
                 ...(modelRequestAdmission === undefined ? {} : { modelRequestAdmission }),
-              }),
+              });
+            },
+            // 默认会话 actor 借用父 runtime；run service 仍持有唯一执行与恢复所有权。
+            parentRuntime: getRuntime,
             // 边界记账与转录截断都读写 actor 会话的消息，走的必须是同一个 store。
             actorTranscriptStore: sessionStore,
             // 用户面产物的字节落点：与主会话、workflow 子
@@ -999,12 +1045,25 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       registry: options.providerRegistry,
       currentSelection: () => getRuntime().getSessionModelSelection(),
     });
+    const runtimeEventStore = options.eventStore ?? createInMemorySessionEventStore();
+    const { createAcpChildExecutor } = await import("./acp/app.js");
+    acpChildExecutor = options.readSubagentRuntimeConfig
+      ? createAcpChildExecutor({
+          resolveBackend: (backendId) => acpBackends.get(backendId),
+          version: options.version ?? "0.0.0",
+          ...(sessionStore ? { sessionStore } : {}),
+          ...(runtimeEventStore ? { eventStore: runtimeEventStore } : {}),
+          ...(options.permissionBroker ? { permissionBroker: options.permissionBroker } : {}),
+          ...(options.loggerFactory ? { loggerFactory: options.loggerFactory } : {}),
+        })
+      : undefined;
     runtime = new AgentRuntime(sessionId, runtimeConfig, {
       mcpConfigurationSource,
       ...(options.readSubagentRuntimeConfig
         ? {
             loadAgentDefinitions: async (input) => {
               const snapshot = await options.readSubagentRuntimeConfig!(input);
+              updateAcpBackends(snapshot);
               const parsed = subagentProfilesFromSnapshot(snapshot);
               const pluginProfiles =
                 snapshot.kind === "built-in-fallback"
@@ -1015,6 +1074,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                         plugins: pluginOutcome.plugins,
                         reservedProfileNames: parsed.profiles.map((profile) => profile.name),
                         modelSelectionOverrides: parsed.pluginAgentModelSelectionOverrides,
+                        acpOverrides: parsed.pluginAgentAcpOverrides,
                       },
                       pluginTemplates,
                     ).profiles;
@@ -1030,6 +1090,10 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                       ...parsed.builtInModelSelectionOverrides,
                       ...options.runtimeConfig?.subagents?.builtInModelSelectionOverrides,
                     },
+                    builtInAcpOverrides: {
+                      ...parsed.builtInAcpOverrides,
+                      ...options.runtimeConfig?.subagents?.builtInAcpOverrides,
+                    },
                   },
                 ),
               };
@@ -1042,7 +1106,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       // 主代理的 subagent 不是 observer：和 workflow run 一样排队、看冷却，同一父会话共用一条队列。
       subagentModelRequestAdmission: (parentSessionId) =>
         workflowConcurrencyGovernor.sessionSubagents(parentSessionId),
-      eventStore: options.eventStore ?? createInMemorySessionEventStore(),
+      eventStore: runtimeEventStore,
       sessionStore,
       sessionMailboxPort,
       logger,
@@ -1077,6 +1141,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       isRemoteWorkspace: () =>
         isRemoteWorkspaceIdentity(runtimeConfig.memory?.workspaceIdentity ?? ""),
       permissionBroker: options.permissionBroker,
+      acpChildExecutor,
       permissionService,
       workflowPort: scriptWorkflowFacade.workflowPort,
       dynamicWorkflowRunPort,

@@ -29,6 +29,14 @@ export interface V4ComposerDraft {
   mode?: SubmissionMode;
   planEnabled?: boolean;
   modelSelection?: ModelSelection;
+  /** ACP 会话后端候选 id（docs/acp-agent-backend.md §13.3）；缺省 = ZCode 原生。仅草稿期可选。 */
+  agentBackendId?: string;
+  /** 选定 ACP 后端暴露的模型 id（§15.3）；缺省 = agent 默认模型。切换后端时清空。 */
+  agentBackendModelId?: string;
+  /** ACP 思考程度（§18/§19）：thought_level 取值或登记 agent 的 effort 取值；切换后端时清空。 */
+  agentBackendThoughtLevel?: string;
+  /** ACP 模式（§18）：ZCode 词表 id；切换后端时清空。 */
+  agentBackendMode?: string;
   updatedAt: number;
 }
 
@@ -296,6 +304,21 @@ function readDraft(value: unknown): V4ComposerDraft | null {
         ? { planEnabled: mode.data === "plan" }
         : {}),
     ...(modelSelection ? { modelSelection } : {}),
+    // ACP 后端选择随草稿持久化；未知 id 由 Host createSession 门禁拒绝，不在读取端另设词表。
+    ...(typeof value.agentBackendId === "string" && value.agentBackendId.trim()
+      ? { agentBackendId: value.agentBackendId }
+      : {}),
+    // ACP 模型选择同理随草稿持久化；可用性由创建期 facade 校验（§15.4），读取端不设词表。
+    ...(typeof value.agentBackendModelId === "string" && value.agentBackendModelId.trim()
+      ? { agentBackendModelId: value.agentBackendModelId }
+      : {}),
+    // ACP 思考/模式随草稿持久化（§18）；可用性由探测/创建期校验，读取端不设词表。
+    ...(typeof value.agentBackendThoughtLevel === "string" && value.agentBackendThoughtLevel.trim()
+      ? { agentBackendThoughtLevel: value.agentBackendThoughtLevel }
+      : {}),
+    ...(typeof value.agentBackendMode === "string" && value.agentBackendMode.trim()
+      ? { agentBackendMode: value.agentBackendMode }
+      : {}),
     updatedAt:
       typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt) ? value.updatedAt : 0,
   };

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+  </defs>
+  <rect width="1200" height="600" fill="#ffffff"/>
+  <text x="600" y="45" text-anchor="middle" font-size="24" font-weight="600" fill="#1e40af">ACP 接入 · 一个客户端用所有外部 Agent</text>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#b2f2bb">
+    <rect x="80" y="100" width="380" height="96" rx="10"/>
+    <rect x="80" y="216" width="380" height="96" rx="10"/>
+    <rect x="80" y="332" width="380" height="96" rx="10"/>
+  </g>
+  <rect x="80" y="448" width="380" height="96" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+  <g font-size="16" fill="#1e1e1e">
+    <text x="270" y="134" text-anchor="middle">目的：一套界面统一使用</text>
+    <text x="270" y="154" text-anchor="middle">Claude Code、Codex、Gemini CLI 等</text>
+    <text x="270" y="174" text-anchor="middle">不用逐个装各家的客户端</text>
+    <text x="270" y="250" text-anchor="middle">外部 Agent 获得完整会话体验</text>
+    <text x="270" y="270" text-anchor="middle">流式输出 · 工具调用 · 权限审批</text>
+    <text x="270" y="290" text-anchor="middle">断线冷恢复</text>
+    <text x="270" y="366" text-anchor="middle">能力复用：子代理 / 工作流步骤</text>
+    <text x="270" y="386" text-anchor="middle">提交消息生成 / 代码审查</text>
+    <text x="270" y="406" text-anchor="middle">都可挂到外部 Agent</text>
+    <text x="270" y="482" text-anchor="middle">边界：按会话粒度选择后端</text>
+    <text x="270" y="502" text-anchor="middle">fork、改写历史等受限命令</text>
+    <text x="270" y="522" text-anchor="middle">显式拒绝，不假装支持</text>
+  </g>
+  <rect x="540" y="230" width="200" height="90" rx="10" fill="#a5d8ff" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="640" y="281" text-anchor="middle" font-size="18" fill="#1e1e1e">ZCode 会话</text>
+  <rect x="540" y="390" width="200" height="70" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="640" y="431" text-anchor="middle" font-size="18" fill="#1e1e1e">ACP 接入层</text>
+  <line x1="640" y1="388" x2="640" y2="324" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#ffd8a8">
+    <rect x="880" y="100" width="260" height="52" rx="10"/>
+    <rect x="880" y="164" width="260" height="52" rx="10"/>
+    <rect x="880" y="228" width="260" height="52" rx="10"/>
+    <rect x="880" y="292" width="260" height="52" rx="10"/>
+    <rect x="880" y="356" width="260" height="52" rx="10"/>
+    <rect x="880" y="420" width="260" height="52" rx="10"/>
+    <rect x="880" y="484" width="260" height="52" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="1010" y="132">Claude Code</text>
+    <text x="1010" y="196">Codex CLI</text>
+    <text x="1010" y="260">Gemini CLI</text>
+    <text x="1010" y="324">Kimi CLI</text>
+    <text x="1010" y="388">OpenCode</text>
+    <text x="1010" y="452">Pi</text>
+    <text x="1010" y="516">自定义注册 · custom: 前缀</text>
+  </g>
+  <g stroke="#374151" stroke-width="1.5" fill="none">
+    <line x1="880" y1="126" x2="744" y2="423" marker-end="url(#ah)"/>
+    <line x1="880" y1="190" x2="744" y2="424" marker-end="url(#ah)"/>
+    <line x1="880" y1="254" x2="744" y2="424" marker-end="url(#ah)"/>
+    <line x1="880" y1="318" x2="744" y2="424" marker-end="url(#ah)"/>
+    <line x1="880" y1="382" x2="744" y2="425" marker-end="url(#ah)"/>
+    <line x1="880" y1="446" x2="744" y2="426" marker-end="url(#ah)"/>
+    <line x1="880" y1="510" x2="744" y2="427" marker-end="url(#ah)"/>
+  </g>
+  <text x="826" y="277" text-anchor="middle" font-size="16" fill="#374151">统一协议接入</text>
+</svg>

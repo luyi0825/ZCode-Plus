@@ -1,7 +1,18 @@
 import type { AppSettings } from "@zcode/shared";
 
-export function normalizeSettingsPatch(patch: Partial<AppSettings>): Partial<AppSettings> {
-  const normalizedPatch = { ...patch };
+/**
+ * 提示词优化模型是可选覆盖；null 表示清除并回到「跟随输入框模型」。
+ * RPC 会吞掉 undefined，因此设置页用 null 作为删除哨兵。
+ */
+export type AppSettingsPatch = Omit<
+  Partial<AppSettings>,
+  "promptOptimizationModelSelection"
+> & {
+  promptOptimizationModelSelection?: AppSettings["promptOptimizationModelSelection"] | null;
+};
+
+export function normalizeSettingsPatch(patch: AppSettingsPatch): Partial<AppSettings> {
+  const normalizedPatch: AppSettingsPatch = { ...patch };
 
   if (
     "locale" in normalizedPatch &&
@@ -98,5 +109,10 @@ export function normalizeSettingsPatch(patch: Partial<AppSettings>): Partial<App
     normalizedPatch.dynamicWorkflowMode = undefined;
   }
 
-  return normalizedPatch;
+  if (normalizedPatch.promptOptimizationModelSelection === null) {
+    // docs/ui/composer-prompt-optimize.md：清除配置 = 回到「跟随输入框模型」。
+    normalizedPatch.promptOptimizationModelSelection = undefined;
+  }
+
+  return normalizedPatch as Partial<AppSettings>;
 }

@@ -41,7 +41,9 @@ type DetailTab = "definition" | "history";
 
 type DetailLoad =
   | { status: "loading" }
-  | { status: "ready"; detail: Extract<ZCodeWorkflowsGetResult, { ok: true }> }
+  // 共享 get 结果含声明式变体（docs/declarative-workflows.md），但本详情页只服务脚本档：
+  // 收窄到带 script 的变体，声明式档由「工作流plus」编辑器处理，不进只读详情。
+  | { status: "ready"; detail: Extract<ZCodeWorkflowsGetResult, { ok: true; script: string }> }
   | { status: "failed"; reason: string };
 
 type MetaDraft = SavedWorkflowMetaDraft;
@@ -129,6 +131,11 @@ export function SavedWorkflowDetailView({
         if (cancelled) return;
         if (!result.ok) {
           setLoadState({ status: "failed", reason: result.reason });
+          return;
+        }
+        // 脚本详情页不处理声明式档（原中枢只列脚本档，正常不会走到这里）； defensive 收窄。
+        if (!("script" in result)) {
+          setLoadState({ status: "failed", reason: "not_found" });
           return;
         }
         setLoadState({ status: "ready", detail: result });

@@ -23,14 +23,51 @@ const PREVIEW_IDENTITY = Object.freeze({
   cuaHelperInstallVariant: "preview",
 });
 
+// ZCode Plus：与正式版/Preview 均可并排安装的第三个身份（2026-11-28 新增）。
+// appId、Linux 包名、Electron 数据目录全部独立，互不覆盖。
+const PLUS_IDENTITY = Object.freeze({
+  flavor: "plus",
+  appId: "dev.zcode.app.plus",
+  productName: "ZCode Plus",
+  linuxExecutableName: "zcode-plus",
+  linuxPackageName: "zcode-plus",
+  cuaHelperInstallVariant: "plus",
+});
+
+// ZCode Plus Dev：Plus 系的日常开发自装身份（2026-11-28 新增）。
+// 典型组合是 `ZCODE_PLUS_DEV_IDENTITY=1 ZCODE_ENV=test`：连接测试后端、产物名带 _TEST，
+// 与正式 ZCode Plus 并存安装，开发调试不会污染正式版数据。
+const PLUS_DEV_IDENTITY = Object.freeze({
+  flavor: "plus-dev",
+  appId: "dev.zcode.app.plus.dev",
+  productName: "ZCode Plus Dev",
+  linuxExecutableName: "zcode-plus-dev",
+  linuxPackageName: "zcode-plus-dev",
+  cuaHelperInstallVariant: "plus-dev",
+});
+
 export const desktopProductIdentities = Object.freeze({
   production: PRODUCTION_IDENTITY,
   preview: PREVIEW_IDENTITY,
+  plus: PLUS_IDENTITY,
+  "plus-dev": PLUS_DEV_IDENTITY,
 });
 
 function normalizeDesktopZCodeEnv(env) {
   return env.ZCODE_ENV?.trim().toLowerCase() === "production" ? "production" : "test";
 }
+
+/**
+ * 构建期开关：为真时安装包使用 Plus 身份（ZCode Plus，独立并存）。
+ * 与 `ZCODE_PREVIEW_IDENTITY` 互斥：两个身份开关同时为 1 时构建期直接失败，避免打出歧义包。
+ */
+export const ZCODE_PLUS_IDENTITY_ENV = "ZCODE_PLUS_IDENTITY";
+
+/**
+ * 构建期开关：为真时安装包使用 Plus Dev 身份（ZCode Plus Dev，连接测试后端的开发自装身份）。
+ * 与 `ZCODE_PREVIEW_IDENTITY` / `ZCODE_PLUS_IDENTITY` 互斥：多个开关同时为 1 时构建期直接失败。
+ */
+export const ZCODE_PLUS_DEV_IDENTITY_ENV = "ZCODE_PLUS_DEV_IDENTITY";
 
 /**
  * 开关只有一种开启拼写 `1`（`0` / 空 = 关闭），与 CI workflow 规则和 release 门的
@@ -50,14 +87,58 @@ export function isPreviewIdentityRequested(env = process.env) {
   );
 }
 
+/** 与 isPreviewIdentityRequested 同一套拼写语义；非法值构建期失败。 */
+export function isPlusIdentityRequested(env = process.env) {
+  const value = env[ZCODE_PLUS_IDENTITY_ENV]?.trim() ?? "";
+  if (value === "1") {
+    return true;
+  }
+  if (value === "" || value === "0") {
+    return false;
+  }
+  throw new Error(
+    `invalid ${ZCODE_PLUS_IDENTITY_ENV}=${env[ZCODE_PLUS_IDENTITY_ENV]}; expected 1 or 0`,
+  );
+}
+
+/** 与 isPlusIdentityRequested 同一套拼写语义；非法值构建期失败。 */
+export function isPlusDevIdentityRequested(env = process.env) {
+  const value = env[ZCODE_PLUS_DEV_IDENTITY_ENV]?.trim() ?? "";
+  if (value === "1") {
+    return true;
+  }
+  if (value === "" || value === "0") {
+    return false;
+  }
+  throw new Error(
+    `invalid ${ZCODE_PLUS_DEV_IDENTITY_ENV}=${env[ZCODE_PLUS_DEV_IDENTITY_ENV]}; expected 1 or 0`,
+  );
+}
+
 /**
  * 产品身份（flavor）与后端环境（`ZCODE_ENV`）是两个轴：
  * - `ZCODE_ENV=test` 一律是 Preview，测试后端不能顶着正式 `ZCode` 身份覆盖用户的正式安装；
- * - `ZCODE_ENV=production` 默认是正式身份，显式 `ZCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份。
+ * - `ZCODE_ENV=production` 默认是正式身份，显式 `ZCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份；
+ * - `ZCODE_PLUS_IDENTITY=1` 改用 Plus 身份，与 Preview 请求互斥（同时为 1 构建期失败）；
+ * - `ZCODE_PLUS_DEV_IDENTITY=1` 改用 Plus Dev 身份，与前两个开关互斥（同时为 1 构建期失败）。
  * 未知 `ZCODE_ENV` 继续按 test 处理，和共享层 normalizeZCodeEnv 的 fail-safe 默认值一致。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
-  if (isPreviewIdentityRequested(env)) {
+  const plusRequested = isPlusIdentityRequested(env);
+  const plusDevRequested = isPlusDevIdentityRequested(env);
+  const previewRequested = isPreviewIdentityRequested(env);
+  if (Number(plusRequested) + Number(plusDevRequested) + Number(previewRequested) > 1) {
+    throw new Error(
+      `${ZCODE_PREVIEW_IDENTITY_ENV}, ${ZCODE_PLUS_IDENTITY_ENV} and ${ZCODE_PLUS_DEV_IDENTITY_ENV} are mutually exclusive; set only one to 1`,
+    );
+  }
+  if (plusRequested) {
+    return "plus";
+  }
+  if (plusDevRequested) {
+    return "plus-dev";
+  }
+  if (previewRequested) {
     return "preview";
   }
   return normalizeDesktopZCodeEnv(env) === "production" ? "production" : "preview";
@@ -86,7 +167,9 @@ export function resolveWindowsAppUserModelIdForFlavor(flavor, runtime = { isPack
   if (runtime.isPackaged === false) {
     return "cn.aminer.zcode";
   }
-  return desktopProductIdentities[flavor === "preview" ? "preview" : "production"].appId;
+  return desktopProductIdentities[
+    flavor === "preview" || flavor === "plus" || flavor === "plus-dev" ? flavor : "production"
+  ].appId;
 }
 
 export function resolveWindowsAppUserModelId(env = process.env, runtime = { isPackaged: true }) {

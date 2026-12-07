@@ -3,12 +3,18 @@ import {
   getProviderFormLabel,
   type ProviderSettingsFormProvider,
 } from "@/lib/providerSettingsFormTypes.js";
+import {
+  areProviderHeadersEqual,
+  serializeProviderHeaderRows,
+  type ProviderHeaderRow,
+} from "./ProviderHeaders.js";
 
 export interface ProviderDraftValues {
   nameValue: string;
   apiFormat: ProviderApiType;
   baseUrlValue: string;
   apiKeyValue: string;
+  headerRows: ProviderHeaderRow[];
 }
 
 function normalizeConfiguredBaseUrl(value: string): string {
@@ -53,16 +59,21 @@ export function resolvePendingProviderDraftSave({
   const keyChanged =
     isApiKeyAccess(provider.config.access) &&
     draft.apiKeyValue !== (provider.config.access.apiKey ?? "");
-  if (!labelChanged && !typeChanged && !urlChanged && !keyChanged) return null;
+  // 请求头按“整体替换”语义比较：名称大小写不敏感，空行与非法行在序列化时已经剔除。
+  const nextHeaders = serializeProviderHeaderRows(draft.headerRows);
+  const headersChanged = !areProviderHeadersEqual(provider.config.api?.headers, nextHeaders);
+  if (!labelChanged && !typeChanged && !urlChanged && !keyChanged && !headersChanged) return null;
 
-  // 表单只拥有名称、连接类型、地址和 Key；重建整个 api 会删除隐藏 headers，
+  // 表单只拥有名称、连接类型、地址、Key 和请求头；重建整个 api 会删除隐藏字段，
   // 保存 Effective 对象又会把继承字段物化。分别在各自基线上只应用修改过的叶子。
   const apiChanges = {
     ...(typeChanged || (urlChanged && !provider.config.api?.type) ? { type: draft.apiFormat } : {}),
     ...(urlChanged ? { baseUrl: baseURL || undefined } : {}),
+    // 全部清空写 null：显式移除继承自内置配置的请求头，不能退化成“未覆盖”。
+    ...(headersChanged ? { headers: nextHeaders } : {}),
   };
-  const api =
-    typeChanged || urlChanged ? { ...provider.config.api, ...apiChanges } : provider.config.api;
+  const apiChanged = typeChanged || urlChanged || headersChanged;
+  const api = apiChanged ? { ...provider.config.api, ...apiChanges } : provider.config.api;
   const access =
     keyChanged && isApiKeyAccess(provider.config.access)
       ? { ...provider.config.access, apiKey: draft.apiKeyValue }
@@ -84,7 +95,7 @@ export function resolvePendingProviderDraftSave({
           },
         }
       : {}),
-    ...(typeChanged || urlChanged
+    ...(typeChanged || urlChanged || headersChanged
       ? { api: { ...provider.personalConfig.api, ...apiChanges } }
       : {}),
   };

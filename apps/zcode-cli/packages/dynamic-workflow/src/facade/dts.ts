@@ -28,6 +28,12 @@ ${FACADE_MODEL_DECLARATIONS}
 declare interface AgentPersona {
   /** System prompt describing the actor's role. */
   system?: string;
+  /** Omitted = isolated child session; session = borrow the run's parent session. */
+  execution?: "subagent" | "session";
+  /** inherit = follow the parent backend/model; native = ZCode native; acp = explicit ACP. */
+  backend?: "inherit" | "native" | "acp";
+  /** ACP child-session backend; mutually exclusive with the native model field. */
+  acp?: { backendId: string; modelId?: string; thoughtLevel?: string; reasoningEffort?: string };
   /** Model id literal or ModelRef; omitted = the run's subagent model. */
   model?: ModelRef | string;
   /** WebSearch calls per ask (integer literal, at most 1024); omitted = 128. */

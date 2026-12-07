@@ -40,5 +40,12 @@ export interface ManagedWorktreeServicePorts {
   /** 正在创建的数量变化时上报（阻止退出事项，§6.4）。 */
   reportCreatingCount?(count: number): void;
   afterChange?(): Promise<void>;
+  /**
+   * v7（docs/git/code-review-menu-design.md §3.1d）：worktree 删除成功后联动清理其评审记录
+   * （scope.kind=worktree 且 worktreePath 命中，遍历全部 workspace 的 history.json）。
+   * 窄函数注入，不让本模块依赖 review-history 服务类型；清理失败只 warn
+   * （删除本身已成功，不回滚）。
+   */
+  deleteReviewsByWorktree?(worktreePath: string): Promise<number>;
   now?(): number;
 }

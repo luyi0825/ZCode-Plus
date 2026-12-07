@@ -7,6 +7,7 @@ import {
   type ZCodeAutomation,
   type ZCodeAutomationRun,
   type ZCodeAutomationScheduleRule,
+  type ZCodeAutomationTier,
   type ModelSelection,
 } from "@zcode/shared";
 import type { IZCodeAgentService } from "@zcode/services";
@@ -51,6 +52,8 @@ export interface UpdateAutomationInput {
   endAt?: number | null;
   scheduleRule?: ZCodeAutomationScheduleRule | null;
   scheduleEditedByUser?: boolean;
+  /** 仅「转为自动化」升级路径写入（session-scheduled-send.md）；普通编辑不得携带。 */
+  tier?: ZCodeAutomationTier;
 }
 
 export interface AutomationManagementState {

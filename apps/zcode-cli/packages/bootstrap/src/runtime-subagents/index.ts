@@ -36,5 +36,7 @@ export function subagentProfilesFromSnapshot(snapshot: SubagentRuntimeConfig) {
         profiles: [],
         builtInModelSelectionOverrides: {},
         pluginAgentModelSelectionOverrides: {},
+        builtInAcpOverrides: {},
+        pluginAgentAcpOverrides: {},
       };
 }

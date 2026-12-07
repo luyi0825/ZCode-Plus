@@ -189,6 +189,7 @@ export function releaseActorSessions(
     state.modelActivity.unsubscribe();
     state.cancelRedrive?.();
     state.cancelRedrive = undefined;
+    if (!state.ownsRuntime) continue;
     ledger.noteDisposed(state.sessionId, state.turn);
     // 先关闭每个 actor 的准入并发出取消，再等待；不能让第一个慢 turn 阻止其余 actor 停止。
     state.runtime.beginShutdown?.();

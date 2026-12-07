@@ -23,6 +23,8 @@ import {
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Button } from "./components/ui/button.js";
 import { ZCodeAboutLogo } from "@/components/ui/ZCodeAboutLogo.js";
+import { ZCodePlusAccentBadge } from "@/components/ui/ZCodePlusAccentBadge.js";
+import { showsPlusLogoAccent } from "@/lib/appLogoAsset.js";
 import { useOAuth } from "./hooks/useOAuth.js";
 import { usePlatform } from "./hooks/usePlatform.js";
 import { useZCodeIntl } from "./i18n/IntlProvider.js";
@@ -686,6 +688,10 @@ function LoginPanelLogo() {
       role="img"
     >
       <ZCodeAboutLogo className="h-auto w-10" />
+      {/* Plus 系身份在右上角叠加加号角标，与安装包图标（build/plus）同一套 Z+ 视觉。 */}
+      {showsPlusLogoAccent ? (
+        <ZCodePlusAccentBadge className="-right-1.5 -top-1.5 w-4" />
+      ) : null}
     </div>
   );
 }

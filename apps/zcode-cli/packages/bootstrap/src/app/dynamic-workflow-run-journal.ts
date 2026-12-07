@@ -8,7 +8,11 @@
 // 这里的每一条探测都遵守同一条纪律：store 是端口、实现可替换，所以按能力探测而不是 instanceof；
 // 缺席即**可见降级**（对应读面不实现 / 回空 / 不构造），绝不静默退回内存实现。
 
-import type { DwfRunIntrospectionQueries, DwfRunSessionListItem } from "@zcode/adapters/storage";
+import type {
+  DwfRunIntrospectionQueries,
+  DwfRunProgressQueries,
+  DwfRunSessionListItem,
+} from "@zcode/adapters/storage";
 import type { CreateSessionTaskLinkInput, Logger, SessionStorePort } from "@zcode/contracts";
 import type { JournalStorePort, RunRecord, StoredEvent } from "@zcode/dynamic-workflow";
 
@@ -103,6 +107,15 @@ export function supportsRunEnumeration(
  */
 export interface DynamicWorkflowIntrospectableJournal
   extends JournalStorePort, DwfRunIntrospectionQueries {}
+
+/** 卡片进度是独立读面：没有它时 run 历史仍可用，只是活动行不带 progress。 */
+export interface DynamicWorkflowProgressJournal extends JournalStorePort, DwfRunProgressQueries {}
+
+export function supportsRunProgress(
+  journal: JournalStorePort,
+): journal is DynamicWorkflowProgressJournal {
+  return typeof (journal as Partial<DwfRunProgressQueries>).getRunProgressSummary === "function";
+}
 
 /**
  * journal 是否带「每一世的活动区间」读面（完成卡的时长口径，见

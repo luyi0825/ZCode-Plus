@@ -384,7 +384,7 @@ export const TID_PROMPT_SUGGESTION_STATUS = "prompt-suggestion-status";
 // TaskList
 /** 任务列表容器 */
 export const TID_TASK_LIST = "task-list";
-/** 新建任务按钮 */
+/** 新建任务按钮（顶部浮层右侧图标，docs/ui/workspace-sidebar-navigation.md） */
 export const TID_TASK_NEW_BUTTON = "task-new-button";
 /** 任务列表条目（动态后缀为 taskId） */
 export const TID_TASK_ITEM = "task-item";
@@ -558,6 +558,14 @@ export const TID_MODEL_PROVIDER_MODEL_INPUT = "model-provider-model-input";
 export const TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON = "model-provider-model-delete-button";
 /** 模型供应商添加模型按钮 */
 export const TID_MODEL_PROVIDER_ADD_MODEL_BUTTON = "model-provider-add-model-button";
+/** 模型供应商添加自定义请求头按钮 */
+export const TID_MODEL_PROVIDER_ADD_HEADER_BUTTON = "model-provider-add-header-button";
+/** 模型供应商自定义请求头名称输入框（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_NAME_INPUT = "model-provider-header-name-input";
+/** 模型供应商自定义请求头值输入框（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_VALUE_INPUT = "model-provider-header-value-input";
+/** 模型供应商自定义请求头删除按钮（动态后缀为请求头行号） */
+export const TID_MODEL_PROVIDER_HEADER_DELETE_BUTTON = "model-provider-header-delete-button";
 
 // Chat Toolbar
 /** 聊天工具栏模型选择按钮 */
@@ -578,6 +586,20 @@ export const TID_CHAT_THOUGHT_LEVEL_SELECT_ITEM = "chat-thought-level-select-ite
 export const TID_CHAT_MODE_SELECT_TRIGGER = "chat-mode-select-trigger";
 /** 聊天工具栏模式选择条目（动态后缀为 mode value） */
 export const TID_CHAT_MODE_SELECT_ITEM = "chat-mode-select-item";
+/** 聊天工具栏 ACP 会话后端选择按钮（仅新任务草稿且 CLI 支持时渲染） */
+export const TID_CHAT_AGENT_BACKEND_SELECT_TRIGGER = "chat-agent-backend-select-trigger";
+/** 聊天工具栏 ACP 会话后端选择条目（动态后缀为后端 id，原生为 native） */
+export const TID_CHAT_AGENT_BACKEND_SELECT_ITEM = "chat-agent-backend-select-item";
+/** 聊天工具栏 ACP 会话态后端只读标识（发送后持续显示所选后端，§16） */
+export const TID_CHAT_AGENT_BACKEND_SESSION_LABEL = "chat-agent-backend-session-label";
+/** 聊天工具栏 ACP 模型选择按钮（草稿选了 ACP 后端或会话态 ACP 会话时渲染） */
+export const TID_CHAT_ACP_MODEL_SELECT_TRIGGER = "chat-acp-model-select-trigger";
+/** 聊天工具栏 ACP 模型选择条目（动态后缀为 modelId，agent 默认为 default） */
+export const TID_CHAT_ACP_MODEL_SELECT_ITEM = "chat-acp-model-select-item";
+/** 聊天工具栏 ACP 思考程度选择按钮（§18/§19：thought_level configOption 或启动 effort） */
+export const TID_CHAT_ACP_THOUGHT_SELECT_TRIGGER = "chat-acp-thought-select-trigger";
+/** 聊天工具栏 ACP 思考程度选择条目（动态后缀为取值） */
+export const TID_CHAT_ACP_THOUGHT_SELECT_ITEM = "chat-acp-thought-select-item";
 /** 聊天工具栏 context 消耗按钮 */
 export const TID_CHAT_CONTEXT_USAGE_TRIGGER = "chat-context-usage-trigger";
 /** 思考块折叠触发按钮 */
@@ -640,6 +662,8 @@ export const TID_V4_COMPOSER_INPUT = "v4-composer-input";
 export const TID_V4_COMPOSER_CUA_ENTRY = "v4-composer-cua-entry";
 /** v4 composer 发送按钮 */
 export const TID_V4_COMPOSER_SEND = "v4-composer-send";
+/** v4 composer 提示词优化按钮（data-prompt-optimize-state 标记 idle / loading） */
+export const TID_PROMPT_OPTIMIZE = "v4-composer-prompt-optimize";
 /** v4 composer 语音输入按钮（data-voice-state 标记 idle / requesting / recording / finishing） */
 export const TID_V4_COMPOSER_VOICE_INPUT = "v4-composer-voice-input";
 /** v4 composer 语音输入音量点阵（data-voice-active-dots 为当前有音量的点数） */
@@ -830,6 +854,40 @@ export const TID_PLUGIN_STORE_BROWSE = "plugin-store-browse";
 
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";
+/** 新建任务草稿顶栏的「定时执行一次」入口按钮（docs/ui/draft-composer-scheduled-task.md） */
+export const TID_DRAFT_SCHEDULE_BUTTON = "draft-schedule-button";
+/** 草稿定时执行弹层：确认排期按钮 */
+export const TID_DRAFT_SCHEDULE_CONFIRM = "draft-schedule-confirm";
+/** 弹层应用内时刻选择（滚动列习语，禁原生 datetime 控件）：日期/时间 pill 触发器与各列选项 */
+export const TID_DRAFT_SCHEDULE_DATE_BUTTON = "draft-schedule-date-button";
+export const TID_DRAFT_SCHEDULE_TIME_BUTTON = "draft-schedule-time-button";
+export const TID_DRAFT_SCHEDULE_YEAR_OPTION = "draft-schedule-year-option";
+export const TID_DRAFT_SCHEDULE_MONTH_OPTION = "draft-schedule-month-option";
+export const TID_DRAFT_SCHEDULE_DAY_OPTION = "draft-schedule-day-option";
+export const TID_DRAFT_SCHEDULE_HOUR_OPTION = "draft-schedule-hour-option";
+export const TID_DRAFT_SCHEDULE_MINUTE_OPTION = "draft-schedule-minute-option";
+/** 草稿定时执行反馈胶囊：排期成功后持续展示执行时间/状态（docs/ui/draft-composer-scheduled-task.md） */
+export const TID_DRAFT_SCHEDULE_FEEDBACK = "draft-schedule-feedback";
+/** 反馈胶囊「查看」：跳转自动化主视图 */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_VIEW = "draft-schedule-feedback-view";
+/** 反馈胶囊「关闭」：仅隐藏胶囊，不删除任务 */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_DISMISS = "draft-schedule-feedback-dismiss";
+/** 会话延迟发送快捷 chips（「5 分钟后」「1 小时后」「明早 9:00」，docs/ui/session-scheduled-send.md） */
+export const TID_DRAFT_SCHEDULE_CHIP = "draft-schedule-chip";
+/** 草稿定时弹层「存为自动化…」次级入口：展开周期配置 */
+export const TID_DRAFT_SCHEDULE_AUTOMATION_ENTRY = "draft-schedule-automation-entry";
+/** 进行中会话 composer 的定时发送入口按钮（与草稿态 TID_DRAFT_SCHEDULE_BUTTON 区分） */
+export const TID_SESSION_SCHEDULE_BUTTON = "session-schedule-button";
+/** 反馈胶囊「取消排期」：直接删除该一次性记录（区别于「关闭」仅隐藏） */
+export const TID_DRAFT_SCHEDULE_FEEDBACK_CANCEL = "draft-schedule-feedback-cancel";
+/** 进行中会话 composer 上方的定时发送反馈胶囊（surface=会话 id，与草稿胶囊区分） */
+export const TID_SESSION_SCHEDULE_FEEDBACK = "session-schedule-feedback";
+/** 离线错过（misfire）补发/丢弃弹窗及其两个动作（session-scheduled-send.md） */
+export const TID_MISSED_SCHEDULE_DIALOG = "missed-schedule-dialog";
+export const TID_MISSED_SCHEDULE_RESEND = "missed-schedule-resend";
+export const TID_MISSED_SCHEDULE_DISCARD = "missed-schedule-discard";
+/** 列表一次性条目「转为自动化」：补周期规则并迁移到自动化分组 */
+export const TID_SCHEDULE_UPGRADE = "schedule-upgrade";
 export const TID_AUTOMATIONS_LIST = "automations-list";
 /** 定时 / 闲时列表共用的状态筛选胶囊行（全部 / 进行中 / 已完成 / 失败） */
 export const TID_AUTOMATIONS_STATUS_FILTER = "automations-status-filter";

@@ -320,6 +320,7 @@ export class AgentRuntime {
       deps.getAgentDefinitions ??
         createAgentDefinitionsReader(this.config.subagents?.profiles ?? [], {
           builtInModelSelectionOverrides: this.config.subagents?.builtInModelSelectionOverrides,
+          builtInAcpOverrides: this.config.subagents?.builtInAcpOverrides,
         }),
       deps.loadAgentDefinitions,
     );

@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./acp-subagent-mcp": {
+      "types": "./dist/acp-subagent-mcp.d.ts",
+      "import": "./dist/acp-subagent-mcp.js"
+    },
     "./browser-control": {
       "types": "./dist/interfaces/browser-control.port.d.ts",
       "import": "./dist/interfaces/browser-control.port.js"

@@ -97,6 +97,20 @@ export interface GitRepositoryRequest {
   workspacePath: string;
 }
 
+/** 仓库导入扫描请求：列出 directory 下一层的 git 仓库候选（审查中心「从项目导入」）。 */
+export interface GitRepoScanRequest {
+  directory: string;
+}
+
+/** 扫描出的仓库候选目录（纯 fs 预筛：子目录含 .git 即入选；真伪与身份由调用方复核）。 */
+export interface GitRepoCandidate {
+  /** 目录名。 */
+  name: string;
+  /** 目录绝对路径。 */
+  path: string;
+}
+
+
 export type GitCommitGraphRefKind = "branch" | "remote" | "tag" | "head";
 
 export interface GitCommitGraphRef {
@@ -136,6 +150,37 @@ export interface GitWorkspaceRepositoryInfo {
   isGitAvailable: boolean;
 }
 
+// ── 评审取 diff 用整仓 diff 文本（docs/git/code-review-menu-design.md §6.2）──
+
+export type GitDiffTextSourceId = "unstaged" | "staged" | "branch-comparison";
+
+export interface GitDiffTextRequest {
+  workspacePath: string;
+  sourceId: GitDiffTextSourceId;
+  /** sourceId = branch-comparison 时必填。 */
+  baseRef?: string;
+  headRef?: string;
+}
+
+export interface GitDiffTextResult {
+  /** 完整 diff 文本（评审输入），不做截断；体量控制由评审计划层负责。 */
+  text: string;
+  files: string[];
+  additions: number;
+  deletions: number;
+}
+
+/** 批量结果条目；单项失败只回 error，不中断整批（§6.2）。 */
+export interface GitDiffTextBatchResultItem extends GitDiffTextResult {
+  workspacePath: string;
+  error?: string;
+}
+
+export interface GitDiffTextBatchRequest {
+  items: GitRepositoryRequest[];
+  sourceId: GitDiffTextSourceId;
+}
+
 // ── 受管 worktree（docs/git/worktree.md）──
 // 唯一事实源是 `git worktree list` + 受管目录布局；这里只描述读出的结果，不保存副本。
 
@@ -162,7 +207,22 @@ export interface ManagedWorktreeInfo {
 export interface ManagedWorktreeEntry extends ManagedWorktreeInfo {
   /** 正在被一条创建记录占用；此时不显示删除按钮。 */
   creating: boolean;
+  /** 相对主 checkout 当前分支的合并状态（§3.13）；null = 目录缺失。 */
+  merge: ManagedWorktreeMergeStatus | null;
   tasks: ManagedWorktreeTaskRef[];
+}
+
+/**
+ * worktree 相对源仓库主 checkout 当前检出分支的合并状态（docs/git/worktree.md §3.13）。
+ * 实时从 git 读取，不落盘；ahead = 0 即已合入（无未提交的领先提交）。
+ */
+export interface ManagedWorktreeMergeStatus {
+  /** 主 checkout 当前检出的分支名；detached 时为 null（合并按钮禁用）。 */
+  targetBranch: string | null;
+  /** 主 checkout 当前 HEAD SHA；读取失败时为 null。 */
+  targetHead: string | null;
+  /** worktree HEAD 相对目标分支领先的提交数。 */
+  ahead: number;
 }
 
 export interface ManagedWorktreeTaskRef {
@@ -188,7 +248,13 @@ export type ManagedWorktreeErrorCode =
   | "unsupported-agent"
   | "session-failed"
   | "carry-failed"
-  | "session-close-failed";
+  | "session-close-failed"
+  | "merge-dirty"
+  | "merge-target-dirty"
+  | "merge-target-detached"
+  | "merge-nothing"
+  | "merge-conflict"
+  | "merge-branch-checked-out";
 
 export interface ManagedWorktreeError {
   code: ManagedWorktreeErrorCode;
@@ -234,6 +300,50 @@ export interface RemoveManagedWorktreeRequest {
 }
 
 export type RemoveManagedWorktreeResult = { ok: true } | { ok: false; error: ManagedWorktreeError };
+
+/** 合并执行方式：fast-forward 直接推进目标分支；merge 生成合并提交。两者都算成功。 */
+export type ManagedWorktreeMergeMode = "fast-forward" | "merge";
+
+/** 把 worktree 的提交合并回目标分支的结果（docs/git/worktree.md §3.13）。 */
+export type MergeManagedWorktreeResult =
+  | { ok: true; mode: ManagedWorktreeMergeMode; mergedCount: number }
+  | { ok: false; error: ManagedWorktreeError; conflictFiles?: string[] };
+
+/**
+ * 一次进行中的 AI 合并（docs/git/worktree.md §3.14）：冲突现场在隔离的合并 worktree 中，
+ * 记录只在 Host 内存（同创建记录）；AI 完成合并提交后经用户「完成合入」推进目标分支。
+ */
+export interface ManagedWorktreeAiMerge {
+  id: string;
+  projectId: string;
+  /** 发起合并的源 worktree 根目录。 */
+  sourceWorktreePath: string;
+  /** 合并完成后合入的目标分支。 */
+  targetBranch: string;
+  /** 隔离的合并现场 worktree 根目录（从目标分支检出）。 */
+  mergeWorktreePath: string;
+  /** 在合并现场解冲突的 AI 会话 ID。 */
+  sessionId: string;
+  /** 用户的合并规则提示词；空 = 默认模板（§3.14）。 */
+  prompt: string | null;
+  createdAt: number;
+  /** 现场实时状态（读取时计算）：冲突未解完 / 已提交可合入 / 目录已不存在。 */
+  scenePhase: "conflicted" | "committed" | "missing";
+}
+
+export type StartManagedWorktreeAiMergeResult =
+  | { ok: true; aiMerge: ManagedWorktreeAiMerge }
+  | { ok: false; error: ManagedWorktreeError };
+
+/** 合并目标分支候选（docs/git/worktree.md §3.13 对话框）：本地分支与它的检出位置。 */
+export interface ManagedWorktreeMergeTarget {
+  /** 本地分支名。 */
+  branch: string;
+  /** 检出该分支的 worktree 根目录；未被任何 checkout 检出时为 null（可作 plumbing 目标）。 */
+  checkedOutPath: string | null;
+  /** 是否为源仓库主 checkout 检出的分支（默认目标，走现有合并路径）。 */
+  isMainCheckout: boolean;
+}
 
 export interface PruneWorktreesRequest {
   sourcePath: string;
@@ -321,6 +431,23 @@ export interface GitLocalBranchListResult {
   headRefType: GitHeadRefType;
   currentBranchName: string | null;
   branches: GitLocalBranch[];
+}
+
+/**
+ * 分支基准候选（评审「分支差异」基准 / 创建 MR 目标分支共用；docs/git/code-review-menu-design.md §4）。
+ * 只列本地已有的 ref：基准 ref 不存在时不静默出空 diff。
+ */
+export interface GitBranchTargets {
+  /** 仓库默认分支（`refs/remotes/<remote>/HEAD` 的 symref 目标；拿不到为 null）。 */
+  defaultBranch: string | null;
+  /** 当前分支 upstream（= `GitRepositorySummary.trackingBranchName`）。 */
+  upstreamBranch: string | null;
+  /** 当前分支名（候选里排除；游离 HEAD 为 null）。 */
+  currentBranch: string | null;
+  /** 远端分支（不含 `<remote>/HEAD` 符号引用），按名称升序。 */
+  remoteBranches: string[];
+  /** 本地分支（不含当前分支），按名称升序。 */
+  localBranches: string[];
 }
 
 export interface GitBranchMutationIssue {

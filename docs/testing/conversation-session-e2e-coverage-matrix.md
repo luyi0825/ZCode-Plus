@@ -7178,7 +7178,7 @@ Candidate: `conversation-session/manual-review/pending/conversation-session-prei
 
 ### 远控侧栏主导航边界（2026-10-29）
 
-RSNAV01 / SNAV01：accepted；SNAV01 桌面文件已转正，RSNAV01 仍为候选，定向回归已通过。远控初次连接、切换设备和刷新后隐藏自动化及插件市场入口，保留设备切换和新建任务；桌面保留两入口及其导航。远控覆盖 390/1024px、深浅主题、中英文和 home-only / bridge，候选 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`；桌面正式用例 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。规格见 `docs/web-remote-control/mobile-task-home-design.md`，远控候选未计入 formal / Docker 或真机覆盖。
+RSNAV01 / SNAV01：accepted；SNAV01 桌面文件已转正，RSNAV01 仍为候选，定向回归已通过。远控初次连接、切换设备和刷新后隐藏自动化及插件市场入口，保留设备切换和新建任务；桌面保留两入口及其导航。2026-11-30 起新建任务入口收敛为顶部浮层右侧图标（侧栏导航区整行按钮移除），新建任务断言改为页面级定位。远控覆盖 390/1024px、深浅主题、中英文和 home-only / bridge，候选 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`；桌面正式用例 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。规格见 `docs/web-remote-control/mobile-task-home-design.md`，远控候选未计入 formal / Docker 或真机覆盖。
 
 验证（2026-10-29）：远控按宽度分批运行，390px 和 1024px 各 8/8 通过，共 16 组；结果为 `.tmp/remote-nav-diagnosis/remote-results.json`，截图位于 `.tmp/remote-device-switch-e2e/`。桌面真实 Electron 的 SNAV01 为 1/1，通过深浅主题 × 中英文 4 组导航断言及截图，运行目录为 `packages/desktop/.e2e-artifacts/desktop-e2e-20261029034448386-p48593-3ea4298d1380d83c/`。单次完整远控串跑曾在刷新后的开发页启动阶段超时，同一场景单独重放及上述分批回放均通过；不扩大为真机、Windows/Linux 或 formal/Docker 覆盖。
 
@@ -7978,3 +7978,13 @@ Activity 头像回归（2026-11-18）：停止／异常 Workflow 的本轮完成
 ACT11：真实 Subagent 完成后发送新轮次，全进程重启后编辑最新轮次；完成总数保留，再次重启后一致。沿用正式 `subagents/conversation-session-activity-subagent-retention.test.ts`，macOS 真实链路通过（`packages/desktop/.e2e-artifacts/desktop-e2e-20261118-160401-662`，ACT11 随 Subagent 用例完成，另有 4 个 Workflow 恢复 case 通过）。无投影行旧 child、新 child 同时撤销、多来源与连续回退由 CLI 查询／投影回归覆盖，不把普通桌面路径记作无行历史场景的执行证据。
 
 ACT11 完成屏障补强：编辑请求使用独立 marker 与受控流，先证明旧响应已存在但新响应未结算，再放行并等待本轮独立响应和非 streaming 状态，之后核对在线／重启计数。补强已通过独立夹具回放 `desktop-e2e-20261118-161830-867` 与默认回放 `desktop-e2e-20261118-162043-380`（均 1/1）；上轮普通完成等待不能证明此屏障。
+
+## ACP-SUBAGENT 覆盖
+
+| Case       | Status  | Evidence layer                                               | Coverage                                                                          |
+| ---------- | ------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| ACP-SUB-01 | planned | Settings UI + Markdown/state files + Host runtime snapshot   | 四类子智能体 ACP backend/model 保存、回显、冷启动与清除恢复                       |
+| ACP-SUB-02 | planned | ACP fixture + protocol + session store + parent event mirror | 真实 ACP child、所选模型、最终报告/usage/工具镜像，无原生 model request           |
+| ACP-SUB-03 | planned | core/bootstrap unit + runtime integration                    | 停止/失败/后台终态、active SendMessage 拒绝、terminal loadSession/newSession 恢复 |
+| ACP-SUB-04 | planned | core tool pool + scope UI/service routing                    | ACP 父无原生 Agent、MCP 仅 ACP-backed 同步委派、child 无 MCP/递归与远端 scope fail-closed |
+| ACP-SUB-05 | planned | ACP fixture + protocol + MCP broker + session store + events | Qoder ACP 父调用 Claude ACP child 完成 CR、模型/报告/权限 origin、取消/关闭/冷恢复       |

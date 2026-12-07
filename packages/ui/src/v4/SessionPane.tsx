@@ -157,6 +157,7 @@ import { usePlanIdentitySnapshot } from "@/hooks/usePlanIdentitySnapshot.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { selectGenUiModelContext } from "@zcode/shared/gen-ui";
 import { useWorkspaceHomePath } from "@/hooks/useWorkspaceHomePath.js";
+import { useAcpBackendSupport } from "@/hooks/useAcpBackendSupport.js";
 import { prepareWorkspaceWithZCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
 import {
   createCodingPlanFunnelContext,
@@ -183,6 +184,7 @@ import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
+  createAcpComposerSubmissionConfig,
   createComposerSubmissionConfig,
   resolveSessionModelUnavailable,
   type ComposerSubmissionConfig,
@@ -609,8 +611,21 @@ export function useSessionPaneLease(sessionId: string | null, layer: object) {
 function createSubmissionConfigReader(
   draftConfigRef: ReturnType<typeof useDraftConfigControl>["draftConfigRef"],
   modelSelectionView: Parameters<typeof createComposerSubmissionConfig>[1],
+  snapshotRef: { current: ConversationSnapshot | null },
+  sessionIdRef: { current: string | null },
 ) {
-  return () => createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
+  return () => {
+    const sessionId = sessionIdRef.current;
+    const snapshot = snapshotRef.current;
+    if (
+      sessionId !== null &&
+      snapshot?.sessionId === sessionId &&
+      snapshot.config.agentBackend?.id
+    ) {
+      return createAcpComposerSubmissionConfig(draftConfigRef.current);
+    }
+    return createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
+  };
 }
 
 function createDraftConfigReader(
@@ -1847,6 +1862,10 @@ export function SessionPane({
     taskId: null,
   });
 
+  // 草稿的 ACP 后端选择（spec §15.6）：由 useDraftConfigControl 的 draftConfig 同步上来。
+  // 门禁 hook 必须早于 draftConfig 解构调用（agentStartupAllowed 是它的入参），
+  // 因此这里用一次渲染后的同步 effect 把草稿后端喂回门禁；首帧按无 ACP 处理，随后立即纠正。
+  const [draftAcpBackendId, setDraftAcpBackendId] = useState<string | undefined>(undefined);
   const {
     agentStartupAllowed: providerAgentStartupAllowed,
     error: draftModelReadinessError,
@@ -1859,6 +1878,7 @@ export function SessionPane({
     provider,
     sessionId,
     modelSelectionService,
+    acpBackendId: draftAcpBackendId,
   });
 
   // 冷恢复可能先连上远端、后恢复项目归属；此时预热会发出缺 projectId 的创建并反复失败。
@@ -1887,6 +1907,10 @@ export function SessionPane({
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    handleDraftSelectAgentBackend,
+    handleDraftSelectAgentBackendModel,
+    handleDraftSelectAgentBackendThoughtLevel,
+    handleDraftSelectAgentBackendMode,
     observeDraftPermissionGrant,
     promoteComposerDraft,
     captureAcceptedModelSelection,
@@ -1910,6 +1934,10 @@ export function SessionPane({
     modelSelectionService,
     editScopeId: composerEditScopeId ?? null,
   });
+  // 草稿后端变化时回喂门禁；ACP 草稿由此跳过原生模型就绪检查（spec §15.6）。
+  useEffect(() => {
+    setDraftAcpBackendId(sessionId === null ? draftConfig.agentBackendId : undefined);
+  }, [draftConfig.agentBackendId, sessionId]);
   // 服务端规则迁移草稿模型后的气泡：文案只来自服务端，按本设备界面语言取；
   // 取不到时不弹气泡，也不记录“已提示”。文案原样显示，不做占位符格式化。
   // 语言设置读完之前 locale 只是占位值，不能据此显示并记下“已提示”。
@@ -2048,13 +2076,23 @@ export function SessionPane({
   }, [draftConfigRef, modelSelectionView?.revision, sessionId, workspaceIdentity, workspacePath]);
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView);
   const createSubmissionFromComposer = useMemo(
-    () => createSubmissionConfigReader(draftConfigRef, modelSelectionView),
+    () =>
+      createSubmissionConfigReader(draftConfigRef, modelSelectionView, snapshotRef, sessionIdRef),
     [draftConfigRef, modelSelectionView],
   );
-  const composerSubmissionReady = useMemo(
-    () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
-    [draftConfig, modelSelectionView],
-  );
+  const composerSubmissionReady = useMemo(() => {
+    const submission =
+      sessionId !== null && snapshot?.sessionId === sessionId && snapshot.config.agentBackend?.id
+        ? createAcpComposerSubmissionConfig(draftConfig)
+        : createComposerSubmissionConfig(draftConfig, modelSelectionView);
+    return submission !== null;
+  }, [
+    draftConfig,
+    modelSelectionView,
+    sessionId,
+    snapshot?.config.agentBackend?.id,
+    snapshot?.sessionId,
+  ]);
   // 会话常驻模型已不在 Registry（套餐到期 / 切账号）时，View 只给出 selectionIssue、draftConfig 没有模型，
   // 提交门禁会静默禁用发送；这里把同一个 selectionIssue 派生成一条可关闭的横幅，告诉用户去重选模型。
   const [dismissedModelUnavailableKey, setDismissedModelUnavailableKey] = useState<string | null>(
@@ -2274,16 +2312,22 @@ export function SessionPane({
       // 加速轮 payload 的 modelSelection 会被执行材料覆盖为隐藏加速 Provider；Recent 记录的是
       // 用户在 Composer 的原始选择（新任务草稿的模型种子），加速轮必须由调用方传入发送前
       // 冻结的 submission（spec §5.1）。接纳写入另有加速身份兜底拦截。
-      const recentSubmission = recentSubmissionOverride ?? submission;
+      const recentSubmission =
+        recentSubmissionOverride ?? (submission?.modelSelection ? submission : undefined);
       // 发送时固定组织归属；同 cwd 可属于多个项目，切页和迟到 ACK 不得改写目标。
       let recentScope =
         creationProjectId === undefined
           ? newTaskComposerScope
           : { ...newTaskComposerScope, projectId: creationProjectId };
       // 在异步查询归属前冻结选择与发起顺序，避免慢查询把早发命令排成最新。
-      const recentReceipt = recentSubmission
-        ? prepareComposerRecentReceipt(recentScope, recentSubmission)
-        : undefined;
+      const recentModelSelection = recentSubmission?.modelSelection;
+      const recentReceipt =
+        recentSubmission && recentModelSelection
+          ? prepareComposerRecentReceipt(recentScope, {
+              modelSelection: recentModelSelection,
+              mode: recentSubmission.mode,
+            })
+          : undefined;
       if (recentSubmission && sessionId && targetSessionId) {
         recentScope = await resolveRecentScope(targetSessionId);
       }
@@ -2293,7 +2337,7 @@ export function SessionPane({
           ? readPendingTaskDraft(recentScope)
           : null;
       const acceptSelection =
-        submission && (sessionId === null || targetSessionId === sessionId)
+        submission?.modelSelection && (sessionId === null || targetSessionId === sessionId)
           ? captureAcceptedModelSelection(submission.modelSelection)
           : undefined;
       const envelope = createCommandEnvelope({
@@ -3754,7 +3798,7 @@ export function SessionPane({
         case "compact":
           type = "compact";
           // 旧命令丢掉 Composer 选择，摘要因此沿用旧会话模型；固定本次提交，后续改选不回写。
-          if (!submission) return false;
+          if (!submission?.modelSelection) return false;
           payload = { modelSelection: submission.modelSelection };
           break;
         case "sendGoalCommand":
@@ -4061,7 +4105,10 @@ export function SessionPane({
         return "confirmationRequired" as const;
       }
       // slash 命令优先：已有 session 直接消费；draft 首发 /goal 复用同一个预热会话。
-      if (slashCommand === null || slashCommand.kind === "sendGoalCommand") {
+      if (
+        submission.modelSelection &&
+        (slashCommand === null || slashCommand.kind === "sendGoalCommand")
+      ) {
         const original = submission.modelSelection;
         const chosen = await recommendStartPlan(original);
         if (!chosen) return "blocked" as const;
@@ -4082,7 +4129,7 @@ export function SessionPane({
         const projectId = useZCodeSessionStore
           .getState()
           .getWorkspaceState(workspacePath, workspaceIdentity).draftProjectId;
-        if (!service || !projectId) return "blocked" as const;
+        if (!service || !projectId || !submission.modelSelection) return "blocked" as const;
         if (slashCommand !== null) {
           toast(intl.formatMessage({ id: "git.managedWorktree.error.slash-unsupported" }));
           return "blocked" as const;
@@ -4196,11 +4243,13 @@ export function SessionPane({
       // admission 写出后的失败或 transport error 不能证明 CLI 没有执行；保留原 binding
       // 的 pending 生命周期，交给 Composer 保留输入，禁止自动换会话/command 重发。
       // 附件 ref 已在 composer 预传状态机中收口。
-      const highspeed = await prepareHighspeedSendContext(
-        targetSessionId,
-        prepareHighspeedTurn,
-        submission.modelSelection,
-      );
+      const highspeed: HighspeedSendContext = submission.modelSelection
+        ? await prepareHighspeedSendContext(
+            targetSessionId,
+            prepareHighspeedTurn,
+            submission.modelSelection,
+          )
+        : { override: {} };
       const ack = await dispatchSubmissionCommand(
         "sendText",
         {
@@ -4236,7 +4285,7 @@ export function SessionPane({
         undefined,
         undefined,
         // Recent 记录加速前的 Composer 原始选择，不用被覆盖的 payload Selection。
-        submission,
+        submission.modelSelection ? submission : undefined,
       );
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired" as const;
@@ -5005,6 +5054,10 @@ export function SessionPane({
   );
   const ensureDraftPrewarmConfigBeforeSend = useCallback(
     async (targetSessionId: string) => {
+      // ACP 会话对 setFollowupMode 显式拒绝（docs/acp-agent-backend.md §12.3，不静默 no-op）；
+      // followupMode 已随 createSession.config 携带且 ACP 排队语义归 runtime CommandInbox，
+      // 首发前对 ACP 草稿补发该命令只会以 fault.command.executionFailed 拦死首发。
+      if (draftConfigRef.current.agentBackendId !== undefined) return;
       // followupMode 仍是 Session 行为设置；模型与模式属于本次 Submission，随 sendText
       // 原子提交，不能在发送前通过 CAS 改写共享 Session。
       const desiredConfig = buildDraftCreateConfigPayload(
@@ -5196,6 +5249,86 @@ export function SessionPane({
       await handleSelectModel(modelContext.provider, modelContext.model, modelContext, thought);
     },
     [handleDraftSelectThought, handleSelectModel, sessionId],
+  );
+
+  // ACP 会话态模型切换（docs/acp-agent-backend.md §16）：只携带 agentBackendModelId，
+  // 经与原生选模同一顺序屏障发命令；展示更新来自投影 AcpModelChanged，不改草稿。
+  const handleSelectSessionAgentBackendModel = useCallback(
+    async (modelId: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendModelId: modelId },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话模型切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
+  );
+
+  // ACP 会话态思考程度切换（§18/§19）：thought_level configOption 即时生效；
+  // 登记 agent（Qoder）由 runtime 走 restart+loadSession。展示更新来自投影事件。
+  const handleSelectSessionAgentBackendThoughtLevel = useCallback(
+    async (value: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendThoughtLevel: value },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp-thought): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话思考程度切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
+  );
+
+  // ACP 会话态模式切换（§18）：ZCode 词表 id，runtime 映射 agent modes 后 set_mode。
+  const handleSelectSessionAgentBackendMode = useCallback(
+    async (zcodeMode: string) => {
+      if (!sessionId) return;
+      const targetSessionId = sessionId;
+      try {
+        const ack = await configCommandBarrier.enqueue(() =>
+          dispatchConfigCas(
+            "switchModelConfig",
+            { provider: "", model: "", thought: "", agentBackendMode: zcodeMode },
+            { targetSessionId },
+          ),
+        );
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
+          throw new Error(`switchModelConfig(acp-mode): ${ack?.status ?? "missing-ack"}`);
+      } catch (error) {
+        logger.warn("[v4-pane] ACP 会话模式切换失败", {
+          targetSessionId,
+          error: String(error),
+        });
+        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+      }
+    },
+    [configCommandBarrier, dispatchConfigCas, intl, sessionId],
   );
 
   const handleRecoverCustomModelSelection = useCallback(
@@ -5555,6 +5688,13 @@ export function SessionPane({
   // 提交时先 stop barrier 再 rewind/rerun；UI 不应再用 completed gate 把入口整轮隐藏。
   const editActionsEnabled = runtimeReady && !readOnly && !selectionSideChat && Boolean(sessionId);
   const isDraft = sessionId === null;
+  // ACP 后端入口仅新任务草稿开放；worktree 草稿走 Host startNewTask（无 config 通道），
+  // v1 不支持 ACP+worktree 组合，隐藏入口（docs/acp-agent-backend.md §13.3）。
+  const acpBackendSupported = useAcpBackendSupport(
+    workspacePath,
+    workspaceIdentity,
+    isDraft && !draftWorktreeEnabled,
+  );
   // 滚动恢复必须使用与 sessionId 匹配的 lease projection。切换 session 的 render 与
   // passive effect 不在同一时刻，旧 lease 的 rows 若提前交给 timeline，会让新记忆按旧
   // 内容高度 clamp，后续目标 rows 到达时也无法区分这次临时落点。
@@ -6284,6 +6424,7 @@ export function SessionPane({
       gitDirtyFileCount={gitDirtyFileCount}
       gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
       gitWorktreeChangeSummary={gitWorktreeChangeSummary}
+      gitWorktreeRoot={sessionWorktreeRoot}
       activeTaskChangeSummary={activeTaskChangeSummary}
       goal={selectionSideChat ? null : (snapshot?.goal ?? null)}
       plan={snapshot?.plan ?? null}
@@ -6427,6 +6568,10 @@ export function SessionPane({
         quotaBanner.state.blocksSubmit
       }
       isWebRemoteControl={compactForRemoteControl}
+      // 桌面进行中会话的定时发送入口（session-scheduled-send.md）；手机远控无调度器不提供。
+      isDesktop={isDesktop}
+      // 会话定时胶囊「查看」跳自动化主视图，复用 shell 既有入口回调。
+      onOpenAutomationsMain={onOpenAutomationsMain}
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
       worktreeCwd={sessionWorktreeRoot ? sessionCwd : undefined}
@@ -6470,6 +6615,21 @@ export function SessionPane({
       onSelectModel={handleSelectModel}
       onSelectThought={handleSelectThought}
       onSwitchMode={handleSwitchMode}
+      onSelectAgentBackend={acpBackendSupported ? handleDraftSelectAgentBackend : undefined}
+      onSelectAgentBackendModel={
+        acpBackendSupported ? handleDraftSelectAgentBackendModel : undefined
+      }
+      onSelectSessionAgentBackendModel={
+        sessionId ? handleSelectSessionAgentBackendModel : undefined
+      }
+      onSelectAgentBackendThoughtLevel={
+        acpBackendSupported ? handleDraftSelectAgentBackendThoughtLevel : undefined
+      }
+      onSelectSessionAgentBackendThoughtLevel={
+        sessionId ? handleSelectSessionAgentBackendThoughtLevel : undefined
+      }
+      onSelectAgentBackendMode={acpBackendSupported ? handleDraftSelectAgentBackendMode : undefined}
+      onSelectSessionAgentBackendMode={sessionId ? handleSelectSessionAgentBackendMode : undefined}
       onRecoverCustomModelSelection={handleRecoverCustomModelSelection}
       onSendCompressionCommand={handleSendCompressionCommand}
       modelGuide={modelGuide}

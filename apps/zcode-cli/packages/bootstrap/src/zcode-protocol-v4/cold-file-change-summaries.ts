@@ -3,6 +3,7 @@ import {
   SessionEventType,
   parseCheckpointCreatedPayload,
   parseWorkspaceCheckpointArtifact,
+  type AcpFileChangesPayload,
   type DiffHunk,
   type SessionEvent,
   type TurnFileChangeSummary,
@@ -195,6 +196,11 @@ export async function readConversationFileChangesFromEvents(input: {
   readArtifact: ReadArtifact;
   targetTurnId?: TurnId | null;
 }): Promise<V4ConversationFileChangesResult> {
+  // ACP 无 checkpoint/artifact（§17）：明细直接来自 AcpFileChanges 事件，不调 readArtifact。
+  const acpResult = aggregateAcpFileChanges(
+    selectAcpFileChangeEvents(input.events, input.messageIds, input.targetTurnId),
+  );
+  if (acpResult) return acpResult;
   const checkpoints = selectWorkspaceCheckpointsForFileSummary(
     input.events,
     input.messageIds,
@@ -210,6 +216,73 @@ export async function readConversationFileChangesFromEvents(input: {
       items: [],
     }
   );
+}
+
+function selectAcpFileChangeEvents(
+  events: readonly SessionEvent[],
+  messageIds: readonly string[],
+  targetTurnId?: TurnId | null,
+): SessionEvent[] {
+  const messageIdSet = new Set(messageIds);
+  const candidates = events.filter((event) => event.type === SessionEventType.AcpFileChanges);
+  const byMessageId = candidates.filter((event) =>
+    messageIdSet.has(String((event.payload as AcpFileChangesPayload | undefined)?.messageId ?? "")),
+  );
+  if (byMessageId.length > 0 || !targetTurnId || isSplitProductTurnId(String(targetTurnId))) {
+    return byMessageId;
+  }
+  // 与 checkpoint 选择同规则：split product turn 禁止按 runtime turnId 合并串轮。
+  return candidates.filter((event) => String(event.turnId ?? "") === String(targetTurnId));
+}
+
+function aggregateAcpFileChanges(
+  events: readonly SessionEvent[],
+): V4ConversationFileChangesResult | null {
+  const byPath = new Map<string, FileChangeAggregate>();
+  for (const event of events) {
+    const payload = event.payload as AcpFileChangesPayload | undefined;
+    if (!payload || !Array.isArray(payload.items)) continue;
+    for (const item of payload.items) {
+      if (typeof item?.path !== "string" || item.path.length === 0) continue;
+      const patches = Array.isArray(item.patches) ? item.patches : [];
+      const fallback = countPatchLines(patches);
+      const existing = byPath.get(item.path);
+      if (existing) {
+        existing.fallbackAdditions += fallback.additions;
+        existing.fallbackDeletions += fallback.deletions;
+        existing.patches.push(...patches);
+        for (const toolName of item.toolNames ?? []) existing.toolNames.add(toolName);
+        existing.writeCount += typeof item.writeCount === "number" ? item.writeCount : 1;
+        continue;
+      }
+      byPath.set(item.path, {
+        beforeContent: null,
+        fallbackAdditions: fallback.additions,
+        fallbackDeletions: fallback.deletions,
+        patches,
+        path: item.path,
+        toolNames: new Set(item.toolNames ?? []),
+        writeCount: typeof item.writeCount === "number" ? item.writeCount : 1,
+      });
+    }
+  }
+  if (byPath.size === 0) return null;
+  const items = Array.from(byPath.values())
+    .map((entry) => ({
+      path: entry.path,
+      additions: entry.fallbackAdditions,
+      deletions: entry.fallbackDeletions,
+      writeCount: entry.writeCount,
+      toolNames: Array.from(entry.toolNames).sort(),
+      patches: entry.patches,
+    }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+  return {
+    files: items.length,
+    additions: items.reduce((total, item) => total + item.additions, 0),
+    deletions: items.reduce((total, item) => total + item.deletions, 0),
+    items,
+  };
 }
 
 export async function buildColdFileChangeSummaries(input: {

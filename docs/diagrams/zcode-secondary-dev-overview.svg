@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="470" viewBox="0 0 1440 470" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>
+  </defs>
+  <rect width="1440" height="470" fill="#ffffff"/>
+  <text x="720" y="46" text-anchor="middle" font-size="24" font-weight="600" fill="#1e40af">ZCode 二次开发 · 功能与目标</text>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#a5d8ff">
+    <rect x="80" y="110" width="220" height="70" rx="10"/>
+    <rect x="1120" y="110" width="220" height="70" rx="10" fill="#b2f2bb"/>
+  </g>
+  <rect x="340" y="110" width="220" height="70" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+  <rect x="600" y="110" width="220" height="70" rx="10" fill="#c3fae8" stroke="#1e1e1e" stroke-width="2"/>
+  <rect x="860" y="110" width="220" height="70" rx="10" fill="#eebefa" stroke="#1e1e1e" stroke-width="2"/>
+  <g text-anchor="middle" font-size="18" fill="#1e1e1e">
+    <text x="190" y="151">ACP 接入</text>
+    <text x="450" y="151">声明式工作流</text>
+    <text x="710" y="151">worktree 合并</text>
+    <text x="970" y="151">审查中心</text>
+    <text x="1230" y="151">任务列表</text>
+  </g>
+  <g stroke="#1e1e1e" stroke-width="2" fill="#fff3bf">
+    <rect x="80" y="220" width="220" height="90" rx="10"/>
+    <rect x="340" y="220" width="220" height="90" rx="10"/>
+    <rect x="600" y="220" width="220" height="90" rx="10"/>
+    <rect x="860" y="220" width="220" height="90" rx="10"/>
+    <rect x="1120" y="220" width="220" height="90" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#1e1e1e">
+    <text x="190" y="251">一套客户端</text>
+    <text x="190" y="271">接入所有外部 Agent</text>
+    <text x="190" y="291">内置 6 个 + 自定义注册</text>
+    <text x="450" y="261">不写代码，YAML 声明步骤</text>
+    <text x="450" y="281">并行编排多 Agent 任务</text>
+    <text x="710" y="251">多任务并行改码</text>
+    <text x="710" y="271">互不干扰</text>
+    <text x="710" y="291">改动安全合回主分支</text>
+    <text x="970" y="251">合入前的 AI 质量门</text>
+    <text x="970" y="271">单 MR / 批量 CR</text>
+    <text x="970" y="291">diff 行级评论</text>
+    <text x="1230" y="261">运行状态与生命周期</text>
+    <text x="1230" y="281">全程可观测</text>
+  </g>
+  <g stroke="#f59e0b" stroke-width="2">
+    <line x1="338" y1="145" x2="304" y2="145" marker-end="url(#ahg)"/>
+    <line x1="858" y1="145" x2="824" y2="145" marker-end="url(#ahg)"/>
+  </g>
+  <g text-anchor="middle" font-size="16" fill="#f59e0b">
+    <text x="320" y="205">步骤可跑外部 Agent</text>
+    <text x="840" y="205">合入前质量门</text>
+  </g>
+  <rect x="80" y="380" width="1260" height="70" rx="10" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="710" y="421" text-anchor="middle" font-size="18" fill="#1e1e1e">共同目标：把多 Agent、多任务、多仓库的开发流程，收进一个可观测、可审查、可控合并的工作台</text>
+</svg>

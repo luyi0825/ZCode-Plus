@@ -19,6 +19,13 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import { resolvePendingProviderDraftSave, type ProviderDraftValues } from "./ProviderDraftSave.js";
 import {
+  areProviderHeadersEqual,
+  resolveProviderHeaderRows,
+  serializeProviderHeaderRows,
+  type ProviderHeaderRow,
+} from "./ProviderHeaders.js";
+import { ProviderHeadersSection } from "./ProviderHeadersSection.js";
+import {
   ProviderApiKeySection,
   ProviderCardHeader,
   ProviderConnectionSection,
@@ -192,6 +199,9 @@ export function InlineEditableProviderCard({
   );
   const [baseUrlValue, setBaseUrlValue] = useState(provider.config.api?.baseUrl ?? "");
   const [apiKeyValue, setApiKeyValue] = useState(getProviderFormApiKey(provider));
+  const [headerRows, setHeaderRows] = useState<ProviderHeaderRow[]>(() =>
+    resolveProviderHeaderRows(provider.config.api?.headers),
+  );
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [savingEnabled, setSavingEnabled] = useState(false);
   const authoritativeModels = useMemo(
@@ -233,6 +243,7 @@ export function InlineEditableProviderCard({
     apiFormat: provider.config.api?.type ?? "anthropic-messages",
     baseUrlValue: provider.config.api?.baseUrl ?? "",
     apiKeyValue: getProviderFormApiKey(provider),
+    headerRows: resolveProviderHeaderRows(provider.config.api?.headers),
   });
 
   useEffect(() => {
@@ -253,8 +264,12 @@ export function InlineEditableProviderCard({
       key: TKey,
       value: ProviderDraftValues[TKey],
       apply: (next: ProviderDraftValues[TKey]) => void,
+      isEqual: (
+        left: ProviderDraftValues[TKey],
+        right: ProviderDraftValues[TKey],
+      ) => boolean = (left, right) => left === right,
     ) => {
-      if (dirtyProviderFieldsRef.current.has(key) && draftRef.current[key] !== value) return;
+      if (dirtyProviderFieldsRef.current.has(key) && !isEqual(draftRef.current[key], value)) return;
       dirtyProviderFieldsRef.current.delete(key);
       draftRef.current[key] = value;
       apply(value);
@@ -263,6 +278,17 @@ export function InlineEditableProviderCard({
     syncField("apiFormat", resolvedApiFormat, setApiFormat);
     syncField("baseUrlValue", resolvedBaseUrl, setBaseUrlValue);
     syncField("apiKeyValue", resolvedApiKey, setApiKeyValue);
+    // 请求头草稿比较内容而不是数组引用，否则保存成功后 dirty 永远清不掉，切回权威值也会被跳过。
+    syncField(
+      "headerRows",
+      resolveProviderHeaderRows(provider.config.api?.headers),
+      setHeaderRows,
+      (left, right) =>
+        areProviderHeadersEqual(
+          serializeProviderHeaderRows(left),
+          serializeProviderHeaderRows(right),
+        ),
+    );
   }, [provider]);
 
   const markDraftDirty = useCallback((field: keyof ProviderDraftValues) => {
@@ -522,6 +548,20 @@ export function InlineEditableProviderCard({
     },
     [markDraftDirty, scheduleIdleDraftSave],
   );
+
+  const handleHeaderRowsChange = useCallback(
+    (rows: ProviderHeaderRow[]) => {
+      markDraftDirty("headerRows");
+      draftRef.current.headerRows = rows;
+      setHeaderRows(rows);
+      scheduleIdleDraftSave();
+    },
+    [markDraftDirty, scheduleIdleDraftSave],
+  );
+
+  const handleHeaderBlur = useCallback(() => {
+    void commitPendingDraft("headers-blur").catch(() => undefined);
+  }, [commitPendingDraft]);
 
   const handleNameBlur = useCallback(() => {
     // Esc/切换供应商先取消编辑意图，随后发生的 blur 不得补发保存。
@@ -835,6 +875,16 @@ export function InlineEditableProviderCard({
             onApiKeyCompositionStart={handleTechnicalInputCompositionStart}
             onApiKeyCompositionEnd={handleTechnicalInputCompositionEnd}
             onToggleApiKeyVisibility={() => setApiKeyVisible((value) => !value)}
+          />
+        ) : null}
+
+        {/* 账号套餐与只读端点预置供应商不开放静态头编辑，避免改写官方端点鉴权语义。 */}
+        {!isAccountProvider && !readOnlyEndpoints ? (
+          <ProviderHeadersSection
+            rows={headerRows}
+            onChange={handleHeaderRowsChange}
+            onBlur={handleHeaderBlur}
+            onKeyDown={handleTextCommitKeyDown}
           />
         ) : null}
 

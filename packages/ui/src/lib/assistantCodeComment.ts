@@ -48,7 +48,12 @@ function parsePriority(value: string | undefined): AssistantCodeCommentPriority 
 }
 
 export function extractAssistantCodeComments(content: string): AssistantCodeComment[] {
-  const directives = extractAssistantDirectives(content, CODE_COMMENT_DIRECTIVE_NAME);
+  // 中文模型的 code-comment 输出实测会用全角智能引号（title=“…”），严格半角模式下
+  // 引号值被空格截断、闭括号提前命中，整条指令解析失败——评审发现项因此落不进清单。
+  // 与 zcodeFileCitation 同一 opt-in（allowSmartQuotes）。
+  const directives = extractAssistantDirectives(content, CODE_COMMENT_DIRECTIVE_NAME, {
+    allowSmartQuotes: true,
+  });
   // Bug 根因：搜索会投影每条历史正文；没有指令也扫描全部 Markdown 代码区造成额外线性开销。
   // 先确认存在候选，再检查代码区保护，保留代码示例中的指令原文。
   if (directives.length === 0) return [];

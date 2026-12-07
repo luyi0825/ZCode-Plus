@@ -77,6 +77,12 @@ export function refToString(ref: InstanceRef | ActorRef): string {
 export interface PersonaSpec {
   name?: string;
   system?: string;
+  /** 缺席 = 独立子会话；session = 借用 run 的父会话，不创建也不关闭子会话。 */
+  execution?: "subagent" | "session";
+  /** inherit = 跟随父会话后端与模型；native = ZCode 原生；acp = 显式 ACP 后端。 */
+  backend?: "inherit" | "native" | "acp";
+  /** ACP 子会话后端；与原生 model 互斥，模型清单由 ACP agent 自己提供。 */
+  acp?: { backendId: string; modelId?: string; thoughtLevel?: string; reasoningEffort?: string };
   /** 脚本逐字写下的模型名（`ModelRef` 在 lowering 里已抹成它的名字）；缺席 = 跑 run 的子代理模型。 */
   model?: string;
   /**
@@ -696,7 +702,12 @@ export type RunEvent =
    * （`cause: "world-run"`）。每个 run 最多一条；修订 run 崩溃后 resume 据它恢复「门已关」——这是
    * 关门的**唯一**事实来源，不再由「曾有 ask live」推断。非修订 run 没有表可关，不发。
    */
-  | { type: "import-cache-closed"; instance: InstanceRef; cause: ImportCloseCause; actorName?: string }
+  | {
+      type: "import-cache-closed";
+      instance: InstanceRef;
+      cause: ImportCloseCause;
+      actorName?: string;
+    }
   /**
    * 控制流经过了一个 `phase("…")` 标记。**无站点、无 journal 行、无 driver 往返**——标记不是一步工作，它只是
    * 「跑到哪了」的一个刻度。`name` 是作者的原词（去两端空白，与分析器铸造阶段 id 的键同一）；
