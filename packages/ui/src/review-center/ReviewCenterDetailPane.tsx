@@ -1,6 +1,7 @@
 // 对象详情面板（docs/git/code-review-menu-design.md §3.1 详情面板，S5 问题工作台）。
 // 从 ReviewCenterPage 拆出（v7.2：页面超行数上限）：返回行 + worktree 合并条 + 对象详情。
 // 纯渲染与动作转发：数据与动作由页面注入，这里不持业务状态。
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { WorktreeMergeBar } from "./WorktreePanel.js";
 import type { WorktreeReviewObject } from "./WorktreePanel.js";
@@ -42,6 +43,11 @@ export interface ReviewCenterDetailPaneProps {
   onReplyComment: (comment: PullRequestComment, body: string) => void;
   onResolveComment: (comment: PullRequestComment) => void;
   onCommentDraftChange: (findingId: string, text: string) => void;
+  /** v7.3 自动修复进度（§8.7）：记录带 autoFix 时的进度文案与可跳转的修复会话。 */
+  autoFixNotice?: { text: string; sessionId?: string } | null;
+  onJumpSession?: (sessionId: string) => void;
+  /** v7.3：MR 的 PR 评论自动修复面板（开关与批次状态），由页面渲染后传入。 */
+  commentAutoFixBar?: ReactNode;
   onBack: () => void;
 }
 
@@ -74,8 +80,12 @@ export function ReviewCenterDetailPane({
   onReplyComment,
   onResolveComment,
   onCommentDraftChange,
+  autoFixNotice,
+  onJumpSession,
+  commentAutoFixBar,
   onBack,
 }: ReviewCenterDetailPaneProps) {
+  const autoFixSessionId = autoFixNotice?.sessionId;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex-none px-2 pt-2">
@@ -83,6 +93,21 @@ export function ReviewCenterDetailPane({
           ← 返回
         </Button>
       </div>
+      {autoFixNotice ? (
+        <div className="flex flex-none items-center gap-2 px-4 pb-1 text-ui-xs text-foreground-subtle">
+          <span>{autoFixNotice.text}</span>
+          {autoFixSessionId && onJumpSession ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onJumpSession(autoFixSessionId)}
+            >
+              跳转修复会话 ↗
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {obj.kind === "worktree" && onMergeWorktree ? (
         <WorktreeMergeBar
           obj={obj}
@@ -118,6 +143,7 @@ export function ReviewCenterDetailPane({
         onReplyComment={onReplyComment}
         onResolveComment={onResolveComment}
         onCommentDraftChange={onCommentDraftChange}
+        commentAutoFixBar={commentAutoFixBar}
       />
     </div>
   );

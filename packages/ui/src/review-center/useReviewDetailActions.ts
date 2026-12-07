@@ -6,7 +6,11 @@ import { toast } from "@/components/ui/toast.js";
 import type { GitCommentFix, PullRequestComment, ReviewFinding, ReviewRecord } from "./contract.js";
 import { defaultFixPlan, findingCommentText } from "./reviewCenterModel.js";
 import { locationOfObject } from "./reviewCenterModel.js";
-import { useReviewFixLauncher, type FixTaskInput } from "./useReviewFixLauncher.js";
+import {
+  markFindingsFixing,
+  useReviewFixLauncher,
+  type FixTaskInput,
+} from "./useReviewFixLauncher.js";
 import type { FixDraftItem } from "./ReviewFixDialog.js";
 import type { ReviewPlanTarget } from "./ReviewPlanDialog.js";
 import type { UseReviewCenterResult } from "./useReviewCenter.js";
@@ -106,6 +110,14 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
     [gitService],
   );
 
+  /** §8.7：同一工作区同时只允许一个修复会话改文件——发现项或 Git 评论有修复在跑时不再发起。 */
+  const hasRunningFix = useCallback(
+    () =>
+      detailFindings.some((candidate) => candidate.state === "fixing") ||
+      Object.values(commentFixes).some((fix) => fix.fixState === "fixing"),
+    [commentFixes, detailFindings],
+  );
+
   const openFixFindings = useCallback(
     async (findingIds: string[]) => {
       const targets: FixDraftItem[] = [];
@@ -120,6 +132,10 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
         });
       }
       if (targets.length === 0) return;
+      if (hasRunningFix()) {
+        setNotice("已有修复正在进行，完成后再发起");
+        return;
+      }
       // §7.4：命中克隆的远程 MR，修复弹层打开前先守卫（不开了弹窗才告诉用户不能修）。
       if (
         detailObj?.kind === "pull-request" &&
@@ -134,7 +150,7 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
       }
       setFixDialog({ source: "finding", targets });
     },
-    [detailFindings, detailObj, guardMatchedClone, setNotice],
+    [detailFindings, detailObj, guardMatchedClone, hasRunningFix, setNotice],
   );
 
   const openFixComments = useCallback(
@@ -152,6 +168,10 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
         note: commentFixes[comment.discussionId ?? comment.commentId]?.userNote ?? "",
       }));
       if (targets.length === 0) return;
+      if (hasRunningFix()) {
+        setNotice("已有修复正在进行，完成后再发起");
+        return;
+      }
       // §7.4：同 openFixFindings，命中克隆的远程 MR 修复前守卫。
       if (
         detailObj?.kind === "pull-request" &&
@@ -166,7 +186,7 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
       }
       setFixDialog({ source: "comment", targets });
     },
-    [commentFixes, detailObj, guardMatchedClone, setNotice],
+    [commentFixes, detailObj, guardMatchedClone, hasRunningFix, setNotice],
   );
 
   const handleFixConfirm = useCallback(
@@ -212,18 +232,16 @@ export function useReviewDetailActions(deps: DetailActionsDeps) {
         return;
       }
       if (dialog.source === "finding") {
-        for (const draft of drafts) {
-          await updateFindingPatch({
+        await markFindingsFixing(
+          { updateFindingPatch, updateFindingState },
+          drafts.map((draft) => ({
             findingId: draft.id,
+            state: detailFindings.find((candidate) => candidate.findingId === draft.id)?.state,
             fixPlan: draft.plan.trim(),
             ...(draft.note.trim() ? { userNote: draft.note.trim() } : {}),
-            fixSessionId: launched.sessionId,
-          });
-          const finding = detailFindings.find((candidate) => candidate.findingId === draft.id);
-          if (finding && finding.state === "open") {
-            await updateFindingState(draft.id, "fixing");
-          }
-        }
+          })),
+          launched.sessionId,
+        );
       } else {
         const location = detailObj ? locationOfObject(detailObj) : null;
         for (const draft of drafts) {

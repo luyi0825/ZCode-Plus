@@ -11,6 +11,7 @@ import {
   type WorkspaceConnectionAgentService,
 } from "@/v4/workspaceConnectionRegistry.js";
 import { logger } from "@/logger.js";
+import type { ReviewFindingPatchRequest, ReviewFindingState } from "./contract.js";
 
 export interface FixTaskInput {
   /** 修复目标 id：findingId 或 Git 评论 discussionId。 */
@@ -31,6 +32,11 @@ export interface FixLaunchRequest {
   /** 输入头：说明修复对象来源（发现项 / Git 评论）。 */
   headline: string;
   tasks: FixTaskInput[];
+  /**
+   * v7.3（§8.7）：自动派发的后台修复传 "guarded"（自主模式）——无人守着点确认，跟随用户
+   * 默认模式会停在等待确认；手动修复不传，沿用用户默认模式。
+   */
+  mode?: "guarded";
 }
 
 interface UseReviewFixLauncherResult {
@@ -101,6 +107,7 @@ export function useReviewFixLauncher(params: {
                 // 目录）无 Host 受控放行通道（§7.4 2026-11-30 修订，仅 reviews/ 落点放行）；
                 // 会话 cwd 保持发起工作区，修复输入给出目标仓库绝对路径，agent 跨目录写。
                 firstInput: { text: buildFixSessionInput(request) },
+                ...(request.mode ? { config: { mode: request.mode } } : {}),
               },
               sessionId: null,
             }),
@@ -138,4 +145,36 @@ export function useReviewFixLauncher(params: {
   );
 
   return { launchFix, pending };
+}
+
+/**
+ * 修复会话创建成功后的状态写入：记下修复方案与修复会话 id，待修复的发现项置「修复中」。
+ * 手动修复与自动派发共用（§8.7），保证两条路径的落盘一致。
+ */
+export async function markFindingsFixing(
+  center: {
+    updateFindingState: (findingId: string, state: ReviewFindingState) => Promise<void>;
+    updateFindingPatch: (
+      patch: Omit<ReviewFindingPatchRequest, "workspacePath" | "workspaceIdentity">,
+    ) => Promise<void>;
+  },
+  targets: Array<{
+    findingId: string;
+    state?: ReviewFindingState;
+    fixPlan: string;
+    userNote?: string;
+  }>,
+  fixSessionId: string,
+): Promise<void> {
+  for (const target of targets) {
+    await center.updateFindingPatch({
+      findingId: target.findingId,
+      fixPlan: target.fixPlan,
+      ...(target.userNote ? { userNote: target.userNote } : {}),
+      fixSessionId,
+    });
+    if (target.state === "open") {
+      await center.updateFindingState(target.findingId, "fixing");
+    }
+  }
 }

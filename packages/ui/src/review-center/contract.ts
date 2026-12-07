@@ -4,6 +4,8 @@
  */
 import type {
   CommentAnchor,
+  CommentAutoFixSwitch,
+  CommentAutoFixSwitchSetRequest,
   CrConfig,
   CrConfigEntry,
   CrConfigScope,
@@ -18,6 +20,7 @@ import type {
   PullRequestSummary,
   RegisteredRepo,
   RepoGroupsStore,
+  ReviewAutoFixState,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,
@@ -28,6 +31,8 @@ import type {
 
 export type {
   CommentAnchor,
+  CommentAutoFixSwitch,
+  CommentAutoFixSwitchSetRequest,
   CrConfig,
   CrConfigEntry,
   CrConfigScope,
@@ -42,6 +47,7 @@ export type {
   PullRequestSummary,
   RegisteredRepo,
   RepoGroupsStore,
+  ReviewAutoFixState,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,

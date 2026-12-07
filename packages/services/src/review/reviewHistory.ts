@@ -1,5 +1,8 @@
 import type {
   CommentFixListRequest,
+  CommentAutoFixClaimRequest,
+  CommentAutoFixSwitch,
+  CommentAutoFixSwitchSetRequest,
   CommentFixUpsertRequest,
   CrConfigEntry,
   CrConfigSetRequest,
@@ -20,6 +23,7 @@ import type {
   ReviewFindingState,
   ReviewFindingStateUpdateRequest,
   ReviewFindingsRegisterRequest,
+  ReviewAutoFixClaimRequest,
   ReviewListRequest,
   ReviewRecord,
   ReviewRecordMetaUpdateRequest,
@@ -56,7 +60,10 @@ import {
   addRepoGroup as addRepoGroupStore,
 } from "./repoGroupsStore.js";
 import {
+  claimCommentAutoFixThreads as claimCommentAutoFixThreadsStore,
+  listCommentAutoFixSwitches as listCommentAutoFixSwitchesStore,
   listCommentFixes as listCommentFixesStore,
+  setCommentAutoFixSwitch as setCommentAutoFixSwitchStore,
   upsertCommentFix as upsertCommentFixStore,
 } from "./commentFixStore.js";
 
@@ -308,8 +315,29 @@ export function createReviewHistoryService(): IReviewHistoryService {
         if (params.runConfig !== undefined) record.runConfig = params.runConfig;
         // v7.2：会话项目落盘（发起时选择的新会话归属；会话 tab 分组键）。
         if (params.sessionProject !== undefined) record.sessionProject = params.sessionProject;
+        // v7.3：自动修复授权与编排状态（§8.7）。
+        if (params.autoFix !== undefined) record.autoFix = params.autoFix;
+        if (params.autoFixPriority !== undefined) record.autoFixPriority = params.autoFixPriority;
         return file;
       });
+    },
+
+    async claimReviewAutoFix(params: ReviewAutoFixClaimRequest): Promise<boolean> {
+      // §8.7：文件锁内比较并设置——多个窗口同时触发同一记录时，只有一个能把 pending 改成 dispatched。
+      let claimed = false;
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        const record = file.reviews.find((candidate) => candidate.sessionId === params.sessionId);
+        if (!record) {
+          throw new Error(`Review record ${params.sessionId} does not exist.`);
+        }
+        if (record.autoFix?.status !== "pending") {
+          return file;
+        }
+        record.autoFix = { status: "dispatched", updatedAt: Date.now() };
+        claimed = true;
+        return file;
+      });
+      return claimed;
     },
 
     async listCrConfigs(): Promise<CrConfigEntry[]> {
@@ -343,6 +371,18 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async upsertCommentFix(params: CommentFixUpsertRequest): Promise<void> {
       await upsertCommentFixStore(params);
+    },
+
+    async listCommentAutoFixSwitches(): Promise<CommentAutoFixSwitch[]> {
+      return await listCommentAutoFixSwitchesStore();
+    },
+
+    async setCommentAutoFixSwitch(params: CommentAutoFixSwitchSetRequest): Promise<void> {
+      await setCommentAutoFixSwitchStore(params);
+    },
+
+    async claimCommentAutoFixThreads(params: CommentAutoFixClaimRequest): Promise<string[]> {
+      return await claimCommentAutoFixThreadsStore(params);
     },
 
     async listRepoGroups(): Promise<RepoGroupsStore> {

@@ -2,7 +2,7 @@
 // 结构统一：所有对象都有「代码变更 + CR问题」；有 MR 的对象额外有「Git评论 / MR评论」。
 // 状态双行：Git 评论（平台解决态 + 本地修复态）与 CR 问题（本地修复状态机）分行计数（§10.5）。
 // 分页跨页保留勾选（PAGE-01）；批量按钮统计所有页的已选项。
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type {
   GitCommentFix,
   PullRequestComment,
@@ -45,6 +45,8 @@ interface ReviewObjectDetailProps {
   canFix: boolean;
   /** 编辑中的 MR 评论草稿（findingId → text），未保存前不落库。 */
   commentDrafts: Record<string, string>;
+  /** v7.3：MR 的 PR 评论自动修复面板，渲染在 Git 评论状态行下方。 */
+  commentAutoFixBar?: ReactNode;
   selectedFindings: Record<string, boolean>;
   selectedComments: Record<string, boolean>;
   onToggleFinding: (findingId: string) => void;
@@ -75,6 +77,7 @@ export function ReviewObjectDetail({
   loadingRemote,
   canFix,
   commentDrafts,
+  commentAutoFixBar,
   selectedFindings,
   selectedComments,
   onToggleFinding,
@@ -227,6 +230,8 @@ export function ReviewObjectDetail({
             </span>
           </div>
         ) : null}
+        {/* v7.3：MR 的 PR 评论自动修复面板（§8.7 功能二），由页面渲染后传入。 */}
+        {commentAutoFixBar}
         <div className="flex flex-wrap items-center gap-2 text-ui-xs">
           <span className="font-medium text-foreground">CR 问题</span>
           <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">

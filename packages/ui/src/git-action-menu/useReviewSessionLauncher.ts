@@ -39,7 +39,7 @@ import {
   type WorkspaceConnectionAgentService,
 } from "@/v4/workspaceConnectionRegistry.js";
 import { logger } from "@/logger.js";
-import type { CrConfig, PullRequestRef } from "@zcode/shared";
+import type { CrConfig, PullRequestRef, ReviewFinding } from "@zcode/shared";
 
 export type ReviewLaunchResult =
   | { ok: true; sessionId: string }
@@ -59,6 +59,13 @@ export interface ReviewLaunchRequest {
   handlingMode: "fix" | "pub";
   /** 发布模式（§9.4）；缺省 confirm。 */
   publishMode?: "confirm" | "auto";
+  /**
+   * v7.3（§8.7 功能一）：评审完成后自动修复发现项。只有审查中心发起弹窗传；
+   * Git 中心发起与批量 CR 不传（不提供自动修复）。
+   */
+  autoFix?: boolean;
+  /** 自动修复纳入的最低优先级门槛；autoFix 为 true 且缺省时按 P0+P1。 */
+  autoFixPriority?: ReviewFinding["priority"];
   /** 本次评审生效的 CR 配置（发起弹窗值，含临时修改；runConfig 快照 + 首条输入注入）。 */
   crConfig?: CrConfig;
   /**
@@ -358,6 +365,8 @@ export function useReviewSessionLauncher(
       crConfig?: CrConfig;
       /** v7.2：发起时选择的会话项目名（记录元信息落盘，会话 tab 分组键）。 */
       sessionProject?: string;
+      /** v7.3 自动修复授权（§8.7）：记录落 autoFix=pending，评审结束后由编排派发。 */
+      autoFix?: { priority?: ReviewFinding["priority"] };
       /** v7 §3.1c：origin=session 的宿主会话 id；缺省 = 对象归属。 */
       origin?: "session" | "review-center";
       originSessionId?: string;
@@ -388,6 +397,13 @@ export function useReviewSessionLauncher(
           ...(input.publishMode ? { publishMode: input.publishMode } : {}),
           ...(input.crConfig ? { runConfig: input.crConfig } : {}),
           ...(input.sessionProject ? { sessionProject: input.sessionProject } : {}),
+          // v7.3：授权了自动修复的评审落 pending，评审会话结束后由编排派发（§8.7）。
+          ...(input.autoFix
+            ? { autoFix: { status: "pending" as const, updatedAt: Date.now() } }
+            : {}),
+          ...(input.autoFix?.priority !== undefined
+            ? { autoFixPriority: input.autoFix.priority }
+            : {}),
         });
       } catch (thrown) {
         logger.warn("[review-launch] 评审记录登记失败", {
@@ -537,6 +553,7 @@ export function useReviewSessionLauncher(
           ...(request.publishMode ? { publishMode: request.publishMode } : {}),
           ...(request.crConfig ? { crConfig: request.crConfig } : {}),
           ...(request.sessionProject ? { sessionProject: request.sessionProject } : {}),
+          ...(request.autoFix ? { autoFix: { priority: request.autoFixPriority } } : {}),
           // v7 §3.1c：会话内发起带宿主会话 id（origin=session）；菜单发起不传（对象归属）。
           ...(request.originSessionId
             ? { origin: "session" as const, originSessionId: request.originSessionId }

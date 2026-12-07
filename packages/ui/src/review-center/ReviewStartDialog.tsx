@@ -7,7 +7,7 @@
 // 工作流 / 技能 / ACP 候选单源于 git-action-menu 模块（crRunOptions.tsx，2026-12-03 下沉：
 // Git 中心评审对象选择器复用同一事实源），本文件只保留模型 / 思考档位与配置区版式。
 import { useEffect, useMemo, useState } from "react";
-import type { CrConfig } from "./contract.js";
+import type { CrConfig, ReviewFinding } from "./contract.js";
 import {
   Dialog,
   DialogContent,
@@ -42,12 +42,24 @@ export interface ReviewStartDialogResult {
   handlingMode: ReviewHandlingMode;
   sourceId: ReviewDiffSourceId;
   publishMode: "confirm" | "auto";
+  /** v7.3（§8.7）：评审完成后自动修复发现项；仅 handlingMode=fix 时为 true。 */
+  autoFix: boolean;
+  /** 自动修复纳入的最低优先级门槛，优先级不高于它的发现项才修。 */
+  autoFixPriority: ReviewFinding["priority"];
   config: CrConfig;
   /** v7 §3.1b：worktree 发起时用户改定的 base（合并目标分支）；非 worktree 对象不带。 */
   worktreeBaseRef?: string;
   /** v7.2：发起时选择的「会话项目」名（新会话归属项目；SESSPROJ-01 必选）。 */
   sessionProject: string;
 }
+
+/** 自动修复范围（§8.7）：下拉值 = 纳入修复的最低优先级门槛。 */
+const AUTO_FIX_PRIORITY_OPTIONS: ReadonlyArray<ReviewRunOption> = [
+  { value: "1", label: "仅 P0+P1" },
+  { value: "0", label: "仅 P0" },
+  { value: "2", label: "全部" },
+];
+const DEFAULT_AUTO_FIX_PRIORITY = 1;
 
 export interface ReviewStartDialogProps {
   open: boolean;
@@ -292,6 +304,10 @@ export function ReviewStartDialog({
   const [handlingMode, setHandlingMode] = useState<ReviewHandlingMode>("fix");
   const [sourceId, setSourceId] = useState<ReviewDiffSourceId>("unstaged");
   const [autoPublish, setAutoPublish] = useState(false);
+  const [autoFix, setAutoFix] = useState(false);
+  const [autoFixPriority, setAutoFixPriority] = useState<ReviewFinding["priority"]>(
+    DEFAULT_AUTO_FIX_PRIORITY,
+  );
   const [config, setConfig] = useState<CrConfig>(initialConfig);
   // v7.2 会话项目（SESSPROJ-01）：新会话归属的项目；无候选时回退「其他」。
   const SESSION_PROJECT_FALLBACK = "其他";
@@ -337,6 +353,8 @@ export function ReviewStartDialog({
     }
     setConfig(initialConfig);
     setAutoPublish(false);
+    setAutoFix(false);
+    setAutoFixPriority(DEFAULT_AUTO_FIX_PRIORITY);
     setSourceId("unstaged");
     setWorktreeBase(worktree ? worktree.baseRef : null);
     // 会话项目每次打开重置为按目标推导的缺省（发起弹窗值不跨对象残留）。
@@ -370,6 +388,8 @@ export function ReviewStartDialog({
       handlingMode,
       sourceId,
       publishMode: autoPublish && handlingMode === "pub" ? "auto" : "confirm",
+      autoFix: autoFix && handlingMode === "fix",
+      autoFixPriority,
       config: { ...config, customPrompt: config.customPrompt?.trim() || undefined },
       ...(worktree && worktreeBase !== null
         ? { worktreeBaseRef: worktreeBase.trim() || worktree.baseRef }
@@ -439,6 +459,39 @@ export function ReviewStartDialog({
                   />
                   评审完成后自动发表（仅 AI 发现项；默认仍需确认）
                 </label>
+              ) : null}
+              {handlingMode === "fix" ? (
+                <div className="mt-1 flex flex-col gap-1.5 pl-6 text-ui-xs text-foreground-subtle">
+                  <label
+                    htmlFor="review-start-auto-fix"
+                    className="flex cursor-pointer items-center gap-2"
+                  >
+                    <Checkbox
+                      id="review-start-auto-fix"
+                      checked={autoFix}
+                      onCheckedChange={(checked) => setAutoFix(checked === true)}
+                    />
+                    评审完成后自动修复
+                  </label>
+                  {autoFix ? (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <span className="flex-none">自动修复范围</span>
+                        <OptionSelect
+                          ariaLabel="自动修复范围"
+                          value={String(autoFixPriority)}
+                          options={AUTO_FIX_PRIORITY_OPTIONS}
+                          onChange={(value) =>
+                            setAutoFixPriority(Number(value) as ReviewFinding["priority"])
+                          }
+                        />
+                      </div>
+                      <div className="text-foreground-subtlest">
+                        修复只改本地工作区，修完停在「待确认」由你确认；不会提交或推送。
+                      </div>
+                    </>
+                  ) : null}
+                </div>
               ) : null}
               {sessionHint ? (
                 <div className="mt-2 border-t border-border/60 pt-2 text-ui-xs text-foreground-subtlest">

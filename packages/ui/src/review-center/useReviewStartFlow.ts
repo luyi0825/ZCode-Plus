@@ -76,6 +76,9 @@ export function buildMrLaunchRequest(
     workspacePath: string;
     handlingMode: "fix" | "pub";
     publishMode?: "confirm" | "auto";
+    /** v7.3（§8.7）：评审完成后自动修复发现项。 */
+    autoFix?: boolean;
+    autoFixPriority?: ReviewStartDialogResult["autoFixPriority"];
     config?: CrConfig;
     sessionProject?: string;
   },
@@ -92,6 +95,9 @@ export function buildMrLaunchRequest(
       ...(options.publishMode === "auto" ? { publishMode: options.publishMode } : {}),
       ...(options.config ? { crConfig: options.config } : {}),
       ...(options.sessionProject ? { sessionProject: options.sessionProject } : {}),
+      ...(options.autoFix
+        ? { autoFix: true, autoFixPriority: options.autoFixPriority }
+        : {}),
     };
   }
   return {
@@ -310,6 +316,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
             // 事实块「工作区（你的 cwd）」与真实执行目录一致。
             sessionCwd: cloned.workspacePath,
             ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+            ...(result.autoFix ? { autoFix: true, autoFixPriority: result.autoFixPriority } : {}),
             ...(result.config ? { crConfig: result.config } : {}),
           });
           if (launched.ok) {
@@ -345,6 +352,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
             baseRef: result.worktreeBaseRef ?? dialog.obj.baseRef,
           },
           handlingMode: result.handlingMode,
+          ...(result.autoFix ? { autoFix: true, autoFixPriority: result.autoFixPriority } : {}),
           ...(result.config ? { crConfig: result.config } : {}),
           // v7.2 SESSPROJ-01：新会话归属项目（会话 tab 分组键随记录落盘）。
           sessionProject: result.sessionProject,
@@ -355,6 +363,8 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
           workspacePath,
           handlingMode: result.handlingMode,
           ...(result.publishMode === "auto" ? { publishMode: result.publishMode } : {}),
+          autoFix: result.autoFix,
+          autoFixPriority: result.autoFixPriority,
           ...(result.config ? { config: result.config } : {}),
           sessionProject: result.sessionProject,
         });
@@ -367,6 +377,7 @@ export function useReviewStartFlow(deps: UseReviewStartFlowDeps) {
           },
           sourceId: result.sourceId === "branch-comparison" ? "branch-comparison" : "unstaged",
           handlingMode: result.handlingMode,
+          ...(result.autoFix ? { autoFix: true, autoFixPriority: result.autoFixPriority } : {}),
           ...(result.config ? { crConfig: result.config } : {}),
           sessionProject: result.sessionProject,
         };

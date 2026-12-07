@@ -1,6 +1,7 @@
 # ZCode 代码评审（CR）设计
 
-> 状态：v7.2（2026-12-03）。主轴不变：问题 → 修复 → 解决，CR 的终点是修复解决问题，发评论只是手段之一。
+> 状态：v7.3（2026-12-07）。主轴不变：问题 → 修复 → 解决，CR 的终点是修复解决问题，发评论只是手段之一。
+> v7.3 修订（2026-12-07，自动修复立项，§8.7）：用户裁决「自动修复」是**两个独立功能**——① CR 自动修复（发起 CR 后发现项自动修，已实现）与 ② PR 评论自动修复（按 MR 开关 + 定时检查，确认后提交推送再回复 resolve，已实现）；两者不共享授权，只共享修复执行底座（修复完成的推进以会话运行时状态判定、同一工作区单修复会话、自动发起的修复会话显式自主模式）。功能二的确认动作是 D6「修复只落本地」的唯一例外。
 > v7.2 修订（2026-12-03，原型多轮收敛落地，[prototype/code-review-ui.html](./prototype/code-review-ui.html) 为交互事实源）：① **三 tab 统一「项目优先」导航**——worktree / 会话左列只放项目卡，点项目右列显示该项目的 worktree / 会话记录列表，点条目进详情（带返回），与按仓库同构；② **头部去标题，「评审链接」头部入口移除**，按仓库左列头部「+」= **纯添加仓库**（粘贴地址入列表；S3 外部 MR 评审回归会话内 Git 中心贴链接）；③ 发起 CR / 批量 CR 必选**「会话项目」**（新会话归属项目，记录落 `sessionProject`；会话 tab 按项目分组）；④ **批量 CR**：仓库详情右上角入口、跨仓库多选、搜索 / 折叠 / 组内全选、统一配置，结果逐 MR 写回；⑤ **运行中门禁**：三 tab 所有发起入口运行中禁用，MR / worktree / 记录行「评审中↗」一键跳评审会话，会话记录带「跳转原会话」；⑥ 按仓库页移除「本地未提交变更」卡片与本地/远程徽章（S1 走会话内 Git 中心；仓库卡代表仓库本身）；⑦ worktree 卡展示**任务名**（受管 worktree `tasks[].title`）；合并冲突二选一：**放弃合并 / 让 AI 合并**（自定义提示词，`startAiMerge` 隔离现场编排）。
 > v7 收口（2026-12-02，审查中心导航重构）：① **三 tab 导航**取代「按仓库 / 按项目」：**仓库 / worktree / 会话**——仓库是静态资产、worktree 是进行中的工作、会话是评审活动本身；「按项目」视图整体移除（用户裁决：鸡肋——90% 面积与按仓库重复，项目只是容器）；② **按发起来源分账**：会话内 Git 中心发起的 CR 归会话 tab（`origin: "session"` + `originSessionId`），审查中心菜单发起的挂对象（仓库 / worktree），一条记录一个归属、无双路径；③ **worktree 成为 CR 对象**：受管 worktree = 分支工作现场，CR = worktree 分支 vs 合并目标（base 发起时快照进记录、弹窗可见可改），**问题清零 → 合并**（合并前质量门，接 `mergeIntoBranch`）；④ **记录生命周期 = 挂载点生命周期**：worktree 删除、宿主会话归档 / 删除，均联动清理记录；⑤ 仓库列表新增**手动分组**（本机 `repo-groups.json`）+ 标星落盘；⑥ **联合 CR、项目级 CrConfig、项目问题聚合移除**；项目概念退出审查中心，但项目 roots 仍是仓库候选数据来源；⑦ 旧 Host 不识别 worktree scope / origin 字段时禁用对应 tab，不做假按钮。
 > v6 保留决策：详情结构统一「代码变更 + CR问题」（MR 多「Git 评论 / MR评论」）；问题详情弹窗按路径分形态，修复状态徽章在标题右上角；发现项 / Git 评论分页跨页保留，修复方案可编辑补充留痕；会话按「版本 + 阶段」组织（§8.6）。
@@ -464,7 +465,7 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 
 **修复方案（fixPlan）是问题的属性**：记录「改哪个文件、怎么改、为什么」+ 改动 diff，挂在 finding / comment（Git 评论挂本地修复层 §10.5）上，修复后在「查看修复方案」弹层里可看。**两道闸门**：「出方案」是动手前审改法（可跳过走直接修复）；「待确认」是动手后审结果——无论哪种模式，修复执行只到待确认，人看了方案 + diff 确认才置已修复，不允许「修了但不知道改了啥、也没人看过」。
 
-修复只落本地工作区，不 push / merge / 建 MR（D6）；产物由人决定是否提交。单次修复自主、多轮自动循环 v1 不做（沿用 D6）。
+修复只落本地工作区，不 push / merge / 建 MR（D6）；产物由人决定是否提交。单次修复自主、多轮自动循环 v1 不做（沿用 D6）。唯一例外是 PR 评论自动修复确认后的提交与推送（§8.7 功能二）。
 
 ### 8.5 发布评论：reviewer 输出（反方向）
 
@@ -474,6 +475,44 @@ S2 只看「项目里的本地仓库」；S4 把仓库集合扩展到**任意仓
 - **自动发表（opt-in，发起弹窗勾选）**：发起 CR 时在弹窗勾选「完成后自动发表」。评审完成 → Host 自动把发现项转评论并发布（过同一套校验）。**执行者是 Host 编排，不是 agent 会话**——agent 会话始终只读、不发布。授权只对本次评审生效，不跨评审残留。
 
 本地变更（S1）无 MR，不走此路径（§4、§9.1）。
+
+### 8.7 自动修复（v7.3，2026-12-07）
+
+「自动修复」是**两个独立功能**（用户裁决：「这个是两个问题」）：触发来源与授权入口不同，不共享授权，只共享修复执行底座。
+
+| | 功能一：CR 自动修复 | 功能二：PR 评论自动修复 |
+| --- | --- | --- |
+| 修什么 | 我发起 CR 产出的发现项 | 别人在我的 PR 上留的评论 |
+| 授权入口 | 发起弹窗勾选，仅本次评审生效 | PR 详情按 MR 开关，与发起 CR 无关 |
+| 触发 | 评审会话结束 | 应用定时检查（仅开关打开的 MR） |
+| 终点 | 待确认（D6 不变） | 确认后提交、推送、回复并 resolve |
+| 状态 | 已实现 | 已实现 |
+
+**编排位置**：界面层，应用运行期间由会话运行时状态事件驱动（用户裁决不做宿主侧无人值守编排）；重启后打开审查中心时按持久化的编排状态恢复。
+
+**共用底座**：
+
+- **修复完成的推进以会话运行时状态为准**：修复会话离开活跃相位（与 §3.1「评审中」徽章同一事实源）且结果为 completed 才推进到「待确认」；failed 退回「待修复」。不读会话消息猜完成。重启后运行态缺失时改用任务持久化状态（`ZCodeTaskMeta.status`，记录最后一次 prompt 的结果）。
+- **同一工作区同时只允许一个修复会话改文件**：自动派发经 Host `claimReviewAutoFix` 认领（文件锁内 pending → dispatched，§11.2），多窗口并发只有一个成功；同一工作区已有「修复中」的发现项时，手动「直接修复 / 出方案」拒绝并提示。
+- **自动发起的修复会话显式使用自主模式（`guarded`）**：修复是后台会话，无人守着点确认，跟随用户默认模式（如「每次改文件前询问」）会停在等待确认。手动发起的修复仍跟随用户默认模式。
+- **已知限制**：自主模式只对破坏性操作停下来确认（强推、`reset --hard`、丢弃改动等），普通 `git push` / `git commit` / `gh pr comment` 直接放行，创建会话协议也不支持工具拒用清单。因此「修复只改本地、不提交不推送」目前只有会话输入约束一道防线，待会话级确认规则统一收口（§12 评审会话的只读强制同样受益）。
+
+**功能一：CR 自动修复**（细化 §8.3 的「完成后自动修复」与 S5-03b）：
+
+- **授权**：发起弹窗选「自己处理」后出现「评审完成后自动修复」勾选与范围（全部 / 仅 P0+P1（默认）/ 仅 P0），只对本次评审生效。入口是审查中心发起弹窗；Git 中心发起与批量 CR 暂不提供。
+- **触发**：评审会话离开活跃相位。completed → 回填发现项 → 筛选 → 派发；failed → 自动修复置为失败，不派发。
+- **筛选**：待修复、处置意向为本地修复、优先级不低于所选范围的发现项；没有可修项即结束。
+- **派发前检查**：命中克隆的远程 MR 沿用 §7.4 守卫；该工作区有会话正在运行，或已有修复中 / 待确认的改动时不派发，记录等待原因，下次扫描重试。
+- **执行**：本次发现项合并为一个修复会话，修完停在「待确认」，仍走 §10.4 人工闸门。
+- **编排状态**（`ReviewRecord.autoFix.status`）：`pending` 等待派发 → `dispatched` 修复会话已创建 → `done` 已推进到待确认；任一步失败为 `failed`。`dispatched` 而没有修复会话 id 表示派发中断，重启后回到 `pending`。
+
+**功能二：PR 评论自动修复**（已实现 2026-12-07）：
+
+- **授权**：PR 详情「Git 评论」页签头部的开关，默认关闭，按 MR 保存在本机。本地没有克隆的远程 MR 不能开启。
+- **检查**：应用运行期间定时检查开关打开的 MR（间隔与每日轮数上限先取 5 分钟 / 5 轮，后续可配置）；检查失败只在详情页提示。
+- **筛选**：线程未解决、未 outdated、本地修复层没有该线程的记录；同一 MR 本轮的新评论合并为一个修复批次、一个修复会话。
+- **派发前检查**：工作区干净且当前分支是 PR 源分支；同一工作区没有待确认的修复。不满足时不派发并显示原因。
+- **确认按批**：确认弹窗列出每条评论的改法、改动文件和可编辑的提交信息。确认后由 Host（不是 agent 会话）依次暂存、提交、推送到 PR 源分支，再逐条回复原线程并 resolve，最后整批标记已修复。推送被拒时不强推，保留待确认并提示先同步远端；回复失败可单独重试。不满意时整批退回重修。
 
 ## 9. 评论发布机制
 
@@ -592,6 +631,14 @@ export interface CrConfig {
 存储位置沿用本机状态：`<dataBaseDir>/reviews/cr-config.json`，按仓库（repoRoot / 远程 identity）分键；继承顺序 MR/目录 → 所属仓库 → 内置默认。v7 起项目级分键废止（「按项目」视图移除）：存量 project 条目读取时不再匹配任何作用域、自然失效，不迁移；worktree 发起的配置继承源仓库（worktree 是临时工作现场，从仓库检出，配置跟仓库走，不为 worktree 单设分键）。`ReviewRecord` 增加 `runConfig?: CrConfig`（本次评审实际使用的配置快照，含发起时的临时修改）与 `sessions?: ReviewSessionRef[]`（会话族：评审 / 修复 / 复查各会话的引用、版本锚点、上下文占用与交接摘要指针，§8.6），仅作展示与追溯，不参与下次默认。
 
 `ReviewRecord` 增加可选 `publishMode?: "confirm" | "auto"`（发起时选定）与 `handlingMode: "fix" | "pub"`（本次 CR 后的主路径，§8.3）；发布结果记录 `ReviewPublishedComment`（`findingId? / draftId? / commentId / url / publishedAt / trigger: "manual" | "auto"`），存评审历史，供审计与「已发布」展示。
+
+**自动修复增量（v7.3，§8.7）**：`ReviewRecord` 增加可选 `autoFixPriority?: 0 | 1 | 2 | 3`（自动修复纳入的最低优先级门槛，缺省按 1 即 P0+P1）与 `autoFix?: ReviewAutoFixState`（编排状态：`status` 为 pending / dispatched / done / failed，另有 `fixSessionId?`、`reason?`、`updatedAt`）。两个字段存在即表示本次评审授权了自动修复；由 Host 持久化，读取不推断。
+
+**PR 评论自动修复增量（v7.3，§8.7 功能二）**：
+
+- `GitCommentFix` 增加可选 `autoBatch?: boolean`（由自动修复产生、按批确认）、`pushedSha?: string`（批次确认后已推送的提交，有值表示代码已在 PR 分支上）、`replyCommentId?: string`（回复原线程成功后的评论 id，重试时跳过）。同一轮的条目共用同一个 `fixSessionId`，批次不另设存储，按 `autoBatch + fixSessionId` 聚合。
+- 开关存在 `comment-fixes.json` 顶层可选的 `autoFix` 字段，键与修复层同为 `pullRequestRefKey`：`{ enabled, workspacePath, headBranch, roundsDate, roundsCount, updatedAt }`。`roundsDate` 是本地日期，跨日清零；每日轮数上限 5。
+- 线程占位：认领时在文件锁内把线程写成 `fixState = fixing`、`autoBatch = true`、没有 `fixSessionId` 的占位并计一轮；修复会话建成后补 `fixSessionId`，建不成则占位退回 `open`。占位残留（有占位但没有会话 id）在下一轮认领时视为可重新认领。
 
 ### 10.6 v7 增量：worktree scope / 发起来源 / 仓库分组
 
@@ -771,6 +818,33 @@ interface IReviewHistoryService {
 - `ReviewLaunchRequest`（发起编排，`useReviewSessionLauncher`）扩展：`scope` 支持 worktree 形态（弹窗已显式 base）；`launch` 带 `originSessionId`（会话内发起时传——`origin=session` 登记；无会话上下文不传 → 按对象归属）。评审会话执行 cwd 的 Host 白名单（`isManagedReviewCwd`）扩展放行受管 worktree 根。
 - 会话内 Git 中心发起收敛为 repo 作用域（`ReviewTargetDialog` 移除 project 选项；§4b 的 worktree 会话内发起入口归后续切片）。
 
+**自动修复增量（v7.3，§8.7）**：
+
+```ts
+interface IReviewHistoryService {
+  /** 自动修复认领：文件锁内把 autoFix.status 从 pending 改为 dispatched；非 pending 返回 false。 */
+  claimReviewAutoFix(params: { workspacePath; workspaceIdentity?; sessionId: string }): Promise<boolean>;
+}
+```
+
+`ReviewRecordMetaUpdateRequest` 增加可选 `autoFix` / `autoFixPriority`，发起登记与编排推进共用同一入口。
+
+**PR 评论自动修复增量（v7.3，§8.7 功能二）**：
+
+```ts
+interface IReviewHistoryService {
+  /** 全部开关，是定时检查的输入。 */
+  listCommentAutoFixSwitches(): Promise<CommentAutoFixSwitch[]>;
+  /** 打开或关闭某个 MR 的开关；同一天内重新打开保留当日轮数。 */
+  setCommentAutoFixSwitch(params: CommentAutoFixSwitchSetRequest): Promise<void>;
+  /**
+   * 认领线程：文件锁内检查开关仍开启、当日轮数未超上限，占用从未处理或上一轮整批退回的线程
+   * （写成占位并计一轮），返回实际占到的线程 id；不满足时返回空数组。
+   */
+  claimCommentAutoFixThreads(params: CommentAutoFixClaimRequest): Promise<string[]>;
+}
+```
+
 ### 11.3 宿主边界（已实现，v3 更正）
 
 `reviewHistoryService` / `pullRequestService` 经 `reviewCollaborationServices` 开关注册：
@@ -852,6 +926,22 @@ interface IReviewHistoryService {
 | 输出收敛底线收敛到插件 `SKILL.md` 单源；评审输入改为事实块 + 技能指向，不再内联 diff（2026-11-30） | `apps/zcode-cli/packages/code-review-plugin/skills/zcode-code-review/SKILL.md`、`packages/services/src/review/reviewPrompt.ts` |
 | 三处 CR 独占入口插件门控（侧栏「审查」、review 主视图、GitActionMenu 评审组） | `useCodeReviewPluginGate`（`packages/ui/src/hooks/`）、`App.tsx`、`WorkspaceShellLayout.tsx`、`GitActionMenu.tsx` |
 
+### 已实现（2026-12-07，自动修复两个功能与修复推进底座）
+
+| 能力 | 位置 |
+| --- | --- |
+| 发起弹窗「评审完成后自动修复」勾选与范围；发起链路登记 `autoFix` / `autoFixPriority` | `ReviewStartDialog.tsx`、`useReviewStartFlow.ts`、`useReviewSessionLauncher.ts` |
+| `ReviewRecord.autoFix` / `autoFixPriority`（存储校验 + 读写）；`claimReviewAutoFix` 认领 | `packages/shared/src/pull-request/index.ts`、`reviewHistoryStore.ts`、`reviewHistory.ts`、`reviewHistoryDescriptor.ts` |
+| 修复推进改以会话运行时状态判定并重新接线（原先 `advanceFixProgress` 没有调用方，修复会话跑完会停在「修复中」） | `useReviewCenter.ts`、`useReviewAutoFix.ts` |
+| 评审会话结束后自动派发修复（回填 → 筛选 → 工作区占用检查 → 认领 → 建修复会话）；重启后恢复 | `useReviewAutoFix.ts` |
+| 详情面板自动修复进度行（等待评审 / 修复中可跳转 / 完成 / 失败 / 等待工作区） | `ReviewCenterDetailPane.tsx` |
+| 按 MR 的自动修复开关、每日轮数、线程认领；开关列表 / 设置 / 认领三个服务接口 | `commentFixStore.ts`、`reviewHistory.ts`、`reviewHistoryDescriptor.ts` |
+| 开关打开的 MR 定时检查（打开审查中心 30 秒后先查一轮，之后每 5 分钟）：拉评论 → 筛选 → 派发前检查 → 认领 → 建修复会话 | `useCommentAutoFix.ts` |
+| MR 详情的自动修复面板（开关、等待原因、批次进度、跳转修复会话）与按批确认弹窗 | `CommentAutoFixPanel.tsx`、`CommentAutoFixConfirmDialog.tsx` |
+| 按批确认：应用暂存、提交、推送到 PR 源分支，再逐条回复并 resolve；回复失败可重试，可整批退回重修 | `useCommentAutoFix.ts` |
+
+**本切片 shortcut**：自动派发的修复会话显式用 `guarded`（自主模式）创建，但自主模式不拦普通提交 / 推送，「不写远端」只有会话输入约束（§8.7 已知限制），会话级确认规则落地后升级。Git 中心发起与批量 CR 暂不提供自动修复（功能一）。功能二的其他边界：机器人评论与人写的评论同样处理，靠每日轮数上限约束；修复没有产生改动时不提交，只回复并解决线程；两个功能都要求审查中心所在窗口能连上目标工作区，没有打开工作区时不会派发。
+
 ### 待实现切片（按优先级）
 
 **v7 导航重构切片（2026-12-02 立项，本轮实现）**——三 tab（仓库 / worktree / 会话）取代「按仓库 / 按项目」：
@@ -874,6 +964,7 @@ interface IReviewHistoryService {
 13. **会话治理 §8.6**：ctxPct 查询、收敛线 70% 交接摘要、会话族展示。
 14. **插件化 P2**：`/cr` 来源通用化（text / files，`::code-comment` repo 键虚拟命名空间）、「导入本会话发现项」（会话选择 + 事后构造 record）、可选内置托管 app command。
 15. **插件化 P3**：档位技能集（quick / deep / security）、历史发现去重 MCP（桥接方式待拍板）。
+16. **自动修复的后续收口（§8.7）**：Git 中心发起与批量 CR 的自动修复入口（功能一）；检查间隔与每日轮数上限改为可配置；会话级确认规则，为「修复不写远端」补上机制约束。
 
 ### 已知技术债（非本设计引入）
 
@@ -939,6 +1030,20 @@ interface IReviewHistoryService {
 | S5-02 | 确认后发表 | 人点发布才发；未点时任何评论不出现在平台 |
 | S5-03 | 自动发表 | 发起弹窗勾选「完成后自动发表」后，评审完成 Host 自动发布发现项，agent 会话本身无发布动作；未勾选时逐条确认发布 |
 | S5-03b | 自动修复 | 发起弹窗选「自己处理」并勾选「完成后自动修复」后，评审完成 Host 自动执行直接修复，仍推进到待确认闸门，不自动确认已修复 |
+| AUTOFIX-01 | 自动修复触发与筛选 | 勾选后评审会话完成，范围内待修复的发现项自动进入「修复中」；范围外与处置意向为发布的发现项不受影响；没有可修项时直接结束 |
+| AUTOFIX-02 | 未勾选不变 | 未勾选时评审完成后不发起修复会话，行为与原先一致 |
+| AUTOFIX-03 | 评审失败不修 | 评审会话失败时不派发，记录显示自动修复失败及原因 |
+| AUTOFIX-04 | 工作区占用 | 该工作区有会话运行或已有待确认改动时不派发，显示等待原因；条件解除后自动派发 |
+| AUTOFIX-05 | 单会话认领 | 多个窗口同时触发同一记录时只创建一个修复会话 |
+| AUTOFIX-06 | 推进与恢复 | 修复会话完成后发现项进入「待确认」并带工作区改动；修复会话仍在运行时不推进；重启后处于「修复中」的记录继续推进；修复会话失败时发现项退回「待修复」 |
+| AUTOFIX-07 | 手动入口互斥 | 自动修复运行中，手动「直接修复 / 出方案」被拒绝并提示 |
+| PRFIX-01 | 开关关闭时不自动修复 | 开关关闭时不发起自动修复；没有本地克隆的 MR 开关不可用并说明原因 |
+| PRFIX-02 | 开启后自动修复新评论 | 开启后新评论进入修复（打开 MR 详情时立即检查一次，之后每 5 分钟），同一轮的评论合并为一个修复会话；处理过的线程与平台已解决的线程不重复 |
+| PRFIX-03 | 派发前检查 | 工作区不干净、不在 PR 源分支、有其他修复进行中或待确认时不派发，并在详情页显示原因 |
+| PRFIX-04 | 每日轮数上限 | 每个 MR 每天最多自动修复 5 轮，达到上限后不再派发；同一天关闭再打开开关不清零 |
+| PRFIX-05 | 按批确认闭环 | 确认后提交、推送、回复、resolve 各完成一次，线程在平台上显示已解决；修复没有改动时只回复并 resolve |
+| PRFIX-06 | 失败可重试 | 推送被拒时不强推也不回复，保留待确认并提示；回复或 resolve 失败时保留记录，重试时跳过已完成的提交推送与回复 |
+| PRFIX-07 | 整批退回 | 退回后批次内的线程回到待修复，修改要求进入下一轮修复；手动修复的条目不纳入自动修复 |
 | S5-04 | 自动发表审计 | 每条自动发布有 trigger=auto + commentId + url + 时间，可追溯 |
 | S5-05 | 自动发表护栏 | head 漂移 / 行不可锚定时停发或降级，不挂错行；失败保留草稿 |
 | FIX-01 | Git 评论转修复 | Git 评论可「让 AI 修复」，修复会话输入含 commentId + 锚点 + 正文 |
@@ -965,6 +1070,7 @@ interface IReviewHistoryService {
 - **自建实例登录态**：`GH_HOST` / `GITLAB_HOST` 切换要求对应 hostname 已登录；多 host 并存时 provider 要按 identity 选对登录态。
 - **自动发表的误报外发**：自动模式把 AI 发现直接发回 MR，误报会打扰同事。缓解：默认确认后发表、优先级阈值、审计可追溯、head 漂移拦截。
 - **行级评论随 MR 演化失效**：force-push 后 outdated，发布前检测拦截。
+- **自动修复会话越界写入**：自动派发的修复会话运行在自主模式，普通提交 / 推送 / 发评论不会被拦截，「只改本地」仅靠会话输入约束。缓解：修复停在待确认的人工闸门，发现项与修复会话可追溯；根治依赖会话级确认规则（§8.7 已知限制）。
 - **远程 diff 体量**：大 MR 的 `gh pr diff` 本身有成本；超阈值拒绝不截断。
 - **本机状态不同步**：评审历史 / 草稿 / 仓库注册表都是本机，多端不一致是有意取舍。
 

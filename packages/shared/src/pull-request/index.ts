@@ -306,6 +306,13 @@ export interface ReviewRecord {
   handlingMode?: "fix" | "pub";
   /** 发布模式（§9.4）：confirm=确认后发表（默认）/ auto=自动发表（opt-in）。 */
   publishMode?: "confirm" | "auto";
+  /**
+   * v7.3 自动修复（§8.7）：纳入自动修复的最低优先级门槛，只修 priority 不高于它的发现项；
+   * 缺省按 1（P0+P1）。
+   */
+  autoFixPriority?: ReviewFinding["priority"];
+  /** v7.3 自动修复编排状态（§8.7）；字段存在即表示本次评审授权了自动修复。 */
+  autoFix?: ReviewAutoFixState;
   /** 本次评审实际使用的 CR 配置快照（§10.3）：含发起时的临时修改，仅展示与追溯。 */
   runConfig?: CrConfig;
   /**
@@ -519,6 +526,12 @@ export interface GitCommentFix {
   userNote?: string;
   /** 修复会话 id：fixing 态懒推进 recheck 的依据。 */
   fixSessionId?: string;
+  /** v7.3（§8.7 功能二）：由 PR 评论自动修复产生，按批确认（确认后提交、推送、回复并 resolve）。 */
+  autoBatch?: boolean;
+  /** v7.3：批次确认后已推送的提交；有值表示代码已在 PR 分支上，重试回复时不再提交。 */
+  pushedSha?: string;
+  /** v7.3：回复原线程成功后的评论 id；有值表示该线程已回复，重试时跳过。 */
+  replyCommentId?: string;
 }
 
 /** Git 评论修复层按 MR 归属的键（host:hostname:owner/repo#number）。 */
@@ -537,6 +550,40 @@ export interface CommentFixUpsertRequest {
   /** 自建实例域名；有则并入修复层归属键。 */
   hostname?: string;
   fix: GitCommentFix;
+}
+
+/** v7.3 PR 评论自动修复开关（§8.7 功能二）：按 MR 保存在本机，键 = pullRequestRefKey。 */
+export interface CommentAutoFixSwitch {
+  key: string;
+  enabled: boolean;
+  /** MR 编号；每次检查按它在开放 MR 中重新定位，确认 MR 仍开放并取最新的 ref。 */
+  number: number;
+  /** 修复与提交推送所在的本地检出。 */
+  workspacePath: string;
+  /** PR 源分支；派发前要求当前检出就在这个分支上。 */
+  headBranch: string;
+  /** 当日轮数所属的本地日期（YYYY-MM-DD），跨日清零。 */
+  roundsDate: string;
+  roundsCount: number;
+  /** epoch ms。 */
+  updatedAt: number;
+}
+
+export interface CommentAutoFixSwitchSetRequest {
+  key: string;
+  enabled: boolean;
+  number: number;
+  workspacePath: string;
+  headBranch: string;
+}
+
+/** v7.3 认领线程（§8.7 功能二）：占到的线程写成「修复中」占位并计一轮；返回实际占到的线程 id。 */
+export interface CommentAutoFixClaimRequest {
+  /** 开关键，与修复层归属键相同。 */
+  key: string;
+  ref: PullRequestRef;
+  hostname?: string;
+  discussionIds: string[];
 }
 
 /**
@@ -673,4 +720,30 @@ export interface ReviewRecordMetaUpdateRequest {
   runConfig?: CrConfig;
   /** v7.2：发起时选择的会话项目名（新会话归属；会话 tab 分组键）。 */
   sessionProject?: string;
+  /** v7.3：自动修复编排状态（§8.7）；发起登记与编排推进共用此入口。 */
+  autoFix?: ReviewAutoFixState;
+  /** v7.3：自动修复的优先级门槛（§8.7）。 */
+  autoFixPriority?: ReviewFinding["priority"];
+}
+
+/** v7.3 自动修复编排状态（§8.7）：由 Host 持久化，读取不推断。 */
+export interface ReviewAutoFixState {
+  /**
+   * pending=等待派发（评审未结束，或工作区被占用，见 reason）；
+   * dispatched=修复会话已创建（没有 fixSessionId 表示派发中断，重启后回到 pending）；
+   * done=已推进到「待确认」；failed=任一步失败（终态，可手动修复）。
+   */
+  status: "pending" | "dispatched" | "done" | "failed";
+  fixSessionId?: string;
+  /** 尚未派发的原因或失败原因；详情面板展示。 */
+  reason?: string;
+  /** epoch ms。 */
+  updatedAt: number;
+}
+
+/** v7.3 自动修复认领（§8.7）：文件锁内把 pending 改为 dispatched，非 pending 返回 false。 */
+export interface ReviewAutoFixClaimRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string;
 }

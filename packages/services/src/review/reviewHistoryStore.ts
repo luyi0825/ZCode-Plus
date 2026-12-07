@@ -106,6 +106,16 @@ const reviewRecordSchema = z.object({
   subtitle: z.string().optional(),
   handlingMode: z.enum(["fix", "pub"]).optional(),
   publishMode: z.enum(["confirm", "auto"]).optional(),
+  // v7.3 增量（§8.7 自动修复）：门槛与编排状态，全部可选。
+  autoFixPriority: prioritySchema.optional(),
+  autoFix: z
+    .object({
+      status: z.enum(["pending", "dispatched", "done", "failed"]),
+      fixSessionId: z.string().min(1).optional(),
+      reason: z.string().optional(),
+      updatedAt: z.number(),
+    })
+    .optional(),
   runConfig: crConfigSchema.optional(),
   // v7 增量（§3.1c 分账）：发起来源与宿主会话；缺省按 review-center（存量兼容）。
   origin: z.enum(["session", "review-center"]).optional(),
@@ -210,6 +220,8 @@ export async function readReviewRecords(
     ...(record.origin !== undefined ? { origin: record.origin } : {}),
     ...(record.originSessionId !== undefined ? { originSessionId: record.originSessionId } : {}),
     ...(record.sessionProject !== undefined ? { sessionProject: record.sessionProject } : {}),
+    ...(record.autoFixPriority !== undefined ? { autoFixPriority: record.autoFixPriority } : {}),
+    ...(record.autoFix !== undefined ? { autoFix: record.autoFix } : {}),
   }));
 }
 

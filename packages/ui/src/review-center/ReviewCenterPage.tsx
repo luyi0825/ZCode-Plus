@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useReviewCenter } from "./useReviewCenter.js";
 import { useRunningReviewSessionIds } from "./useRunningReviews.js";
+import { describeAutoFix, useReviewAutoFix } from "./useReviewAutoFix.js";
+import { CommentAutoFixPanel } from "./CommentAutoFixPanel.js";
+import { useCommentAutoFix } from "./useCommentAutoFix.js";
 import { useReviewWorktrees } from "./useReviewWorktrees.js";
 import {
   externalRecordObject,
@@ -94,6 +97,20 @@ export function ReviewCenterPage({
     agentService: services.zcodeAgentService,
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
+  // v7.3 CR 自动修复（§8.7）：评审会话结束后自动派发修复，并推进已结束的修复会话。
+  useReviewAutoFix({
+    center,
+    fixLauncher,
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    ...(services.gitService ? { gitService: services.gitService } : {}),
+  });
+  // v7.3 PR 评论自动修复（§8.7 功能二）：开关打开的 MR 定时检查新评论并自动修复。
+  const commentAutoFix = useCommentAutoFix({
+    center,
+    fixLauncher,
+    ...(services.gitService ? { gitService: services.gitService } : {}),
   });
   const reviewLauncher = useReviewSessionLauncher({
     reviewScopeService: services.reviewScopeService,
@@ -209,14 +226,18 @@ export function ReviewCenterPage({
   /** 进入对象详情：重置选择，拉取 Git 评论 / diff / 修复层，做修复懒推进与记录懒回填。 */
   /** 进入对象详情：只置对象与重置选择；Git 评论 / diff / 修复懒推进 / 记录懒回填
    *  的加载时序全权在 ReviewCenterDetailArea（按 obj 变化触发，避免双加载）。 */
+  const { advanceFixProgress } = center;
   const openObject = useCallback(
     // async 仅满足 startFlow 的 Promise 签名；加载时序在 DetailArea。
     async (obj: ReviewObject) => {
       setDetailObj(obj);
       setSelectedFindings({});
       setCommentDrafts({});
+      // v7.3：打开详情时推进已结束的修复会话（含 Git 评论修复层，§8.4、§8.7）。
+      const location = locationOfObject(obj);
+      void advanceFixProgress(location ? { location } : undefined);
     },
-    [],
+    [advanceFixProgress],
   );
 
   const startFlow = useReviewStartFlow({
@@ -557,6 +578,27 @@ export function ReviewCenterPage({
                 }))
               }
               onOpenIssue={setIssueFinding}
+              autoFixNotice={
+                detailRecords[0]
+                  ? describeAutoFix(
+                      detailRecords[0],
+                      runningSessionIds.has(detailRecords[0].sessionId),
+                    )
+                  : null
+              }
+              onJumpSession={jumpToSession}
+              commentAutoFixBar={
+                detailObj.kind === "pull-request" ? (
+                  <CommentAutoFixPanel
+                    obj={detailObj}
+                    commentFixes={commentFixes}
+                    canFix={canFixDetail}
+                    autoFix={commentAutoFix}
+                    refreshDetail={refreshDetail}
+                    onJumpSession={jumpToSession}
+                  />
+                ) : undefined
+              }
               {...(detailObj.kind === "worktree" ? { onMergeWorktree: merge.mergeWorktreeFromDetail } : {})}
               worktreeMergePending={
                 merge.worktreeMergePending ||

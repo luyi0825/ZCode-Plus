@@ -4,6 +4,7 @@ import { extractAssistantCodeComments } from "@/lib/assistantCodeComment.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useReviewMrActions } from "./useReviewMrActions.js";
+import { readSessionOutcome } from "./useRunningReviews.js";
 import { useRepoRegistryActions } from "./useRepoRegistry.js";
 import { buildRepoGroups } from "./reviewCenterModel.js";
 import type { ReviewRepoGroup } from "./reviewCenterModel.js";
@@ -19,6 +20,7 @@ import type {
   PullRequestSummary,
   RegisteredRepo,
   RepoGroupsStore,
+  ReviewAutoFixState,
   ReviewCommentDraft,
   ReviewFinding,
   ReviewFindingInput,
@@ -80,10 +82,14 @@ export interface UseReviewCenterResult {
   ) => Promise<void>;
   toggleStarRepo: (key: string) => void;
   toggleStarMr: (key: string) => void;
-  /** 评审记录 findings 为空时，从评审会话消息回填（§6.4 指令通道复用）。 */
-  backfillFindings: (record: ReviewRecord) => Promise<void>;
+  /** 评审记录 findings 为空时，从评审会话消息回填（§6.4 指令通道复用）；返回回填后的最新记录。 */
+  backfillFindings: (record: ReviewRecord) => Promise<ReviewRecord>;
   /** 修复懒推进（§8.4）：打开详情时检查 fixing 会话产出，有最终输出即推 recheck；不轮询。 */
   advanceFixProgress: (options?: { location?: PullRequestLocation }) => Promise<void>;
+  /** v7.3 自动修复（§8.7）：写记录的编排状态；不自动刷新，由编排方决定何时刷新。 */
+  updateReviewAutoFix: (sessionId: string, autoFix: ReviewAutoFixState) => Promise<void>;
+  /** v7.3 自动修复认领（§8.7）：pending → dispatched；记录不是 pending 时返回 false。 */
+  claimReviewAutoFix: (sessionId: string) => Promise<boolean>;
   updateFindingState: (findingId: string, state: ReviewFindingState) => Promise<void>;
   updateFindingPatch: (
     patch: Omit<ReviewFindingPatchRequest, "workspacePath" | "workspaceIdentity">,
@@ -457,8 +463,9 @@ export function useReviewCenter(params: {
   }, []);
 
   const backfillFindings = useCallback(
-    async (record: ReviewRecord) => {
-      if (!historyService || record.findings.length > 0) return;
+    async (record: ReviewRecord): Promise<ReviewRecord> => {
+      // 返回回填后的最新记录：自动修复派发紧接着筛选发现项，不等列表刷新（§8.7）。
+      if (!historyService || record.findings.length > 0) return record;
       try {
         const messages = await sessionService.readSessionMessages({
           ...target,
@@ -481,44 +488,50 @@ export function useReviewCenter(params: {
             });
           }
         }
-        if (findings.length === 0) return;
-        await historyService.registerFindings({ ...target, sessionId: record.sessionId, findings });
+        if (findings.length === 0) return record;
+        const registered = await historyService.registerFindings({
+          ...target,
+          sessionId: record.sessionId,
+          findings,
+        });
         await refresh();
+        return { ...record, findings: registered };
       } catch (thrown) {
         logger.warn("[review-center] 回填发现项失败", {
           sessionId: record.sessionId,
           error: String(thrown),
         });
+        return record;
       }
     },
     [historyService, refresh, sessionService, target],
-  );
-
-  /** 修复会话是否已有最终 assistant 输出（懒推进的判定；不轮询）。 */
-  const hasAssistantOutput = useCallback(
-    async (sessionId: string): Promise<boolean> => {
-      if (!sessionService) return false;
-      const messages = await sessionService.readSessionMessages({
-        ...target,
-        sessionId,
-        limit: 5,
-      });
-      const last = messages[messages.length - 1];
-      return Boolean(last && last.info.role === "assistant");
-    },
-    [sessionService, target],
   );
 
   const advanceFixProgress = useCallback(
     async (options?: { location?: PullRequestLocation }) => {
       if (!historyService) return;
       let changed = false;
-      // 发现项：fixing → recheck（落工作区 diff）。
+      // 发现项：修复会话成功结束 → recheck（落工作区 diff）；失败 → 退回 open。
       for (const record of records) {
         for (const finding of record.findings) {
           if (finding.state !== "fixing" || !finding.fixSessionId) continue;
+          // §8.7：完成与否以会话运行时状态为准，修复会话仍在运行时不推进。
+          const outcome = readSessionOutcome(
+            target.workspacePath,
+            target.workspaceIdentity,
+            finding.fixSessionId,
+          );
+          if (outcome === null) continue;
           try {
-            if (!(await hasAssistantOutput(finding.fixSessionId))) continue;
+            if (outcome === "failed") {
+              await historyService.updateFindingState({
+                ...target,
+                findingId: finding.findingId,
+                state: "open",
+              });
+              changed = true;
+              continue;
+            }
             const repoWorkspace =
               record.repos.find((repo) => repo.repoRoot === finding.repoRoot)?.workspacePath ??
               record.repos[0]?.workspacePath;
@@ -564,7 +577,22 @@ export function useReviewCenter(params: {
           });
           for (const fix of Object.values(fixes)) {
             if (fix.fixState !== "fixing" || !fix.fixSessionId) continue;
-            if (!(await hasAssistantOutput(fix.fixSessionId))) continue;
+            // §8.7：与发现项同一判定——修复会话成功结束才推进，失败退回 open。
+            const outcome = readSessionOutcome(
+              target.workspacePath,
+              target.workspaceIdentity,
+              fix.fixSessionId,
+            );
+            if (outcome === null) continue;
+            if (outcome === "failed") {
+              await historyService.upsertCommentFix({
+                ref: location.ref,
+                ...(location.repo?.hostname ? { hostname: location.repo.hostname } : {}),
+                fix: { ...fix, fixState: "open" },
+              });
+              changed = true;
+              continue;
+            }
             let fixDiff: string | undefined;
             if (location.workspacePath && gitService) {
               try {
@@ -593,7 +621,25 @@ export function useReviewCenter(params: {
         await refresh();
       }
     },
-    [gitService, hasAssistantOutput, historyService, pullRequestService, records, refresh, target],
+    [gitService, historyService, pullRequestService, records, refresh, target],
+  );
+
+  /** v7.3 自动修复编排状态写入（§8.7）；不刷新列表，由编排方统一刷新。 */
+  const updateReviewAutoFix = useCallback(
+    async (sessionId: string, autoFix: ReviewAutoFixState): Promise<void> => {
+      if (!historyService) return;
+      await historyService.updateReviewRecordMeta({ ...target, sessionId, autoFix });
+    },
+    [historyService, target],
+  );
+
+  /** v7.3 自动修复认领（§8.7）：Host 在文件锁内 pending → dispatched，多窗口只有一个成功。 */
+  const claimReviewAutoFix = useCallback(
+    async (sessionId: string): Promise<boolean> => {
+      if (!historyService) return false;
+      return await historyService.claimReviewAutoFix({ ...target, sessionId });
+    },
+    [historyService, target],
   );
 
   const updateFindingState = useCallback(
@@ -650,6 +696,8 @@ export function useReviewCenter(params: {
     toggleStarMr,
     backfillFindings,
     advanceFixProgress,
+    updateReviewAutoFix,
+    claimReviewAutoFix,
     updateFindingState,
     updateFindingPatch,
     ...mrActions,

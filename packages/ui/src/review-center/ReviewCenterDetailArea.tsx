@@ -2,7 +2,7 @@
 // 从 ReviewCenterPage 拆出（v7.2：页面超行数上限）：详情 JSX 与四组大回调（方案 / 回复 /
 // resolve / 处置）集中在此，页面只传中心与动作句柄。纯装配：数据状态与打开动作
 // （openObject）仍属页面——发起弹窗与列表行内都要它们。
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ReviewCenterDetailPane } from "./ReviewCenterDetailPane.js";
 import type { WorktreeReviewObject } from "./WorktreePanel.js";
 import type { useReviewCenter } from "./useReviewCenter.js";
@@ -36,6 +36,11 @@ interface ReviewCenterDetailAreaProps {
   selectedFindings: Record<string, boolean>;
   onToggleFinding: (findingId: string) => void;
   onOpenIssue: (finding: ReviewFinding | null) => void;
+  /** v7.3 自动修复进度（§8.7）：进度文案与跳转修复会话的入口。 */
+  autoFixNotice?: { text: string; sessionId?: string } | null;
+  onJumpSession?: (sessionId: string) => void;
+  /** v7.3：MR 的 PR 评论自动修复面板（按 MR 的开关、批次状态与确认弹层）。 */
+  commentAutoFixBar?: ReactNode;
   /** worktree 详情：合并动作与 pending（页面统一编排：项目反查 + 冲突二选一）。 */
   onMergeWorktree?: (obj: WorktreeReviewObject) => void;
   worktreeMergePending?: boolean;
@@ -57,6 +62,9 @@ export function ReviewCenterDetailArea({
   selectedFindings,
   onToggleFinding,
   onOpenIssue,
+  autoFixNotice,
+  onJumpSession,
+  commentAutoFixBar,
   onMergeWorktree,
   worktreeMergePending = false,
   onBack,
@@ -120,7 +128,8 @@ export function ReviewCenterDetailArea({
           fixPlan: fix?.fixPlan ?? "",
           ...(fix?.fixDiff ? { fixDiff: fix.fixDiff } : {}),
           ...(fix?.userNote ? { userNote: fix.userNote } : {}),
-          canConfirm: fix?.fixState === "recheck",
+          // 自动批次的条目按批确认（提交、推送后回复），不走这里的单条确认。
+          canConfirm: fix?.fixState === "recheck" && !fix?.autoBatch,
         });
       }}
       onFixComment={(comment) => detailActions.openFixComments([comment])}
@@ -150,6 +159,9 @@ export function ReviewCenterDetailArea({
       onCommentDraftChange={(findingId, text) =>
         detailActions.setCommentDrafts((current) => ({ ...current, [findingId]: text }))
       }
+      autoFixNotice={autoFixNotice}
+      onJumpSession={onJumpSession}
+      commentAutoFixBar={commentAutoFixBar}
       onBack={onBack}
     />
   );

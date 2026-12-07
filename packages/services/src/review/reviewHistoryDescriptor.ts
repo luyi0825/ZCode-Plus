@@ -1,4 +1,7 @@
 import type {
+  CommentAutoFixClaimRequest,
+  CommentAutoFixSwitch,
+  CommentAutoFixSwitchSetRequest,
   CommentFixListRequest,
   CommentFixUpsertRequest,
   CrConfigEntry,
@@ -10,6 +13,7 @@ import type {
   RepoRegistryAddRequest,
   RepoRegistryRemoveRequest,
   RepoStarredSetRequest,
+  ReviewAutoFixClaimRequest,
   ReviewsDeleteByOriginSessionRequest,
   ReviewsDeleteByWorktreeRequest,
   ReviewCommentDraft,
@@ -49,6 +53,8 @@ export interface IReviewHistoryService {
   updateFindingRepoRoot(params: ReviewFindingRepoUpdateRequest): Promise<void>;
   /** 评审记录元信息更新（§10.3）：标题 / 处理方式 / 发布模式 / 本次配置快照。 */
   updateReviewRecordMeta(params: ReviewRecordMetaUpdateRequest): Promise<void>;
+  /** 自动修复认领（§8.7）：文件锁内把 pending 改为 dispatched；记录不存在抛错，非 pending 返回 false。 */
+  claimReviewAutoFix(params: ReviewAutoFixClaimRequest): Promise<boolean>;
   listDrafts(params: ReviewListRequest): Promise<ReviewCommentDraft[]>;
   saveDraft(params: ReviewDraftSaveRequest): Promise<ReviewCommentDraft>;
   /** 发布成功后由 UI 调用删除草稿（§6.5 生命周期）。 */
@@ -63,6 +69,15 @@ export interface IReviewHistoryService {
   /** Git 评论本地修复层（§10.5）：按 MR 拉全量，UI 按 discussionId 关联。 */
   listCommentFixes(params: CommentFixListRequest): Promise<Record<string, GitCommentFix>>;
   upsertCommentFix(params: CommentFixUpsertRequest): Promise<void>;
+  /** v7.3 PR 评论自动修复开关（§8.7 功能二）：全部开关，是定时检查的输入。 */
+  listCommentAutoFixSwitches(): Promise<CommentAutoFixSwitch[]>;
+  /** 打开或关闭某个 MR 的开关；同一天内重新打开保留当日轮数。 */
+  setCommentAutoFixSwitch(params: CommentAutoFixSwitchSetRequest): Promise<void>;
+  /**
+   * 认领线程：文件锁内检查开关仍开启、当日轮数未超上限，占用从未处理或可重试的线程
+   * （写成占位并计一轮），返回实际占到的线程 id；不满足时返回空数组。
+   */
+  claimCommentAutoFixThreads(params: CommentAutoFixClaimRequest): Promise<string[]>;
   /** 仓库分组与标星（v7 §3.1 / §10.6）：全局本机偏好，键 = 按仓库左列卡的 key。 */
   listRepoGroups(): Promise<RepoGroupsStore>;
   setRepoGroup(params: RepoGroupSetRequest): Promise<void>;
