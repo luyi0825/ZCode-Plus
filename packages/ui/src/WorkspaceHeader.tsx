@@ -89,8 +89,14 @@ export function WorkspaceHeader({
   onReloadSession,
   reloadSessionDisabled,
   reloadSessionPending,
+  hideTitleSection = false,
 }: {
   variant?: WorkspaceHeaderVariant;
+  /**
+   * 隐藏左侧标题区（任务标题 / 仓库与 git 信息），右侧操作与窗口控制照常渲染。
+   * 审查中心等独立功能视图用：它不是任务视图，顶部再显示任务名会让人以为在会话里。
+   */
+  hideTitleSection?: boolean;
   draftDropTargetController?: ConversationDropTargetController | null;
   readOnlyReason?: string;
   workspaceAbsPath: string;
@@ -181,7 +187,9 @@ export function WorkspaceHeader({
           headerWindowControlsPaddingClass,
         )}
       >
-        {variant === "task" || remoteTarget || workspaceIdentity || remoteSessionId ? (
+        {hideTitleSection ? (
+          <div className="min-w-0 flex-1" aria-hidden="true" />
+        ) : variant === "task" || remoteTarget || workspaceIdentity || remoteSessionId ? (
           <WorkspaceHeaderTitleSection
             variant={variant}
             readOnlyReason={readOnlyReason}

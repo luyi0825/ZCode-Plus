@@ -6,7 +6,6 @@ import { ArrowRight, Check, Folder, MoreHorizontal, Settings2, Star, Trash2 } fr
 import { parseReviewUrl } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
-import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { CommitFileAdditions, CommitFileDeletions } from "@/components/ai-elements/commit.js";
 import type { PullRequestSummary, ReviewRecord } from "./contract.js";
@@ -16,7 +15,7 @@ import type { ReviewRepoGroup } from "./useReviewCenter.js";
 /** 页面级一次性提示条（发起失败 / 配置已保存等结果反馈），关闭由父层清空状态。 */
 export function NoticeBar({ message, onClose }: { message: string; onClose: () => void }) {
   return (
-    <div className="flex items-center gap-2 flex-none border-b border-border px-4 py-2 text-xs text-foreground-subtle">
+    <div className="flex items-center gap-2 flex-none border-b border-border px-4 py-2 text-ui-sm text-foreground-subtle">
       <span className="min-w-0 flex-1">{message}</span>
       <button
         type="button"
@@ -81,8 +80,9 @@ export function RepoCard({
       role="button"
       tabIndex={0}
       className={cn(
-        "mb-1 cursor-pointer rounded-lg border px-2 py-1.5 text-left",
-        selected ? "border-blue-500 bg-selected" : "border-border hover:bg-hover",
+        // 列表行卡片（DESIGN：首层圆角容器 rounded-xl；选中用 bg-selected，不另造蓝边）。
+        "mb-1 cursor-pointer rounded-xl border px-2.5 py-2 text-left",
+        selected ? "border-border bg-selected" : "border-transparent hover:bg-hover",
       )}
       onClick={onSelect}
       onKeyDown={(event) => {
@@ -199,21 +199,20 @@ export function RepoCard({
           </details>
         ) : null}
       </div>
-      <div className="truncate font-mono text-ui-xs text-foreground-subtlest">
+      <div className="mt-0.5 truncate font-mono text-ui-xs text-foreground-subtlest">
         {/* §7.4 合并卡：身份路径在前（hostname/owner/repo），本地磁盘路径保留在后。 */}
         {group.remotePath ? `${group.remotePath} · ` : ""}
         {group.path}
       </div>
-      <div className="text-ui-xs text-foreground-subtle">
-        {group.kind === "local" && group.remotePath ? "已克隆 · " : ""}
-        {group.isDirty ? "有本地变更 · " : ""}
+      {/* 2026-12-07 用户裁决：这一行只讲 MR——「已克隆 / 有本地变更」与判断 MR 无关，去掉。 */}
+      <div className="mt-0.5 text-ui-xs text-foreground-subtle">
         {group.prsLoading
-          ? "MR 列表加载中…"
+          ? "MR 加载中…"
           : group.prError
-            ? `MR 列表失败：${group.prError}`
+            ? `MR 加载失败：${group.prError}`
             : group.prsLoaded
               ? `开放 MR ${group.prs.length}`
-              : "MR 列表未加载 · 选中加载"}
+              : "点击查看 MR"}
       </div>
     </div>
   );
@@ -318,26 +317,27 @@ export function RepoDetail({
         </Button>
       </div>
 
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex items-center gap-1">
         <Input
           className="min-w-0 flex-1"
-          size="lg"
           placeholder="搜索 MR 标题 / 编号…"
           value={mrQuery}
           onChange={(event) => onMrQuery(event.target.value)}
           aria-label="搜索 MR"
         />
-        <label
-          htmlFor="review-center-mr-star-only"
-          className="flex flex-none cursor-pointer items-center gap-1.5 text-ui-xs text-foreground-subtle"
+        {/* 标星筛选与左列同一形态（图标开关），两处不再一个复选框一个按钮。 */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="只看标星"
+          aria-pressed={mrStarOnly}
+          title="只看标星"
+          className={cn("flex-none", mrStarOnly ? "text-amber-500" : "text-foreground-subtlest")}
+          onClick={() => onMrStarOnly(!mrStarOnly)}
         >
-          <Checkbox
-            id="review-center-mr-star-only"
-            checked={mrStarOnly}
-            onCheckedChange={(checked) => onMrStarOnly(checked === true)}
-          />
-          只看标星
-        </label>
+          <Star className={cn("size-4", mrStarOnly && "fill-current")} />
+        </Button>
       </div>
 
       {group.prsLoading ? (
@@ -533,6 +533,66 @@ export function PublishConfirmDialog({
             onClick={onConfirm}
           >
             确认发布
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 删除评审记录的二次确认（2026-12-07 用户实测「按会话的 CR 记录无法删除」）。
+ * 删除不可恢复，所以必须确认；文案如实说明只删本机记录，不动原会话与已发布的 Git 评论。
+ */
+export function ConfirmDeleteRecordDialog({
+  record,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  /** null = 不显示。 */
+  record: ReviewRecord | null;
+  pending?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!record) {
+    return null;
+  }
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-10"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-5">
+        <h2 className="text-lg font-medium text-foreground">删除这条评审记录？</h2>
+        <div className="mt-2 truncate text-ui-base text-foreground-subtle">
+          {record.subtitle ?? record.title ?? "会话评审"}
+        </div>
+        <div className="mt-3 rounded-xl border border-border/60 bg-background-secondary p-3 text-ui-xs text-foreground-subtlest">
+          删除后无法恢复。只删除本机的评审记录，原会话和已经发布到 Git 的评论都不受影响。
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="h-9 px-4"
+            disabled={pending}
+            onClick={onCancel}
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="lg"
+            className="h-9 px-4"
+            disabled={pending}
+            onClick={onConfirm}
+          >
+            {pending ? "删除中…" : "删除"}
           </Button>
         </div>
       </div>

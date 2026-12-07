@@ -39,6 +39,8 @@ interface SessionRecordDetailProps {
   onCommentDraftChange: (findingId: string, text: string) => void;
   /** v7.2 SESSJUMP-01：跳到发起这次评审的宿主会话。 */
   onJumpOriginSession?: (sessionId: string) => void;
+  /** 删除这条记录（2026-12-07：此前无删除入口）；页面负责二次确认。 */
+  onDeleteRecord?: () => void;
   onBack: () => void;
 }
 
@@ -54,6 +56,7 @@ export function SessionRecordDetail({
   onOpenPlanFinding,
   onCommentDraftChange,
   onJumpOriginSession,
+  onDeleteRecord,
   onBack,
 }: SessionRecordDetailProps) {
   return (
@@ -76,6 +79,17 @@ export function SessionRecordDetail({
           <span className="text-ui-xs text-foreground-subtlest">
             会话项目：{record.sessionProject}
           </span>
+        ) : null}
+        {onDeleteRecord ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-destructive hover:text-destructive"
+            onClick={onDeleteRecord}
+          >
+            删除记录
+          </Button>
         ) : null}
       </div>
       <ReviewObjectDetail

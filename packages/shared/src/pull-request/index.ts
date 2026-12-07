@@ -692,6 +692,17 @@ export interface ReviewsDeleteByOriginSessionRequest {
   originSessionId: string;
 }
 
+/**
+ * 单条评审记录删除（2026-12-07 用户实测「按会话的 CR 记录无法删除」）：按 reviewId 精确删一条。
+ * 与上面的联动清理不同——那是生命周期自动触发，这是用户在页面上手动删。
+ * 只删本机记录（history.json），不动会话本体、不动已发布到 Git 的评论；不可恢复。
+ */
+export interface ReviewRecordDeleteRequest {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  reviewId: string;
+}
+
 // ── 评审记录 / 发现项增量更新（Host 本机状态机与留痕字段）──
 
 /** 发现项可编辑字段补丁（§8.4）：fixPlan / userNote / commentText / disposition，不改状态机。 */

@@ -2586,6 +2586,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                 onCreateTask={handleCreateTaskInChat}
                 onOpenWorkspace={onOpenWorkspace}
                 allowOpenWorkspace={allowOpenWorkspace}
+                // 审查中心是独立功能视图，不是任务视图：隐藏任务标题区，右侧操作与窗控照常。
+                hideTitleSection={workspaceMainView === "review"}
               />
             </ScopedErrorBoundary>
           ) : null
@@ -3040,6 +3042,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                             onCreateTask={handleCreateTaskInChat}
                             onOpenWorkspace={onOpenWorkspace}
                             allowOpenWorkspace={allowOpenWorkspace}
+                            // 审查中心是独立功能视图，不是任务视图：隐藏任务标题区，右侧操作与窗控照常。
+                            hideTitleSection={workspaceMainView === "review"}
                           />
                         </ScopedErrorBoundary>
                       ) : null}

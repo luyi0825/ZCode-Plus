@@ -26,6 +26,7 @@ import type {
   ReviewAutoFixClaimRequest,
   ReviewListRequest,
   ReviewRecord,
+  ReviewRecordDeleteRequest,
   ReviewRecordMetaUpdateRequest,
   ReviewRegisterRequest,
   ReviewCommentDraft,
@@ -429,6 +430,21 @@ export function createReviewHistoryService(): IReviewHistoryService {
       await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
         const kept = file.reviews.filter((record) => {
           const hit = record.origin === "session" && record.originSessionId === params.originSessionId;
+          if (hit) removed += 1;
+          return !hit;
+        });
+        return { ...file, reviews: kept };
+      });
+      return removed;
+    },
+
+    async deleteReview(params: ReviewRecordDeleteRequest): Promise<number> {
+      // 2026-12-07 用户实测「按会话的 CR 记录无法删除」：按 reviewId 精确删一条（手动删除，
+      // 与上面的生命周期联动清理区分）。记录已不存在时返回 0（幂等），不抛错。
+      let removed = 0;
+      await withReviewHistory(params.workspacePath, params.workspaceIdentity, (file) => {
+        const kept = file.reviews.filter((record) => {
+          const hit = record.reviewId === params.reviewId;
           if (hit) removed += 1;
           return !hit;
         });

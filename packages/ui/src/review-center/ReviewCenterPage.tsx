@@ -43,7 +43,12 @@ import { useSessionProjectOptions } from "./useSessionProjectOptions.js";
 import { ReviewFixDialog } from "./ReviewFixDialog.js";
 import { ReviewIssueDialog } from "./ReviewIssueDialog.js";
 import { ReviewPlanDialog } from "./ReviewPlanDialog.js";
-import { NoticeBar, PublishConfirmDialog, RepoDetail } from "./ReviewCenterLists.js";
+import {
+  ConfirmDeleteRecordDialog,
+  NoticeBar,
+  PublishConfirmDialog,
+  RepoDetail,
+} from "./ReviewCenterLists.js";
 import { ReposSidebar } from "./ReposSidebar.js";
 import type {
   GitCommentFix,
@@ -93,6 +98,9 @@ export function ReviewCenterPage({
   } = worktrees;
   // 会话 tab 选中记录（单记录详情视图；不进对象聚合，分账 §3.1c）。
   const [sessionRecord, setSessionRecord] = useState<ReviewRecord | null>(null);
+  // 待确认删除的会话记录（删除不可恢复，点了先弹确认）。
+  const [pendingDeleteRecord, setPendingDeleteRecord] = useState<ReviewRecord | null>(null);
+  const [deletingRecord, setDeletingRecord] = useState(false);
   const fixLauncher = useReviewFixLauncher({
     agentService: services.zcodeAgentService,
     workspacePath,
@@ -321,6 +329,23 @@ export function ReviewCenterPage({
     [onOpenSession],
   );
 
+  /** 确认删除一条会话记录（2026-12-07）：删的是本机记录；正在看的这条删掉后退回列表。 */
+  const confirmDeleteRecord = useCallback(() => {
+    const record = pendingDeleteRecord;
+    if (!record) return;
+    setDeletingRecord(true);
+    void center.deleteReview(record.reviewId).then((result) => {
+      setDeletingRecord(false);
+      setPendingDeleteRecord(null);
+      if (!result.ok) {
+        setNotice(`删除记录失败：${result.message ?? "未知错误"}`);
+        return;
+      }
+      setSessionRecord((current) => (current?.reviewId === record.reviewId ? null : current));
+      setNotice("已删除该评审记录");
+    });
+  }, [center, pendingDeleteRecord]);
+
   /** worktree 合并编排（WT-AIMERGE-01）收口在 useWorktreeMerge：冲突二选一 / AI 合并 / pending。
    *  从页面拆出（架构门禁 max-file-lines），状态与回调整包消费（exhaustive-deps 口径同 batch）。 */
   const merge = useWorktreeMerge({
@@ -346,14 +371,19 @@ export function ReviewCenterPage({
   });
 
   // 从项目导入仓库（2026-12-04）：扫描勾选批量加入注册表；完成后整页刷新让新卡出现。
+  // 修复（2026-12-07 实测）：此前只刷评审记录（refreshCenter），不重载仓库集合——注册表已写入
+  // 但列表不出现新卡，用户会以为导入失败。导入后必须重载 repoGroups。
   const repoImport = useRepoImport({
     registeredRepos: center.registeredRepos,
-    onImportDone: refreshCenter,
+    onImportDone: async () => {
+      await refreshCenter();
+      await center.loadRepoGroups();
+    },
   });
 
   if (!center.available) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-sm text-foreground-subtle">
+      <div className="flex h-full items-center justify-center px-6 text-ui-base text-foreground-subtle">
         {intl.formatMessage({ id: "reviewCenter.unavailable" })}
       </div>
     );
@@ -364,15 +394,16 @@ export function ReviewCenterPage({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <header className="flex flex-none items-center gap-3 border-b border-border px-4 py-2">
-        <div className="flex items-center gap-1 rounded-lg border border-border bg-background-secondary p-0.5">
+        {/* 页签：分段控件（DESIGN「Tabs」：激活态用更强的 surface 对比，不铺品牌色）。 */}
+        <div className="flex items-center gap-1 rounded-lg bg-background-secondary p-1">
           {(["repos", "worktrees", "sessions"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
               className={cn(
-                "h-6 rounded-md px-2 text-xs",
+                "h-7 rounded-md px-3 text-ui-base",
                 mode === kind
-                  ? "border border-border bg-background text-foreground"
+                  ? "bg-selected font-medium text-foreground"
                   : "text-foreground-subtle hover:text-foreground",
               )}
               aria-pressed={mode === kind}
@@ -418,12 +449,12 @@ export function ReviewCenterPage({
       </header>
 
       {!hasWorkspace ? (
-        <div className="flex-none border-b border-border bg-background-secondary px-4 py-2 text-xs text-foreground-subtle">
+        <div className="flex-none border-b border-border bg-background-secondary px-4 py-2 text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "reviewCenter.needsWorkspaceHint" })}
         </div>
       ) : null}
       {center.error ? (
-        <div className="flex-none border-b border-border px-4 py-2 text-xs text-destructive">
+        <div className="flex-none border-b border-border px-4 py-2 text-ui-sm text-destructive">
           {center.error}
         </div>
       ) : null}
@@ -475,10 +506,13 @@ export function ReviewCenterPage({
               onRemoveRepo={(group) => {
                 // 合并卡（local+identity）也走这里：语义 = 只删注册表条目，本地卡保留。
                 // 失败经 notice 呈现（修复：此前 void 吞错，旧 Host / 写盘失败静默）。
+                // 传 group.key：移除时同步清掉该卡的标星 / 分组归属，避免重新添加后旧状态复活。
                 if (!group.identity) return;
-                void center.removeRepo(group.identity).then((result) => {
-                  if (!result.ok) setNotice(`移除仓库失败：${result.message ?? "未知错误"}`);
-                });
+                void center
+                  .removeRepo({ repo: group.identity, repoKey: group.key })
+                  .then((result) => {
+                    if (!result.ok) setNotice(`移除仓库失败：${result.message ?? "未知错误"}`);
+                  });
               }}
               onOpenExternalRecord={openExternalRecord}
             />
@@ -499,7 +533,7 @@ export function ReviewCenterPage({
                 }}
               />
             ) : (
-              <p className="px-2 py-3 text-xs text-foreground-subtle">
+              <p className="px-2 py-3 text-ui-base text-foreground-subtle">
                 当前 Host 未提供受管 worktree 服务（需升级），worktree 视图不可用。
               </p>
             )
@@ -555,6 +589,7 @@ export function ReviewCenterPage({
                 setCommentDrafts((current) => ({ ...current, [findingId]: text }))
               }
               onBack={() => setSessionRecord(null)}
+              onDeleteRecord={() => setPendingDeleteRecord(sessionRecord)}
             />
           ) : detailObj ? (
             // 详情区拆到 ReviewCenterDetailArea（v7.2 行数上限）：JSX 与大回调集中，页面传句柄。
@@ -661,11 +696,15 @@ export function ReviewCenterPage({
                 void center.backfillFindings(record);
               }}
               onJumpSession={jumpToSession}
+              onDeleteRecord={(record) => setPendingDeleteRecord(record)}
             />
           ) : (
-            <div className="flex flex-1 items-center justify-center px-6 text-sm text-foreground-subtle">
+            <div className="flex flex-1 items-center justify-center px-6 text-ui-base text-foreground-subtle">
               {mode === "repos"
-                ? intl.formatMessage({ id: "reviewCenter.emptyRepos" })
+                ? // 有仓库但没选中 ≠ 没有仓库：两种空态分开说，避免「明明有 3 个仓库却提示没有」。
+                  repoGroups.length > 0
+                  ? "从左侧选择一个仓库，查看它的 MR"
+                  : intl.formatMessage({ id: "reviewCenter.emptyRepos" })
                 : mode === "worktrees"
                   ? "点击左侧项目，查看它下面自动生成的 worktree"
                   : "点击左侧项目，查看该项目的会话评审记录"}
@@ -676,8 +715,7 @@ export function ReviewCenterPage({
 
       <ReviewIssueDialog
         finding={issueFinding}
-        onClose={() => setIssueFinding(null)}
-        onSaveFixPlan={(findingId, fixPlan) =>
+        onClose={() => setIssueFinding(null)}        onSaveFixPlan={(findingId, fixPlan) =>
           void center.updateFindingPatch({ findingId, fixPlan })
         }
         onSaveComment={(findingId, commentText) =>
@@ -710,6 +748,12 @@ export function ReviewCenterPage({
           onConfirm={() => void detailActions.handlePublishConfirm()}
         />
       ) : null}
+      <ConfirmDeleteRecordDialog
+        record={pendingDeleteRecord}
+        pending={deletingRecord}
+        onCancel={() => setPendingDeleteRecord(null)}
+        onConfirm={confirmDeleteRecord}
+      />
       {/* v7.2 弹窗总装（发起 / 加仓库 / 批量 / 合并冲突）拆到 ReviewCenterDialogs。 */}
       <ReviewCenterDialogs
         startFlow={startFlow}

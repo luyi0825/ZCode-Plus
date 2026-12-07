@@ -74,7 +74,13 @@ export interface UseReviewCenterResult {
     url: string;
     label?: string;
   }) => Promise<{ ok: boolean; message?: string }>;
-  removeRepo: (repo: PullRequestRepoIdentity) => Promise<{ ok: boolean; message?: string }>;
+  removeRepo: (input: {
+    repo: PullRequestRepoIdentity;
+    /** 被移除那张卡的 key：移除时同步清掉它的标星 / 分组归属，避免重新添加后旧状态复活。 */
+    repoKey: string;
+  }) => Promise<{ ok: boolean; message?: string }>;
+  /** 删除单条评审记录（会话页签手动删除；不可恢复）。成功后刷新记录列表。 */
+  deleteReview: (reviewId: string) => Promise<{ ok: boolean; message?: string }>;
   listCrConfigs: () => Promise<CrConfigEntry[]>;
   saveCrConfig: (
     scope: CrConfigScope,
@@ -367,10 +373,31 @@ export function useReviewCenter(params: {
     }
   }, [historyService]);
 
+  /**
+   * 移除仓库时清掉该卡的本机偏好内存态（标星 / 分组归属）；落盘由 useRepoRegistry 调服务完成。
+   * 修复（2026-12-07 用户实测「一导入进来就标星了」）：只删注册表条目时，repo-groups.json 里
+   * 旧标星 / 旧分组仍留着，重新添加同一仓库后卡 key 相同，旧状态复活。
+   */
+  const forgetRepoPreferences = useCallback((repoKey: string) => {
+    setStarredRepos((current) => {
+      if (!(repoKey in current)) return current;
+      const next = { ...current };
+      delete next[repoKey];
+      return next;
+    });
+    setRepoGroupStore((current) => {
+      if (!(repoKey in current.assignment)) return current;
+      const assignment = { ...current.assignment };
+      delete assignment[repoKey];
+      return { ...current, assignment };
+    });
+  }, []);
+
   // 注册表动作（添加 / 移除）拆在 useRepoRegistry.ts（本文件超架构行数上限）；状态所有权仍在此。
   const { addRepoByUrl, removeRepo } = useRepoRegistryActions({
     setRepoGroups,
     loadRegisteredRepos,
+    forgetRepoPreferences,
   });
 
   const listCrConfigs = useCallback(async () => {
@@ -670,6 +697,27 @@ export function useReviewCenter(params: {
     setError,
   });
 
+  /**
+   * 删除单条评审记录（2026-12-07 用户实测「按会话的 CR 记录无法删除」）：此前只有按 worktree /
+   * 按宿主会话的批量联动清理，单条记录没有任何删除入口。按 reviewId 精确删一条，成功后刷新列表。
+   * 删除不可恢复，由页面在点击时二次确认。
+   */
+  const deleteReview = useCallback(
+    async (reviewId: string): Promise<{ ok: boolean; message?: string }> => {
+      if (!historyService) {
+        return { ok: false, message: "当前 Host 未提供评审服务" };
+      }
+      try {
+        await historyService.deleteReview({ ...target, reviewId });
+      } catch (thrown) {
+        return { ok: false, message: thrown instanceof Error ? thrown.message : String(thrown) };
+      }
+      await refresh();
+      return { ok: true };
+    },
+    [historyService, refresh, target],
+  );
+
   return {
     available: Boolean(historyService),
     loading,
@@ -690,6 +738,7 @@ export function useReviewCenter(params: {
     loadRegisteredRepos,
     addRepoByUrl,
     removeRepo,
+    deleteReview,
     listCrConfigs,
     saveCrConfig,
     toggleStarRepo,

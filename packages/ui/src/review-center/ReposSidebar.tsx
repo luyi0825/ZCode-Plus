@@ -3,10 +3,10 @@
 // 从 ReviewCenterPage 拆出（v7：原文件超行数上限）。过滤与分组纯函数随组件走；数据与动作由页面注入。
 // 2026-12-05 裁决：仓库卡菜单的「＋新建分组…」移除，建组只剩列表头这一条路径。
 import { useState } from "react";
-import { ChevronDown, ChevronRight, FolderInput, FolderPlus, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderInput, FolderPlus, Plus, Star } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
+import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { RepoCard, ReviewNameDialog } from "./ReviewCenterLists.js";
 import type { ReviewRecord } from "./contract.js";
@@ -114,67 +114,68 @@ export function ReposSidebar({
 
   return (
     <>
-      <div className="mb-2 flex items-center gap-1 px-1">
-        <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground-subtle">
-          仓库 · {repoGroups.length}
-        </span>
+      {/* 2026-12-07 用户裁决：页签已经写了「按仓库」，左列再顶一个「仓库」标题是重复且抢眼，去掉。
+          只留动作：添加仓库 / 从项目导入靠左，新建分组靠右（左列唯一建组入口）。 */}
+      <div className="mb-2 flex items-center gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 text-foreground-subtle"
+          data-testid="review-center-add-repo"
+          onClick={onAddRepo}
+        >
+          <Plus className="size-3.5" />
+          添加仓库
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 text-foreground-subtle"
+          data-testid="review-center-import-repos"
+          onClick={onImportRepos}
+        >
+          <FolderInput className="size-3.5" />
+          从项目导入
+        </Button>
+        <span className="min-w-0 flex-1" />
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           aria-label="新建分组"
           title="新建分组"
-          className="text-foreground-subtlest"
+          className="flex-none text-foreground-subtlest"
           onClick={() => setGroupDialogOpen(true)}
         >
           <FolderPlus className="size-4" />
         </Button>
+      </div>
+      {/* 搜索 + 只看标星同一行：标星筛选是高频开关，不该单独占一行。 */}
+      <div className="mb-2 flex items-center gap-1">
+        <Input
+          className="min-w-0 flex-1"
+          placeholder="搜索仓库名 / 路径…"
+          value={repoQuery}
+          onChange={(event) => onRepoQuery(event.target.value)}
+          aria-label="搜索仓库"
+        />
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="从项目导入"
-          title="从项目导入（扫描关联目录批量添加）"
-          data-testid="review-center-import-repos"
-          className="text-foreground-subtlest"
-          onClick={onImportRepos}
+          aria-label="只看标星"
+          aria-pressed={repoStarOnly}
+          title="只看标星"
+          className={cn("flex-none", repoStarOnly ? "text-amber-500" : "text-foreground-subtlest")}
+          onClick={() => onRepoStarOnly(!repoStarOnly)}
         >
-          <FolderInput className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="添加仓库"
-          title="添加仓库（粘贴仓库地址）"
-          data-testid="review-center-add-repo"
-          className="text-foreground-subtlest"
-          onClick={onAddRepo}
-        >
-          <Plus className="size-4" />
+          <Star className={cn("size-4", repoStarOnly && "fill-current")} />
         </Button>
       </div>
-      <Input
-        className="mb-2"
-        size="lg"
-        placeholder="搜索仓库名 / 路径…"
-        value={repoQuery}
-        onChange={(event) => onRepoQuery(event.target.value)}
-        aria-label="搜索仓库"
-      />
-      <label
-        htmlFor="review-center-repo-star-only"
-        className="mb-2 flex cursor-pointer items-center gap-2 px-2 text-ui-xs text-foreground-subtle"
-      >
-        <Checkbox
-          id="review-center-repo-star-only"
-          checked={repoStarOnly}
-          onCheckedChange={(checked) => onRepoStarOnly(checked === true)}
-        />
-        只看标星
-      </label>
       {reposList().length === 0 && repoGroupStore.groups.length === 0 ? (
-        <p className="px-2 py-3 text-xs text-foreground-subtle">
+        <p className="px-2 py-3 text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "reviewCenter.emptyRepos" })}
         </p>
       ) : (
@@ -192,7 +193,7 @@ export function ReposSidebar({
                 ) : (
                   <ChevronDown className="size-3.5 flex-none text-foreground-subtlest" />
                 )}
-                <span className="min-w-0 flex-1 truncate text-ui-xs font-medium text-foreground-subtle">
+                <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground-subtle">
                   {section.name}
                 </span>
                 <span className="flex-none text-ui-xs tabular-nums text-foreground-subtlest">
@@ -240,7 +241,7 @@ export function ReposSidebar({
               className="mb-0.5 flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-hover"
               onClick={() => onOpenExternalRecord(record)}
             >
-              <span className="w-full truncate text-xs font-medium text-foreground">
+              <span className="w-full truncate text-ui-base font-medium text-foreground">
                 {record.title ?? "外部评审"}
               </span>
               <span className="w-full truncate text-ui-xs text-foreground-subtle">

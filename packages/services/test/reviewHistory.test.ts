@@ -281,4 +281,20 @@ describe("createReviewHistoryService", () => {
     expect(store.assignment["local:D:/repo-a"]).toBeUndefined();
     expect(store.groups).toContain("服务");
   });
+
+  // 2026-12-07：单条记录手动删除（会话 tab 二次确认后调用）——按 reviewId 精确删一条；
+  // 删不存在的 id 幂等返回 0，不抛错。
+  it("deleteReview removes exactly one record by reviewId and is idempotent", async () => {
+    await service.registerReview(singleRepoRegister("sess-del-a"));
+    await service.registerReview(singleRepoRegister("sess-del-b"));
+    const before = await service.listReviews({ workspacePath: WORKSPACE });
+    expect(before.map((review) => review.reviewId).sort()).toEqual(["sess-del-a", "sess-del-b"]);
+
+    expect(await service.deleteReview({ workspacePath: WORKSPACE, reviewId: "sess-del-a" })).toBe(1);
+    const after = await service.listReviews({ workspacePath: WORKSPACE });
+    expect(after.map((review) => review.reviewId)).toEqual(["sess-del-b"]);
+
+    expect(await service.deleteReview({ workspacePath: WORKSPACE, reviewId: "nope" })).toBe(0);
+    expect((await service.listReviews({ workspacePath: WORKSPACE })).length).toBe(1);
+  });
 });

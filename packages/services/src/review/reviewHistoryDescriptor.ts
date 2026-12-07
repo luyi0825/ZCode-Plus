@@ -26,6 +26,7 @@ import type {
   ReviewFindingsRegisterRequest,
   ReviewListRequest,
   ReviewRecord,
+  ReviewRecordDeleteRequest,
   ReviewRecordMetaUpdateRequest,
   ReviewRegisterRequest,
 } from "@zcode/shared";
@@ -91,6 +92,11 @@ export interface IReviewHistoryService {
    */
   deleteReviewsByWorktree(params: ReviewsDeleteByWorktreeRequest): Promise<number>;
   deleteReviewsByOriginSession(params: ReviewsDeleteByOriginSessionRequest): Promise<number>;
+  /**
+   * 单条记录手动删除（2026-12-07）：按 reviewId 精确删一条，不动会话本体与已发布的 Git 评论。
+   * 返回删除条数（0 = 记录已不存在，幂等）；不可恢复，由 UI 二次确认后调用。
+   */
+  deleteReview(params: ReviewRecordDeleteRequest): Promise<number>;
 }
 
 export const IReviewHistoryService = createServiceDescriptor<IReviewHistoryService>(
