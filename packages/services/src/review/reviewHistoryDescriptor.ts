@@ -7,6 +7,7 @@ import type {
   CrConfigEntry,
   CrConfigSetRequest,
   GitCommentFix,
+  MrStarredSetRequest,
   RegisteredRepo,
   RepoGroupSetRequest,
   RepoGroupsStore,
@@ -86,6 +87,8 @@ export interface IReviewHistoryService {
   /** v7.2：新建空分组（列表头「新建分组」入口；空组落盘，刷新不丢）。 */
   addRepoGroup(params: { group: string }): Promise<void>;
   setRepoStarred(params: RepoStarredSetRequest): Promise<void>;
+  /** MR 标星落盘（2026-12-08）：键 = `<owner>/<repo>#<number>`；旧 Host 无此方法时 UI 退回内存态。 */
+  setMrStarred(params: MrStarredSetRequest): Promise<void>;
   /**
    * 记录生命周期联动清理（v7 §3.1d）：动作编排层（worktree 删除 / 会话归档删除）调用。
    * 返回删除条数供提示；不删会话本体。清理不可逆（归档恢复不找回记录）。

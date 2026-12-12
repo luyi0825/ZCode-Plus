@@ -1,23 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { pullRequestRepoKey } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { toast } from "@/components/ui/toast.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useReviewCenter } from "./useReviewCenter.js";
-import { useRunningReviewSessionIds } from "./useRunningReviews.js";
+import { useRunningReviewSessionIds, countRunningForGroup } from "./useRunningReviews.js";
 import { describeAutoFix, useReviewAutoFix } from "./useReviewAutoFix.js";
 import { CommentAutoFixPanel } from "./CommentAutoFixPanel.js";
 import { useCommentAutoFix } from "./useCommentAutoFix.js";
 import { useReviewWorktrees } from "./useReviewWorktrees.js";
 import {
   externalRecordObject,
+  FINDING_STATE_LABEL,
   findingsForObject,
   locationOfObject,
   mrObjectOf,
   recordsForObject,
   type ReviewObject,
+  type ReviewRepoGroup,
 } from "./reviewCenterModel.js";
 import {
   groupSessionRecordsByProject,
@@ -32,6 +33,7 @@ import {
 } from "./WorktreePanel.js";
 import { useReviewFixLauncher } from "./useReviewFixLauncher.js";
 import { useReviewDetailActions } from "./useReviewDetailActions.js";
+import { useReviewDetailLoader } from "./useReviewDetailLoader.js";
 import { useReviewStartFlow } from "./useReviewStartFlow.js";
 import { useReviewSessionLauncher } from "@/git-action-menu/index.js";
 import { ReviewCenterDialogs } from "./ReviewCenterDialogs.js";
@@ -50,12 +52,8 @@ import {
   RepoDetail,
 } from "./ReviewCenterLists.js";
 import { ReposSidebar } from "./ReposSidebar.js";
-import type {
-  GitCommentFix,
-  PullRequestComment,
-  ReviewFinding,
-  ReviewRecord,
-} from "./contract.js";
+import { ReviewSessionsMenu } from "./ReviewSessionsMenu.js";
+import type { ReviewFinding, ReviewRecord } from "./contract.js";
 
 /**
  * 审查中心（docs/git/code-review-menu-design.md §3，v7.2）：仓库 / worktree / 会话三 tab，
@@ -145,14 +143,21 @@ export function ReviewCenterPage({
   // v7.2 仓库分组折叠状态（组名 → 折叠）；未分组段不折叠。
   const [collapsedRepoGroups, setCollapsedRepoGroups] = useState<Record<string, boolean>>({});
 
-  const [comments, setComments] = useState<PullRequestComment[]>([]);
-  const [commentFixes, setCommentFixes] = useState<Record<string, GitCommentFix>>({});
-  const [mrFiles] = useState<Awaited<ReturnType<typeof center.loadMrFiles>> | null>(null);
-  const [loadingRemote] = useState(false);
   const [selectedFindings, setSelectedFindings] = useState<Record<string, boolean>>({});
   const [issueFinding, setIssueFinding] = useState<ReviewFinding | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  // 详情数据（Git 评论 / 修复层 / diff）由 hook 独占，页面只做装配。
+  const {
+    comments,
+    commentFixes,
+    mrFiles,
+    loadingRemote,
+    commentsError,
+    mrFilesError,
+    openDetail,
+    reloadDetail,
+  } = useReviewDetailLoader({ center, onError: setNotice });
 
   // v7.2 SESSPROJ-01：会话项目候选与缺省推导（hook 内拉取 + roots 命中）。
   const { options: sessionProjectOptions, defaultProjectFor: defaultSessionProjectFor } =
@@ -168,23 +173,9 @@ export function ReviewCenterPage({
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     records: center.records,
   });
-  /** 归属某张仓库卡的运行中评审数（本地按 repoRoot，远程/外部按身份键；
-   *  分账 §3.1c：origin=session 的记录归会话 tab，不计入仓库卡）。 */
   const runningCountForGroup = useCallback(
-    (group: (typeof center.repoGroups)[number]): number =>
-      center.records
-        .filter((record) => record.origin !== "session")
-        .filter((record) => {
-        if (!runningSessionIds.has(record.sessionId)) return false;
-        const firstRepoRoot = record.repos[0]?.repoRoot;
-        if (group.kind === "local" && group.repoRoot) {
-          return firstRepoRoot === group.repoRoot;
-        }
-        return Boolean(
-          group.identity &&
-            firstRepoRoot === pullRequestRepoKey(group.identity),
-        );
-      }).length,
+    (group: ReviewRepoGroup): number =>
+      countRunningForGroup(center.records, runningSessionIds, group),
     [center.records, runningSessionIds],
   );
   const detailFindings = useMemo(
@@ -206,13 +197,8 @@ export function ReviewCenterPage({
   const refreshDetail = useCallback(async () => {
     if (!detailObj) return;
     await center.refresh();
-    const location = locationOfObject(detailObj);
-    if (detailObj.kind === "pull-request" && location) {
-      const nextComments = await center.loadMrComments(location).catch(() => []);
-      setComments(nextComments);
-      setCommentFixes(await center.listCommentFixes(location));
-    }
-  }, [center, detailObj]);
+    await reloadDetail(detailObj);
+  }, [center, detailObj, reloadDetail]);
 
   const detailActions = useReviewDetailActions({
     center,
@@ -231,21 +217,27 @@ export function ReviewCenterPage({
     ...(services.gitService ? { gitService: services.gitService } : {}),
   });
 
-  /** 进入对象详情：重置选择，拉取 Git 评论 / diff / 修复层，做修复懒推进与记录懒回填。 */
-  /** 进入对象详情：只置对象与重置选择；Git 评论 / diff / 修复懒推进 / 记录懒回填
-   *  的加载时序全权在 ReviewCenterDetailArea（按 obj 变化触发，避免双加载）。 */
-  const { advanceFixProgress } = center;
+  /** 进入对象详情：重置选择，拉取 Git 评论 / diff / 修复层，做修复懒推进与发现项回填。 */
+  const { advanceFixProgress, backfillFindings } = center;
   const openObject = useCallback(
-    // async 仅满足 startFlow 的 Promise 签名；加载时序在 DetailArea。
+    // async 仅满足 startFlow 的 Promise 签名。
     async (obj: ReviewObject) => {
       setDetailObj(obj);
       setSelectedFindings({});
       setCommentDrafts({});
+      await openDetail(obj);
       // v7.3：打开详情时推进已结束的修复会话（含 Git 评论修复层，§8.4、§8.7）。
       const location = locationOfObject(obj);
       void advanceFixProgress(location ? { location } : undefined);
+      // 「CR问题」页签读历史登记结果，回填此前只在会话 tab 点记录 / 自动修复前触发，
+      // 从对象发起的评审直接看详情发现项永远空；就地补登记已结束且 findings 为空的记录
+      // （运行中不采：半途 transcript 只含部分发现，登记后会被 findings>0 挡住补全）。
+      for (const record of recordsForObject(center.records, obj)) {
+        if (record.findings.length > 0 || runningSessionIds.has(record.sessionId)) continue;
+        void backfillFindings(record);
+      }
     },
-    [advanceFixProgress],
+    [advanceFixProgress, backfillFindings, center.records, openDetail, runningSessionIds],
   );
 
   const startFlow = useReviewStartFlow({
@@ -462,6 +454,14 @@ export function ReviewCenterPage({
 
       <div className="flex min-h-0 flex-1">
         <aside className="w-64 flex-none overflow-y-auto border-r border-border p-2">
+          {/* 页面级 CR 会话总览：三个页签共用，用分隔线与下方各页签自己的列表隔开。 */}
+          <div className="mb-2 border-b border-border pb-2">
+            <ReviewSessionsMenu
+              records={center.records}
+              runningSessionIds={runningSessionIds}
+              onJumpSession={jumpToSession}
+            />
+          </div>
           {mode === "repos" ? (
             <ReposSidebar
               repoGroups={center.repoGroups}
@@ -578,7 +578,7 @@ export function ReviewCenterPage({
                   source: "finding",
                   title: finding.title,
                   location: `${finding.file}${finding.startLine ? `:${finding.startLine}` : ""}`,
-                  stateLabel: finding.state,
+                  stateLabel: FINDING_STATE_LABEL[finding.state],
                   fixPlan: finding.fixPlan ?? "",
                   ...(finding.fixDiff ? { fixDiff: finding.fixDiff } : {}),
                   ...(finding.userNote ? { userNote: finding.userNote } : {}),
@@ -622,6 +622,12 @@ export function ReviewCenterPage({
                   : null
               }
               onJumpSession={jumpToSession}
+              commentsError={commentsError}
+              mrFilesError={mrFilesError}
+              onRetryDetail={() => void openDetail(detailObj)}
+              runningSessionIds={runningSessionIds}
+              launchPending={reviewLauncher.pending || startFlow.clonePending}
+              onStartReview={() => startFlow.openStartDialogFor(detailObj)}
               commentAutoFixBar={
                 detailObj.kind === "pull-request" ? (
                   <CommentAutoFixPanel

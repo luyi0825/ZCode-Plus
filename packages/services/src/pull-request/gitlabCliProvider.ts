@@ -103,8 +103,103 @@ function toGitLabState(state: "open" | "closed" | "merged" | "all" | undefined):
   return state === "open" ? "opened" : state;
 }
 
+/** GraphQL diffStatsSummary 节点（按 iid 匹配回列表 summary）。 */
+export interface GlabDiffStatsNode {
+  iid: string;
+  diffStatsSummary?: { additions?: number; deletions?: number; fileCount?: number } | null;
+}
+
+/**
+ * 构造批量查 MR 行数统计的 GraphQL query。REST 列表接口不返回 additions/deletions
+ * （实测 gitlab.com，changes_count 也只在单 MR 详情有），唯一一次拿全的途径是 GraphQL；
+ * iids 全部为 GitLab 返回的正整数、projectPath 无引号/反斜杠时才拼入，否则放弃统计（降级）。
+ */
+export function buildDiffStatsQuery(iids: number[], projectPath: string): string | null {
+  const safeIids = iids.filter((iid) => Number.isSafeInteger(iid) && iid > 0);
+  if (safeIids.length === 0 || /["\\]/.test(projectPath)) {
+    return null;
+  }
+  return `query { project(fullPath: "${projectPath}") { mergeRequests(iids: [${safeIids.map((iid) => `"${iid}"`).join(", ")}], first: 100) { nodes { iid diffStatsSummary { additions deletions fileCount } } } } }`;
+}
+
+/** 把 GraphQL 统计合并回列表 summary；缺失/失败的 iid 保持原值（0 占位）。 */
+export function mergeDiffStats(
+  summaries: PullRequestSummary[],
+  nodes: GlabDiffStatsNode[],
+): PullRequestSummary[] {
+  const statsByIid = new Map(nodes.map((node) => [node.iid, node.diffStatsSummary]));
+  return summaries.map((summary) => {
+    const stats = statsByIid.get(String(summary.ref.number));
+    if (!stats) {
+      return summary;
+    }
+    return {
+      ...summary,
+      additions: stats.additions ?? summary.additions,
+      deletions: stats.deletions ?? summary.deletions,
+      changedFiles: stats.fileCount ?? summary.changedFiles,
+    };
+  });
+}
+
+interface GlabGraphqlDiffStatsResponse {
+  data?: {
+    project?: { mergeRequests?: { nodes?: GlabDiffStatsNode[] } | null } | null;
+  } | null;
+}
+
+/** 列表后追加行数统计；GraphQL 失败（实例禁用/旧版本）静默降级为原 summary，不阻塞列表。 */
+async function appendDiffStats(
+  binaryPath: string,
+  summaries: PullRequestSummary[],
+  projectPath: string,
+  cwd: string,
+  env?: Record<string, string>,
+): Promise<PullRequestSummary[]> {
+  const query = buildDiffStatsQuery(
+    summaries.map((summary) => summary.ref.number),
+    projectPath,
+  );
+  if (!query) {
+    return summaries;
+  }
+  try {
+    const result = await runCli(binaryPath, {
+      cwd,
+      args: ["api", "graphql", "-f", `query=${query}`],
+      ...(env ? { env } : {}),
+    });
+    const payload = parseCliJson<GlabGraphqlDiffStatsResponse>(result, "glab api graphql");
+    return mergeDiffStats(summaries, payload.data?.project?.mergeRequests?.nodes ?? []);
+  } catch {
+    return summaries;
+  }
+}
+
+/**
+ * GitLab diffs API 的 diff 字段只有 hunk（@@ 开头），缺 `diff --git` / `---` / `+++`
+ * 文件头（实测 gitlab.com，路径在独立的 old_path/new_path）；@pierre/diffs PatchDiff
+ * 要求恰好 1 个标准 file diff，缺头解析出 0 个 file diff，渲染时抛
+ * "FileDiff: Provided patch must contain exactly 1 file diff"。
+ * 这里用 old_path/new_path 补全标准头；hunk 原样保留，行级锚定行号不变。
+ */
+export function buildGitStylePatch(entry: GlabMrDiffJson): string | null {
+  const body = entry.diff && entry.diff.length > 0 ? entry.diff : null;
+  if (!body) return null;
+  // 已带完整头的响应（部分 GitLab 版本）原样透传，避免双头被拆成 2 个 file diff。
+  if (body.startsWith("diff --git")) return body;
+  const oldLabel = entry.new_file ? "/dev/null" : `a/${entry.old_path}`;
+  const newLabel = entry.deleted_file ? "/dev/null" : `b/${entry.new_path}`;
+  return [
+    `diff --git a/${entry.old_path} b/${entry.new_path}`,
+    `--- ${oldLabel}`,
+    `+++ ${newLabel}`,
+    body,
+  ].join("\n");
+}
+
 function diffToSnapshot(entry: GlabMrDiffJson): PullRequestFileSnapshot {
-  const patch = entry.diff && entry.diff.length > 0 ? entry.diff : null;
+  const patch = buildGitStylePatch(entry);
   const status: PullRequestFileSnapshot["status"] = entry.new_file
     ? "added"
     : entry.deleted_file
@@ -185,7 +280,8 @@ export function createGitlabCliProvider(binaryPath: string): PullRequestCliProvi
         ...(ctx?.env ? { env: ctx.env } : {}),
       });
       const mrs = parseCliJson<GlabMrJson[]>(result, "glab api merge_requests");
-      return mrs.map((mr) => toSummary(mr, owner, repo));
+      const summaries = mrs.map((mr) => toSummary(mr, owner, repo));
+      return await appendDiffStats(binaryPath, summaries, `${owner}/${repo}`, cwd, ctx?.env);
     },
 
     async getCurrentPullRequest(cwd, owner, repo, branchName, ctx) {

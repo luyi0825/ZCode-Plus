@@ -48,6 +48,18 @@ export interface ReviewCenterDetailPaneProps {
   onJumpSession?: (sessionId: string) => void;
   /** v7.3：MR 的 PR 评论自动修复面板（开关与批次状态），由页面渲染后传入。 */
   commentAutoFixBar?: ReactNode;
+  /** 远端内容拉取失败原因（null = 未失败）：Git 评论 / MR diff 各自区分加载中、无内容、失败。 */
+  commentsError: string | null;
+  mrFilesError: string | null;
+  /** 拉取失败后重试（重新拉评论与 diff）。 */
+  onRetryDetail: () => void;
+  /** 该对象有评审会话在跑（发现项空态分流 + 发起门禁）。 */
+  reviewRunning: boolean;
+  runningSessionId: string | null;
+  /** 详情内发起 CR（沿用列表同一弹窗）；非 git 目录不传。 */
+  onStartReview?: () => void;
+  /** 发起入口禁用原因；有值即禁用。 */
+  startDisabledReason: string | null;
   onBack: () => void;
 }
 
@@ -83,6 +95,13 @@ export function ReviewCenterDetailPane({
   autoFixNotice,
   onJumpSession,
   commentAutoFixBar,
+  commentsError,
+  mrFilesError,
+  onRetryDetail,
+  reviewRunning,
+  runningSessionId,
+  onStartReview,
+  startDisabledReason,
   onBack,
 }: ReviewCenterDetailPaneProps) {
   const autoFixSessionId = autoFixNotice?.sessionId;
@@ -144,6 +163,14 @@ export function ReviewCenterDetailPane({
         onResolveComment={onResolveComment}
         onCommentDraftChange={onCommentDraftChange}
         commentAutoFixBar={commentAutoFixBar}
+        commentsError={commentsError}
+        mrFilesError={mrFilesError}
+        onRetryDetail={onRetryDetail}
+        reviewRunning={reviewRunning}
+        runningSessionId={runningSessionId}
+        {...(obj.kind !== "not-repo" ? { onStartReview } : {})}
+        {...(onJumpSession ? { onJumpSession } : {})}
+        startDisabledReason={startDisabledReason}
       />
     </div>
   );

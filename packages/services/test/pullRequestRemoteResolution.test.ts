@@ -96,4 +96,17 @@ describe("normalizePullRequestRepoIdentity（§7.4 本地克隆匹配键归一�
       }),
     );
   });
+
+  it("多级群组的自建 GitLab：owner 是完整群组路径，repo 是最后一段", () => {
+    expect(
+      normalizePullRequestRepoIdentity(
+        parseOriginInfo("https://gitlab.example.com/group/subgroup/project.git")!,
+      ),
+    ).toEqual({
+      host: "gitlab",
+      hostname: "gitlab.example.com",
+      owner: "group/subgroup",
+      repo: "project",
+    });
+  });
 });

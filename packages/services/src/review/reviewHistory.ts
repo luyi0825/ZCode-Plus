@@ -6,6 +6,7 @@ import type {
   CommentFixUpsertRequest,
   CrConfigEntry,
   CrConfigSetRequest,
+  MrStarredSetRequest,
   RegisteredRepo,
   RepoGroupSetRequest,
   RepoGroupsStore,
@@ -58,6 +59,7 @@ import {
   removeRepoGroup as removeRepoGroupStore,
   setRepoGroup as setRepoGroupStore,
   setRepoStarred as setRepoStarredStore,
+  setMrStarred as setMrStarredStore,
   addRepoGroup as addRepoGroupStore,
 } from "./repoGroupsStore.js";
 import {
@@ -405,6 +407,10 @@ export function createReviewHistoryService(): IReviewHistoryService {
 
     async setRepoStarred(params: RepoStarredSetRequest): Promise<void> {
       await setRepoStarredStore(params.repoKey, params.starred);
+    },
+
+    async setMrStarred(params: MrStarredSetRequest): Promise<void> {
+      await setMrStarredStore(params.mrKey, params.starred);
     },
 
     async deleteReviewsByWorktree(params: ReviewsDeleteByWorktreeRequest): Promise<number> {

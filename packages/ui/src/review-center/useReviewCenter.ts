@@ -165,6 +165,7 @@ export function useReviewCenter(params: {
     groups: [],
     assignment: {},
     starred: {},
+    starredMrs: {},
   });
   const [starredRepos, setStarredRepos] = useState<Record<string, boolean>>({});
   const [starredMrs, setStarredMrs] = useState<Record<string, boolean>>({});
@@ -223,6 +224,8 @@ export function useReviewCenter(params: {
         .then((store) => {
           setRepoGroupStore(store);
           setStarredRepos(store.starred);
+          // 旧 Host 返回的存储没有 starredMrs（MR 标星当时是内存态），按空处理。
+          setStarredMrs(store.starredMrs ?? {});
         })
         .catch(() => undefined);
     }
@@ -485,9 +488,19 @@ export function useReviewCenter(params: {
     [historyService],
   );
 
-  const toggleStarMr = useCallback((key: string) => {
-    setStarredMrs((current) => ({ ...current, [key]: !current[key] }));
-  }, []);
+  /**
+   * MR 标星落盘（repo-groups.json，2026-12-08）：乐观更新 UI，写 Host 失败（旧 Host 无
+   * setMrStarred）保持内存态（刷新丢失 = 旧行为），不回滚不打扰——与仓库标星同款。
+   */
+  const toggleStarMr = useCallback(
+    (key: string) => {
+      const next = !starredMrs[key];
+      setStarredMrs((current) => ({ ...current, [key]: next }));
+      if (!historyService) return;
+      void historyService.setMrStarred({ mrKey: key, starred: next }).catch(() => undefined);
+    },
+    [historyService, starredMrs],
+  );
 
   const backfillFindings = useCallback(
     async (record: ReviewRecord): Promise<ReviewRecord> => {

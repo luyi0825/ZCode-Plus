@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setDataBaseDir } from "../src/paths.js";
@@ -280,6 +280,27 @@ describe("createReviewHistoryService", () => {
     store = await service.listRepoGroups();
     expect(store.assignment["local:D:/repo-a"]).toBeUndefined();
     expect(store.groups).toContain("服务");
+  });
+
+  // 2026-12-08：MR 标星落盘（repo-groups.json 的 starredMrs）；旧文件无该字段照常读取。
+  it("persists MR stars and reads legacy files without starredMrs", async () => {
+    await service.setMrStarred({ mrKey: "mit/hr/hr-basic/hrod/mi-hrod-api#482", starred: true });
+    await service.setMrStarred({ mrKey: "luyi0825/ZCode-Plus#1", starred: false });
+    const store = await service.listRepoGroups();
+    expect(store.starredMrs).toEqual({
+      "mit/hr/hr-basic/hrod/mi-hrod-api#482": true,
+      "luyi0825/ZCode-Plus#1": false,
+    });
+
+    // 旧文件（只有仓库分组 / 标星）读取时 starredMrs 缺省为空，不算无效文件。
+    await writeFile(
+      join(dataDir, "reviews", "repo-groups.json"),
+      JSON.stringify({ version: 1, groups: ["服务"], assignment: {}, starred: { "local:x": true } }),
+      "utf-8",
+    );
+    const legacy = await service.listRepoGroups();
+    expect(legacy.starredMrs).toEqual({});
+    expect(legacy.starred).toEqual({ "local:x": true });
   });
 
   // 2026-12-07：单条记录手动删除（会话 tab 二次确认后调用）——按 reviewId 精确删一条；

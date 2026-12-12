@@ -26,6 +26,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { ReviewLocalDiffPane } from "./ReviewLocalDiffPane.js";
 import { ReviewMrDiffPane, type ReviewMrDiffPublishHandler } from "./ReviewMrDiffPane.js";
+import { FindingsEmptyState, RemoteStateBlock } from "./ReviewDetailStates.js";
 
 const PAGE_SIZE = 20;
 
@@ -63,6 +64,21 @@ interface ReviewObjectDetailProps {
   onReplyComment: (comment: PullRequestComment, body: string) => void;
   onResolveComment: (comment: PullRequestComment) => void;
   onCommentDraftChange: (findingId: string, text: string) => void;
+  /** Git 评论拉取失败原因（null = 未失败）；加载中与失败时页签、状态行不显示 0。 */
+  commentsError?: string | null;
+  /** MR diff 拉取失败原因（null = 未失败）。 */
+  mrFilesError?: string | null;
+  /** 拉取失败后重试（重新拉评论与 diff）。 */
+  onRetryDetail?: () => void;
+  /** 该对象有评审会话在跑（发现项空态与发起入口据此分流）。 */
+  reviewRunning?: boolean;
+  /** 运行中的评审会话 id（空态里跳转用）。 */
+  runningSessionId?: string | null;
+  onJumpSession?: (sessionId: string) => void;
+  /** 详情内发起 CR（沿用列表同一弹窗）；会话记录详情不传。 */
+  onStartReview?: () => void;
+  /** 发起入口禁用原因（评审进行中 / 正在创建评审会话）；有值即禁用。 */
+  startDisabledReason?: string | null;
 }
 
 /** 详情内本地状态（页签 / 筛选 / 分页 / 回复框），随对象切换由父级重挂（key=对象键）。 */
@@ -94,6 +110,14 @@ export function ReviewObjectDetail({
   onReplyComment,
   onResolveComment,
   onCommentDraftChange,
+  commentsError = null,
+  mrFilesError = null,
+  onRetryDetail,
+  reviewRunning = false,
+  runningSessionId = null,
+  onJumpSession,
+  onStartReview,
+  startDisabledReason = null,
 }: ReviewObjectDetailProps) {
   const [tab, setTab] = useState<DetailTab>("diff");
   const [filter, setFilter] = useState<DetailFilter>("all");
@@ -112,6 +136,7 @@ export function ReviewObjectDetail({
   const cCounts = useMemo(() => countComments(comments, commentFixes), [comments, commentFixes]);
   const latestRecord = records[0];
   const runConfig = latestRecord?.runConfig;
+  const hasRecords = records.length > 0;
 
   const pager = (total: number, page: number, onPage: (page: number) => void) => {
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -177,6 +202,8 @@ export function ReviewObjectDetail({
   );
 
   const threadComments = comments.filter((comment) => !comment.inReplyTo);
+  // 评论还在拉取：整段远端加载期间都算，评论已到（有条目）就不再显示加载态。
+  const commentsLoading = loadingRemote && !commentsError && threadComments.length === 0;
   const filteredComments = threadComments.filter((comment) =>
     filter === "all" ? true : filter === "unres" ? !comment.resolved : comment.resolved === true,
   );
@@ -218,16 +245,25 @@ export function ReviewObjectDetail({
         {hasMr ? (
           <div className="flex flex-wrap items-center gap-2 text-ui-xs">
             <span className="font-medium text-foreground">Git 评论</span>
-            <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-              待解决 {cCounts.unresolved}
-            </span>
-            <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
-              已解决 {cCounts.resolved}
-            </span>
-            <span className="text-foreground-subtlest">
-              修复态 待修复 {cCounts.open} / 修复中 {cCounts.fixing} / 待确认 {cCounts.recheck} /
-              已修复 {cCounts.fixed}
-            </span>
+            {/* 加载中 / 失败时不显示 0（0 会被读成「没有评论」）。 */}
+            {commentsError ? (
+              <span className="text-foreground-subtlest">拉取失败</span>
+            ) : commentsLoading ? (
+              <span className="text-foreground-subtlest">拉取中…</span>
+            ) : (
+              <>
+                <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
+                  待解决 {cCounts.unresolved}
+                </span>
+                <span className="rounded-full bg-background-secondary px-2 py-0.5 text-foreground-subtle">
+                  已解决 {cCounts.resolved}
+                </span>
+                <span className="text-foreground-subtlest">
+                  修复态 待修复 {cCounts.open} / 修复中 {cCounts.fixing} / 待确认 {cCounts.recheck}{" "}
+                  / 已修复 {cCounts.fixed}
+                </span>
+              </>
+            )}
           </div>
         ) : null}
         {/* v7.3：MR 的 PR 评论自动修复面板（§8.7 功能二），由页面渲染后传入。 */}
@@ -301,7 +337,12 @@ export function ReviewObjectDetail({
             ["diff", "代码变更"],
             ...(hasMr
               ? ([
-                  ["comments", `Git评论 (${comments.filter((c) => !c.inReplyTo).length})`],
+                  [
+                    "comments",
+                    commentsLoading || commentsError
+                      ? "Git评论"
+                      : `Git评论 (${threadComments.length})`,
+                  ],
                 ] as const)
               : []),
             ["findings", `CR问题(${ownFindings.length})`],
@@ -341,9 +382,14 @@ export function ReviewObjectDetail({
             // MR patch 折叠列表 + 行级评论（§8.1）；渲染复用 DiffViewer，不在本文件自绘。
             <ReviewMrDiffPane files={mrFiles} onPublishComment={onPublishDiffComment} />
           ) : (
-            <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
-              {loadingRemote ? "读取 MR diff…" : "无变更内容"}
-            </div>
+            <RemoteStateBlock
+              loading={loadingRemote}
+              error={mrFilesError}
+              loadingText="读取 MR diff…"
+              errorText="读取 MR diff 失败"
+              emptyText="无变更内容"
+              {...(onRetryDetail ? { onRetry: onRetryDetail } : {})}
+            />
           )
         ) : null}
 
@@ -353,10 +399,15 @@ export function ReviewObjectDetail({
               Git 评论有两个状态维度：平台解决态（API
               事实）与本地修复态（待修复→修复中→待确认→已修复）。修复确认后自动回复并 Resolve。
             </div>
-            {commentSlice.length === 0 ? (
-              <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
-                无符合筛选的 Git 评论
-              </div>
+            {commentsLoading || commentsError || commentSlice.length === 0 ? (
+              <RemoteStateBlock
+                loading={commentsLoading}
+                error={commentsError}
+                loadingText="正在拉取 Git 评论…"
+                errorText="拉取 Git 评论失败"
+                emptyText={threadComments.length === 0 ? "暂无 Git 评论" : "无符合筛选的 Git 评论"}
+                {...(onRetryDetail ? { onRetry: onRetryDetail } : {})}
+              />
             ) : null}
             {commentSlice.map((comment) => {
               const fix = comment.discussionId ? commentFixes[comment.discussionId] : undefined;
@@ -516,11 +567,14 @@ export function ReviewObjectDetail({
         {tab === "findings" || tab === "publish" ? (
           <div className="flex flex-col gap-2">
             {findings.length === 0 ? (
-              <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
-                尚未评审或评审未产出发现项。
-                <br />
-                点「发起 CR」，在弹窗中勾选处理方式后开始。
-              </div>
+              <FindingsEmptyState
+                hasRecords={hasRecords}
+                reviewRunning={reviewRunning}
+                runningSessionId={runningSessionId}
+                {...(onJumpSession ? { onJumpSession } : {})}
+                {...(onStartReview ? { onStartReview } : {})}
+                startDisabledReason={startDisabledReason}
+              />
             ) : filteredFindings.length === 0 ? (
               <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
                 {tab === "publish"
@@ -658,7 +712,9 @@ export function ReviewObjectDetail({
             {pager(orderedFindings.length, findingPage, setFindingPage)}
             {tab === "publish" ? (
               <div className="flex items-center gap-2 border-t border-border/60 pt-2.5">
-                <span className="text-ui-xs text-foreground-subtle">确认后发表（默认）</span>
+                <span className="text-ui-xs text-foreground-subtle">
+                  {latestRecord?.publishMode === "auto" ? "自动发表" : "确认后发表（默认）"}
+                </span>
                 <span className="flex-1" />
                 <Button
                   type="button"

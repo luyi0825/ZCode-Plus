@@ -14,7 +14,11 @@ import type {
   ReviewFinding,
   ReviewRecord,
 } from "./contract.js";
-import type { ReviewObject } from "./reviewCenterModel.js";
+import {
+  COMMENT_FIX_STATE_LABEL,
+  FINDING_STATE_LABEL,
+  type ReviewObject,
+} from "./reviewCenterModel.js";
 
 type CenterShape = ReturnType<typeof useReviewCenter>;
 type DetailActionsShape = ReturnType<typeof useReviewDetailActions>;
@@ -41,6 +45,16 @@ interface ReviewCenterDetailAreaProps {
   onJumpSession?: (sessionId: string) => void;
   /** v7.3：MR 的 PR 评论自动修复面板（按 MR 的开关、批次状态与确认弹层）。 */
   commentAutoFixBar?: ReactNode;
+  /** 远端内容拉取失败原因（null = 未失败）：Git 评论 / MR diff 各自区分加载中、无内容、失败。 */
+  commentsError: string | null;
+  mrFilesError: string | null;
+  onRetryDetail: () => void;
+  /** 运行中的评审会话 id 集合（页面事实源）；本区据此算空态分流与发起门禁。 */
+  runningSessionIds: ReadonlySet<string>;
+  /** 评审会话创建进行中（任一路径）：发起入口禁用，防重复发起。 */
+  launchPending: boolean;
+  /** 详情内发起 CR（沿用列表同一弹窗）。 */
+  onStartReview: () => void;
   /** worktree 详情：合并动作与 pending（页面统一编排：项目反查 + 冲突二选一）。 */
   onMergeWorktree?: (obj: WorktreeReviewObject) => void;
   worktreeMergePending?: boolean;
@@ -65,12 +79,25 @@ export function ReviewCenterDetailArea({
   autoFixNotice,
   onJumpSession,
   commentAutoFixBar,
+  commentsError,
+  mrFilesError,
+  onRetryDetail,
+  runningSessionIds,
+  launchPending,
+  onStartReview,
   onMergeWorktree,
   worktreeMergePending = false,
   onBack,
 }: ReviewCenterDetailAreaProps) {
   // Git 评论勾选（跨页选择保留）只被对象详情分支使用，状态收在容器内。
   const [selectedComments, setSelectedComments] = useState<Record<string, boolean>>({});
+  // 该对象上运行中的评审记录（空态分流与发起门禁；跨记录判断、不取首条，同 RUN-01）。
+  const runningRecord = detailRecords.find((record) => runningSessionIds.has(record.sessionId));
+  const startDisabledReason = runningRecord
+    ? "评审进行中，不能重复发起"
+    : launchPending
+      ? "正在创建评审会话，请稍候"
+      : null;
   return (
     <ReviewCenterDetailPane
       obj={obj}
@@ -107,7 +134,7 @@ export function ReviewCenterDetailArea({
           source: "finding",
           title: finding.title,
           location: `${finding.file}${finding.startLine ? `:${finding.startLine}` : ""}`,
-          stateLabel: finding.state,
+          stateLabel: FINDING_STATE_LABEL[finding.state],
           fixPlan: finding.fixPlan ?? "",
           ...(finding.fixDiff ? { fixDiff: finding.fixDiff } : {}),
           ...(finding.userNote ? { userNote: finding.userNote } : {}),
@@ -124,7 +151,11 @@ export function ReviewCenterDetailArea({
             comment.anchor && "path" in comment.anchor
               ? `${comment.anchor.path}${comment.anchor.kind === "line" ? `:${comment.anchor.line}` : ""}`
               : "PR 级",
-          stateLabel: fix ? fix.fixState : comment.resolved ? "已解决" : "待解决",
+          stateLabel: fix
+            ? COMMENT_FIX_STATE_LABEL[fix.fixState]
+            : comment.resolved
+              ? "已解决"
+              : "待解决",
           fixPlan: fix?.fixPlan ?? "",
           ...(fix?.fixDiff ? { fixDiff: fix.fixDiff } : {}),
           ...(fix?.userNote ? { userNote: fix.userNote } : {}),
@@ -162,6 +193,13 @@ export function ReviewCenterDetailArea({
       autoFixNotice={autoFixNotice}
       onJumpSession={onJumpSession}
       commentAutoFixBar={commentAutoFixBar}
+      commentsError={commentsError}
+      mrFilesError={mrFilesError}
+      onRetryDetail={onRetryDetail}
+      reviewRunning={Boolean(runningRecord)}
+      runningSessionId={runningRecord?.sessionId ?? null}
+      {...(obj.kind !== "not-repo" ? { onStartReview } : {})}
+      startDisabledReason={startDisabledReason}
       onBack={onBack}
     />
   );

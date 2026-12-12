@@ -654,7 +654,7 @@ export interface RepoRegistryRemoveRequest {
  * 仓库分组与标星的本机偏好（v7）：键沿用按仓库左列卡的 key
  * （`local:<repoRoot>` / `remote:<host>:<hostname>:<owner>/<repo>`）。
  * 全局本机存储（同 repos.json，不按 workspace 隔离）；标星从页面内存态迁入（刷新不丢）；
- * MR 标星仍是页面会话内存态。
+ * MR 标星 2026-12-08 起同样落盘（键 `<owner>/<repo>#<number>`）。
  */
 export interface RepoGroupsStore {
   /** 组名列表（有序）；空 = 无自定义分组。 */
@@ -663,6 +663,8 @@ export interface RepoGroupsStore {
   assignment: Record<string, string>;
   /** 仓库键 → 标星。 */
   starred: Record<string, boolean>;
+  /** MR 键（`<owner>/<repo>#<number>`）→ 标星；旧文件缺该字段时读取为空。 */
+  starredMrs: Record<string, boolean>;
 }
 
 export interface RepoGroupSetRequest {
@@ -673,6 +675,12 @@ export interface RepoGroupSetRequest {
 
 export interface RepoStarredSetRequest {
   repoKey: string;
+  starred: boolean;
+}
+
+export interface MrStarredSetRequest {
+  /** MR 键：`<owner>/<repo>#<number>`。 */
+  mrKey: string;
   starred: boolean;
 }
 

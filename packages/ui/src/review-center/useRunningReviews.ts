@@ -3,7 +3,8 @@
 // 与任务列表同一数据链路，事件驱动零轮询；按仓库视图据此在仓库卡 / MR 行显示「评审中」。
 import { useMemo } from "react";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
-import type { ReviewRecord } from "./contract.js";
+import { pullRequestRepoKey, type ReviewRecord } from "./contract.js";
+import type { ReviewRepoGroup } from "./reviewCenterModel.js";
 
 /** 视为「进行中」的运行时相位；completed / failed / idle / 缺失（非本应用运行期创建）都不算。 */
 export const ACTIVE_SESSION_STATUSES: ReadonlySet<string> = new Set([
@@ -70,4 +71,25 @@ export function useRunningReviewSessionIds(params: {
     }
     return running;
   }, [taskRuntimeByTaskId, records]);
+}
+
+/**
+ * 归属某张仓库卡的运行中评审数（本地按 repoRoot，远程/外部按身份键；
+ * 分账 §3.1c：origin=session 的记录归会话 tab，不计入仓库卡）。
+ */
+export function countRunningForGroup(
+  records: ReviewRecord[],
+  runningSessionIds: ReadonlySet<string>,
+  group: ReviewRepoGroup,
+): number {
+  return records
+    .filter((record) => record.origin !== "session")
+    .filter((record) => {
+      if (!runningSessionIds.has(record.sessionId)) return false;
+      const firstRepoRoot = record.repos[0]?.repoRoot;
+      if (group.kind === "local" && group.repoRoot) {
+        return firstRepoRoot === group.repoRoot;
+      }
+      return Boolean(group.identity && firstRepoRoot === pullRequestRepoKey(group.identity));
+    }).length;
 }

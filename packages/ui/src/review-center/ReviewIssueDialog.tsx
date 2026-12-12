@@ -3,7 +3,7 @@
 // MR评论（pub）只展示【问题 + 可编辑评论】。修复状态徽章固定在标题右上角。
 import { useEffect, useState } from "react";
 import type { ReviewFinding } from "./contract.js";
-import { PRIORITY_LABEL } from "./reviewCenterModel.js";
+import { FINDING_STATE_LABEL, PRIORITY_LABEL } from "./reviewCenterModel.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
@@ -56,7 +56,7 @@ export function ReviewIssueDialog({
             </DialogTitle>
             {/* 修复状态徽章固定在标题右上角（用户裁决）。 */}
             <span className="flex-none rounded-full bg-background-secondary px-2 py-0.5 text-ui-xs text-foreground-subtle">
-              {finding.state}
+              {FINDING_STATE_LABEL[finding.state]}
             </span>
           </div>
           <div className="font-mono text-ui-xs text-foreground-subtlest">

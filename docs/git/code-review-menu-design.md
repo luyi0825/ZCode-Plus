@@ -89,6 +89,7 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 ```text
 审查中心
 ├─ 头部：[按仓库 | 按 worktree | 按会话] + [刷新]（v7.2：无页面标题，评审链接头部入口移除）
+├─ 左列顶部（三个页签共用）：[CR 会话 评审中 n / 共 m ▾]（2026-12-12）
 ├─ 按仓库（静态资产维度）：
 │   ├─ 左列：列表头「仓库 N + 新建分组 + 添加仓库(+)」→ 搜索 / 只看标星 → 分组仓库卡
 │   │   （卡 = 标星 + 名称 + …菜单[编辑 CR / 移动到分组 / 移除仓库] + 评审中徽章 + 路径 + MR 数；
@@ -99,7 +100,7 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 │   │     2026-12-04 裁决：列表 = 我添加的清单，移除后合并卡也整卡消失（本地克隆仍在磁盘，
 │   │     重新添加即并回）；删除失败经页面提示条报错）
 │   └─ 右列：仓库详情 = 仓库头（名称 + 路径 + [批量 CR]）+ 开放 MR 列表
-│       （MR 行 = 标星 + 编号 + 标题 + 「Git 评论 N 待解决 · CR M 待修复」徽章 + [评审中↗]跳转 + [发起 CR]（运行中禁用）+ 打开；
+│       （MR 行 = 标星 + 编号 + 标题 + 「CR M 待修复」徽章 + [评审中↗]跳转 + [发起 CR]（运行中禁用）+ 打开；
 │         v7.2：「本地未提交变更」卡片移除——S1 走会话内 Git 中心发起）
 ├─ 按 worktree（进行中的工作维度，§3.1b）：
 │   ├─ 左列：项目卡（落库秒出；点项目 → 右列）
@@ -135,6 +136,10 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 ```
 
 **运行中门禁与跳转**（v7.2：「三个 tab，如果运行中，就不能进行 CR」+「评审中的支持跳转到对应的会话」）：运行态以任务列表同一事实源（会话运行时相位）事件驱动判定，跨归属判断——同一对象（MR / worktree）的**任一**记录（对象或会话发起）在跑都算运行中，不取首条。三 tab 所有「发起 CR」入口运行中禁用（弹窗 / 行内 / 批量勾选），不做假按钮；MR 行、worktree 卡、记录行的「评审中」徽章是**跳转按钮**（↗），点击切到该评审会话（评审会话 = 任务列表里的后台会话）；会话 tab 记录卡带「跳转原会话」跳宿主会话（§3.1c）。**创建中门禁（2026-12-06，用户反馈「点 CR 后中间点了很久才创建会话，还以为卡了」）**：确认发起后弹窗立即关闭，但后面还要跑范围解析（git）/ 项目解析 / 建会话 / 登记记录，这段时间① 立即提示「正在创建评审会话…」（原先全程无反馈）；② 目标行显示「创建中…」且所有发起入口（行内 / 批量）禁用——启动器本身单飞，重复发起只会被 `review_in_flight` 拒；③ 撞上单飞时给中文提示「已有评审正在创建，请稍候」，不再甩原始错误码。
+
+**CR 会话总览与跳转（2026-12-12，用户反馈「有 CR 在审查中，页面看不到状态」）**：左列顶部（三个页签共用）「CR 会话」入口显示「评审中 n / 共 m」——清单 = 本工作区全部评审记录（一条记录 = 一次 CR 会话，`reviewId = sessionId`），运行态沿用任务列表同一事实源（与运行中门禁同口径），不新增状态源。点开列出全部 CR 会话（目标 + 发起时间 + 状态），运行中的排前面，点任一条切到该评审会话（与 RUN-02 同一跳转出口）。判定不到运行态的记录显示「已结束」——运行态判定的漏判是独立问题，不在本入口兜底。
+
+**详情状态与文案如实（2026-12-12，用户反馈「显示与事实不符 / 空态指错路」）**：① MR 行不显示 `Git 评论 N 待解决`（计数未缓存，恒为 0）。② 详情「Git评论」与 MR 的「代码变更」把**加载中 / 无内容 / 拉取失败**三态分开，失败就地给「重试」；拉取中与失败时页签、状态行都不显示 0。③ 发现项空态按**未评审 / 评审中 / 评审已结束未产出**三种情况分开说：未评审给「发起 CR」（详情页补入口，沿用列表同一弹窗，运行中禁用），评审中给「跳转评审会话」。④ 状态徽章统一走中文标签表（`FINDING_STATE_LABEL` / `COMMENT_FIX_STATE_LABEL`），不显示英文原值。⑤ MR评论页签底部的发布模式显示记录里的真实值（自动发表 / 确认后发表），不写死「确认后发表（默认）」。
 
 **仓库分组（v7 新增）**：按仓库左列支持**手动分组**——用户自建分组（如「前端 / 服务 / 基础设施」），把本地 / 远程仓库卡归组；分组折叠、组内标星置顶、搜索跨组。分组是本机偏好（`repo-groups.json`，按仓库键 `local:<repoRoot>` / `remote:<identity>` 归组），不做按项目自动分组（项目不是 CR 维度）。标星从页面内存态迁入同一份配置落盘（刷新不丢）。**建组入口（2026-12-05 用户裁决）**：只剩列表头「新建分组」（建空组）；仓库卡「…」菜单的「＋新建分组…」移除，菜单内「移动到分组」只能选已有组。
 
@@ -210,7 +215,7 @@ S1 本地变更没有 MR，**不发表评论**，只做 AI CR → 发现项 → 
 
 **数据模型**：`ReviewRecord` 扩展 `sessions: ReviewSessionRef[]`（`kind: "review" | "fix" | "recheck"`、`sessionId`、版本锚点 `headSha / diffHash`、`ctxPct`、`summarizedInto?`），Host 本机持久化；版本判定沿用 §1 的 headSha / 本地 HEAD+diffHash。
 
-**标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星与分组同源落盘（`repo-groups.json`，v7 起不再随页面会话内存丢失；MR 标星仍为页面会话内存态）。
+**标星与搜索**（仓库多时快速定位）：仓库列表与 MR 列表都支持① 搜索（仓库按名 / 路径，MR 按标题 / 编号）② 标星（每行星标 toggle，标星项置顶）③「只看标星」筛选。标星与分组同源落盘（`repo-groups.json`，v7 起不再随页面会话内存丢失；MR 标星 2026-12-08 起同样落盘，刷新 / 切走审查中心再返回都保留）。
 
 无工作区时顶部显示提示条（不阻断）：外部 MR 照常评审；只有需要本地 git 的能力（本地 diff、当前分支 PR 解析）自然返回空。
 
@@ -675,8 +680,10 @@ interface RepoGroupsStore {
   groups: string[];                       // 组名列表（有序）
   assignment: Record<string, string>;     // 仓库键 → 组名；未分配 = 未分组
   starred: Record<string, boolean>;       // 仓库键 → 标星（从页面内存态迁入）
+  starredMrs: Record<string, boolean>;    // MR 键 → 标星（2026-12-08 落盘；旧文件缺省为空）
 }
 // 仓库键沿用左列卡的 key：`local:<repoRoot>` / `remote:<host>:<hostname>:<owner>/<repo>`
+// MR 键 = `<owner>/<repo>#<number>`（沿用 MR 行既有键，不含实例域名：同名同号跨实例共用一颗星，已知边界）
 ```
 
 读写并入 `IReviewHistoryService`（与 repos.json 同目录同性质的本机偏好）；写盘原子（tmp + rename）。
@@ -751,7 +758,7 @@ CR 问题：待修复 A · 修复中 B · 待确认 C · 已修复 D · 已发�
 筛选：[全部 | 未解决 | 已解决] 作用于当前页签
 ```
 
-**MR 列表每行两个独立徽章**（红框位置）：`Git 评论 N 待解决` · `CR M 待修复`，扫一眼知道每个 MR 各有多少待办。
+**MR 列表每行徽章**：`CR M 待修复`（已有评审记录时显示）。`Git 评论 N 待解决` 不显示——平台侧计数未缓存，原先恒为 0（2026-12-12 裁决：没拉到就不显示）。
 
 每条问题带状态徽章：Git 评论同时挂「平台解决态（待解决/已解决）」+「本地修复态（待修复/修复中/待确认/已修复，带扳手图标区分）」两枚；CR 问题挂修复态徽章。修复到待确认/已修复的问题可「查看修复方案」（落地方案 + diff + 确认/退回闸门）。
 
@@ -813,6 +820,8 @@ interface IReviewHistoryService {
   setRepoGroup(params: { repoKey: string; group: string | null }): Promise<void>;
   removeRepoGroup(params: { group: string }): Promise<void>;
   setRepoStarred(params: { repoKey: string; starred: boolean }): Promise<void>;
+  // MR 标星落盘（2026-12-08）：键 = `<owner>/<repo>#<number>`；旧 Host 无此方法时 UI 退回内存态
+  setMrStarred(params: { mrKey: string; starred: boolean }): Promise<void>;
   deleteReviewsByWorktree(params: { workspacePath; workspaceIdentity?; worktreePath: string }): Promise<number>;
   deleteReviewsByOriginSession(params: { workspacePath; workspaceIdentity?; originSessionId: string }): Promise<number>;
 }
@@ -882,7 +891,7 @@ interface IReviewHistoryService {
 | 评审历史 / findingId / 状态标注 | Host 本机存储 | 可重建投影，不跨设备同步；生命周期跟随挂载点（§3.1d：worktree 删除 / 宿主会话归档删除 → 联动清理） |
 | 评论草稿 | Host 本机（`<dataBaseDir>/reviews/<workspaceKey>/drafts/`） | 发布成功清除，失败保留 |
 | 仓库注册表 | Host 本机（`reviews/repos.json`） | S4 远程仓库 |
-| 仓库分组与标星 | Host 本机（`reviews/repo-groups.json`） | v7 新增；本机偏好，按仓库键（`local:<repoRoot>` / `remote:<identity>`）归组，原子写（tmp + rename） |
+| 仓库分组与标星 | Host 本机（`reviews/repo-groups.json`） | v7 新增；本机偏好，按仓库键（`local:<repoRoot>` / `remote:<identity>`）归组，原子写（tmp + rename）；MR 标星（`<owner>/<repo>#<number>`）2026-12-08 起同文件落盘 |
 | 既有评论 / PR 事实 / files 快照 | `IPullRequestService` 读取缓存 | 按 `workspaceKey` 隔离，快照按 headSha 失效 |
 | 发布结果（含自动发表审计） | 远端平台 + Host 留 commentId/url | 成功后草稿清除 |
 | 工作区变更 | `IGitService` | 不变 |
@@ -900,7 +909,7 @@ interface IReviewHistoryService {
 | 审查中心：记录 / 发现项 / 草稿 / PR 级发布 | `packages/ui/src/review-center/` |
 | 按仓库看 MR（本地探测 + repoRoot 去重 + 非仓库跳过） | `useReviewCenter.loadRepoGroups` |
 | 链接识别（含自建域名 GitLab / GitHub Enterprise） | `parseReviewUrl.ts` |
-| 发现项懒回填（会话消息 → `::code-comment` → registerFindings） | `useReviewCenter.backfillFindings` |
+| 发现项懒回填（会话消息 → `::code-comment` → registerFindings） | `useReviewCenter.backfillFindings`（触发点：会话 tab 点记录 / 自动修复派发前 / 打开对象详情补登记——第三处 2026-12-12 修：此前只有前两处，从对象发起的评审直接看「CR问题」页签永远空；运行中会话不采，避免半途 transcript 部分发现被 `findings>0` 挡住补全） |
 | S1 发起编排 + 评审对象选择器 | `GitActionMenu.tsx`、`useReviewSessionLauncher.ts`、`ReviewTargetDialog.tsx` |
 | 服务管道（accessor / client / desktop / web） | `reviewCollaborationServices` 开关 |
 | 三服务 + getDiffText | `packages/services/src/pull-request/`、`review/` |
@@ -1003,6 +1012,7 @@ interface IReviewHistoryService {
 | LIFE-03 | 会话删除清理 | 宿主会话删除同 LIFE-02；评审/修复会话本体不受清理影响 |
 | GROUP-01 | 仓库手动分组 | 自建分组（入口 = 列表头「新建分组」）、拖卡归组；分组折叠展示、搜索跨组命中；分组落 `repo-groups.json`，重启不丢 |
 | GROUP-02 | 标星落盘 | 仓库标星从内存态迁入 `repo-groups.json`；刷新页面标星保留 |
+| GROUP-03 | MR 标星落盘 | MR 标星写入 `repo-groups.json` 的 `starredMrs`（键 `<owner>/<repo>#<number>`）；刷新页面 / 切走审查中心再返回，标星保留；旧文件无该字段照常读取；旧 Host 无 `setMrStarred` 时退回内存态不报错 |
 | STRUCT-01 | 详情结构按能力裁剪 | 所有对象详情都有「代码变更 + CR问题」；有 MR 的对象额外有「Git 评论 / MR评论」，本地目录与 worktree 分支评审不显示这两个页签 |
 | THINK-01 | 思考程度跟随模型 | 切换模型后思考程度选项按该模型的推理档位刷新（内置 Agent 读模型目录 `optionSpecs.reasoningLevel`，ACP 读探测）；原选中档位不被支持时回退默认思考；配置保存校验档位合法性；选中档位随会话创建下发（内置走 `modelSelection.options.reasoningLevel`，ACP 走 `agentBackendThoughtLevel`）；无档位时显示静态「默认思考」而非单选下拉 |
 | SESS-01 | 会话策略透明 | 发起弹窗显示会话策略：同版本追问将续用原会话并显示上下文占用；重新评审 / 版本变化将新开会话；达收敛线时提示自动交接摘要 |
@@ -1028,6 +1038,8 @@ interface IReviewHistoryService {
 | RUN-01 | 运行中禁发起 | MR / worktree / 记录的任一关联评审会话运行中时，对应「发起 CR」入口禁用（弹窗、行内、批量勾选三处一致）；判断跨记录归属（不取首条）；创建期间（确认后到记录登记完成）目标行显示「创建中…」且发起入口禁用，并立即提示「正在创建评审会话…」 |
 | RUN-02 | 评审中跳转会话 | MR 行 / worktree 卡 / 记录卡运行中徽章是跳转按钮，点击切到评审会话（任务列表同一会话）；详情运行态提示行带「跳转会话」 |
 | SESSJUMP-01 | 跳转原会话 | 会话 tab 记录卡与详情头部带「跳转原会话」，点击切到发起这次评审的宿主会话 |
+| SESSLIST-01 | CR 会话总览与跳转 | 左列顶部「CR 会话」入口显示「评审中 n / 共 m」（n = 运行中评审会话数，m = 本工作区评审记录数）；点开列出全部 CR 会话（目标 + 发起时间 + 状态，运行中排前），点任一条切到该评审会话 |
+| DETAILSTATE-01 | 详情状态与文案如实 | MR 行不显示恒为 0 的 Git 评论徽章；详情 Git评论 / MR diff 区分加载中、无内容、拉取失败（失败可重试，加载中与失败不显示 0）；发现项空态区分未评审 / 评审中 / 已结束未产出，详情页可发起 CR（运行中禁用）并可跳评审会话；状态徽章为中文标签；发布模式显示记录真实值 |
 | SESSPROJ-01 | 会话项目必选 | 发起 CR 弹窗与批量弹窗的「会话项目」必选（选项 = 本地项目 + 其他）；记录落 `sessionProject`；会话 tab 按其归组，缺省回退按仓库推导 |
 | RECDEL-01 | 单条记录手动删除 | 会话 tab 记录卡与详情头部有「删除」；点击弹二次确认；确认后按 `reviewId` 精确删除并刷新列表，正在查看的那条被删后退回列表；宿主会话与已发布评论不受影响 |
 | REGPREF-01 | 移除仓库清偏好 | 移除仓库后，该卡在 `repo-groups.json` 的标星与分组归属一并清除；重新添加同一仓库不会带出旧标星 / 旧分组 |

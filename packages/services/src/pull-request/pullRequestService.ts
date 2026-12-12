@@ -88,7 +88,14 @@ export function parseOriginInfo(
   // 为空、§7.4 身份匹配也失效。与注册表入表同一约定（useReviewCenter.addRepoByUrl：
   // unknown → gitlab）；非 GitLab 的少数派远程会在 glab 调用时如实报错，不静默。
   const pullRequestHost: PullRequestHost = host.includes("github") ? "github" : "gitlab";
-  return { host: pullRequestHost, hostname: host, owner: segments[1]!, repo: segments[2]! };
+  // GitLab 仓库可位于多级群组下（如 group/subgroup/project），
+  // owner 必须是最后一段之前的完整群组路径，与 parseReviewUrl / parseRemoteReviewRepoKey 同口径。
+  return {
+    host: pullRequestHost,
+    hostname: host,
+    owner: segments.slice(1, -1).join("/"),
+    repo: segments[segments.length - 1]!,
+  };
 }
 
 /**

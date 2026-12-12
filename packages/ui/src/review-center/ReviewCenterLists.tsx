@@ -276,7 +276,7 @@ export function RepoDetail({
         Number(Boolean(starredMrs[`${a.ref.owner}/${a.ref.repo}#${a.ref.number}`])),
     );
 
-  /** MR 行徽章：已有评审记录时显示未解决问题数（平台侧 Git 评论计数 v1 未缓存，缺省 0）；
+  /** MR 行徽章：已有评审记录时显示未解决的问题数；
    *  运行中 = 该 MR 的任一评审记录会话仍在运行（§7.4 进度可见，事件驱动零轮询）。
    *  运行判断跨归属且不取首条：同一 MR 的对象 / 会话发起记录任一在跑都算（v7.2 RUN-01）。 */
   const mrBadges = (summary: PullRequestSummary) => {
@@ -400,14 +400,10 @@ export function RepoDetail({
                   {mr.title}
                 </span>
                 {badges.reviewed ? (
-                  <>
-                    <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">
-                      Git 评论 0 待解决
-                    </span>
-                    <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">
-                      CR {badges.cr} 待修复
-                    </span>
-                  </>
+                  // Git 评论计数未缓存（原先恒显示 0），没拉到就不显示。
+                  <span className="flex-none rounded bg-background-secondary px-1.5 text-ui-xs text-foreground-subtle">
+                    CR {badges.cr} 待修复
+                  </span>
                 ) : null}
                 {badges.runningSessionId ? (
                   // v7.2 RUN-02：运行中徽章 = 跳转按钮，点击切到评审会话。
