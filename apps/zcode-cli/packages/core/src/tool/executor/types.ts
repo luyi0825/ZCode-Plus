@@ -1,6 +1,7 @@
 import type { ToolSearchExecutionContext } from "@zcode/contracts";
 import type { SessionControlBinding } from "../session-control/contract.js";
 import type {
+  AgentBotToolPort,
   AgentExecutionTelemetryPort,
   AgentTelemetryActorKind,
   AutomationPort,
@@ -120,6 +121,7 @@ export interface ToolExecutorOptions {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
+  agentBotToolPort?: AgentBotToolPort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   sessionStore?: SessionStorePort;
   sessionModePort?: SessionModePort;
@@ -274,6 +276,7 @@ export interface ToolExecutorDeps {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
+  agentBotToolPort?: AgentBotToolPort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   sessionStore?: SessionStorePort;
   sessionModePort?: SessionModePort;

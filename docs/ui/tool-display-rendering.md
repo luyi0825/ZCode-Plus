@@ -95,6 +95,7 @@ Bash 执行摘要优先显示非空 `input.description`，使用普通正文样�
 - 摘要行展示本次上下文读取的 `query`，并把 `sessionId` 作为次级标识。
 - 展开区只展示 `query` 和返回的上下文内容；若 output 是结构化对象，优先读取 `output.content`，再回退到文本型 output 或 `rawOutput`。
 - 新工具 `ReadTopicResource` 没有专用 renderer，使用通用工具卡片。
+- `send_to_bot` 归入 `message` family，没有专用 renderer，使用通用工具调用卡，按「通用兜底详情」展示参数与结果；类别名称显示为「Bot 邮件」，调用方已传入类别标签（如权限预览）时沿用传入值。收件人是另一个 Agent Bot 而非子智能体，不使用 `SendMessage` 的卡面。
 - `SendMessage` 归入 `message` family，并通过 `SendMessageToolCallBlock` 渲染。收起态按“已发送/正在发送 + input `summary`（缺省时用 `message` 的第一个非空行） + 给/to + 目标 agent `to`”组成一句完整摘要；展开态只展示目标智能体、摘要和消息正文，不展示投递状态、message/agent/task id、输出路径、result 或整段 tool call JSON。目标、摘要和消息都尚未到达时必须禁用展开，禁止在 streaming input 或字段未加载的 snapshot 上出现空详情面板。
 - `SendMessage` 的主展示数据使用 Core 在 model content 格式化之外生成的 `local_agent_message` display payload（hook additional context 是单独的附件，不进 tool result）。payload 只保留 `status`、失败 `error` 和结果 `message`，不得携带或展示 delivery、message/agent/task id、输出路径；`error` 与 `message` 必须分别受 4 KiB UTF-8 预算约束，超出时保留完整 code point 并追加 `...[truncated]` 标记，避免 display 绕过 tool result budget 放大实时事件和持久化快照。lowercase `send_message` 是另一条 session mailbox 语义，不得复用 `SendMessage` identity、display 或 renderer。
 - `SendMessage` 的 display 若返回 `status: "failed"`，即使外层 tool call 已 completed，也按业务失败展示“消息发送失败”和 failure status；真实 tool failure 同样不得继续显示“已发送”。结构化 output、JSON 字符串、纯文本 model content 和 `rawOutput` / `result.content` 只作为旧快照/provider 兼容 fallback，禁止通过错误文案推断成功或失败。

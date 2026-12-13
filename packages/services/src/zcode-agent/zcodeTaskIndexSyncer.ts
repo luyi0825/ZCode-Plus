@@ -1889,10 +1889,13 @@ function buildPresentationFromSnapshot(
     modelOverride?: string;
     thoughtLevelOverride?: string;
   },
-): Pick<ZCodeTaskMeta, "mode" | "model" | "thoughtLevel" | "lastError" | "target"> {
+): Pick<ZCodeTaskMeta, "mode" | "model" | "thoughtLevel" | "lastError" | "target" | "lastMessage"> {
   const modelOverride = options?.modelOverride?.trim();
   const thoughtLevelOverride = options?.thoughtLevelOverride?.trim();
-  const meta: Pick<ZCodeTaskMeta, "mode" | "model" | "thoughtLevel" | "lastError" | "target"> = {
+  const meta: Pick<
+    ZCodeTaskMeta,
+    "mode" | "model" | "thoughtLevel" | "lastError" | "target" | "lastMessage"
+  > = {
     mode: fromZCodeMode(snapshot.session.mode),
     // 用户显式切模型或历史模型不可用时，session 操作已经带了新的可用模型。
     // 这类场景要同步覆盖 sqlite 的 task model，否则下次恢复仍会从已删除的历史模型起跳；
@@ -1923,7 +1926,31 @@ function buildPresentationFromSnapshot(
       ? fromZCodeGoal(snapshot.projection.target)
       : snapshot.projection.target;
   }
+  // 快照里还没有可见消息（空白草稿）时不写这个字段，保留索引里已有的摘要。
+  const lastMessage = buildLastMessageFromSnapshot(snapshot);
+  if (lastMessage) meta.lastMessage = lastMessage;
   return meta;
+}
+
+/** 最后一条用户可见文本消息的单行摘要，供侧栏展示「最后一次会话内容 + 时间」。 */
+function buildLastMessageFromSnapshot(
+  snapshot: ZCodeSessionStateSnapshot,
+): ZCodeTaskMeta["lastMessage"] {
+  const visible = getZCodeUserVisibleMessages(snapshot.messages, {
+    target: snapshot.projection.target,
+  });
+  for (let index = visible.length - 1; index >= 0; index -= 1) {
+    const message = visible[index]!;
+    const text = message.parts
+      .filter((part): part is Extract<ZCodeMessagePart, { type: "text" }> => part.type === "text")
+      .map((part) => part.text)
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!text) continue;
+    return { text: text.slice(0, 200), at: message.info.time.created };
+  }
+  return undefined;
 }
 
 // Bugfix: createSession 刚返回时 snapshot 既没有真实 title 也没有 user message，

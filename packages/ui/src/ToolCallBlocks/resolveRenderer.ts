@@ -5,7 +5,9 @@ import { SessionToolCallBlock, isSessionToolName } from "@/ToolCallBlocks/sessio
 // 从 ToolCallBlocks.tsx 拆出：这张表随工具种类线性增长，和 renderContext 装配叠在一处后
 // ToolCallBlocks.tsx 越过 oxlint max-lines(400)（rows.ts → toolDisplay.ts 是同一先例）。
 // 本文件只做纯分流，不含 JSX、不碰 context 装配，ToolCallBlocks.tsx 单向依赖它。
+// 唯一例外：只差一个本地化名称的通用卡工具，用 createElement 包一层，不为此新增 renderer 文件。
 
+import { createElement } from "react";
 import { EditToolCallBlock } from "@/ToolCallBlocks/renderers/edit.js";
 import { AgentToolCallBlock } from "@/ToolCallBlocks/renderers/agent.js";
 import { CreateWorkflowToolCallBlock } from "@/ToolCallBlocks/renderers/create-workflow.js";
@@ -49,8 +51,20 @@ import { TaskOutputToolCallBlock } from "@/ToolCallBlocks/renderers/task-output.
 import { TaskStopToolCallBlock } from "@/ToolCallBlocks/renderers/task-stop.js";
 import { TodoToolCallBlock } from "@/ToolCallBlocks/renderers/todo.js";
 import { AskQuestionToolCallBlock } from "@/ToolCallBlocks/renderers/ask-question.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
+
+// 通用卡把工具名首字母大写后当作类别标签（send_to_bot 会显示成 Send_to_bot），这里只换成文案；
+// 调用方已给的标签（如权限预览）优先。
+function SendToBotToolCallBlock(context: ToolCallBlockRenderContext) {
+  const { intl } = useZCodeIntl();
+  return createElement(FallbackToolCallBlock, {
+    ...context,
+    kindLabelOverride:
+      context.kindLabelOverride ?? intl.formatMessage({ id: "chat.toolCall.sendToBot.kind" }),
+  });
+}
 
 export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
   if (isCuaToolCall(context.toolCallNode.toolCall)) {
@@ -136,6 +150,8 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
     case "ask-user-question":
       return AskQuestionToolCallBlock;
     case "message":
+      // send_to_bot 的收件人是另一个 Agent Bot，不是子智能体：只借用通用卡展示参数与结果，名称用自己的文案。
+      if (identity.toolName === "send_to_bot") return SendToBotToolCallBlock;
       return identity.toolName === "RespondToCoordinator"
         ? RespondToCoordinatorToolCallBlock
         : SendMessageToolCallBlock;

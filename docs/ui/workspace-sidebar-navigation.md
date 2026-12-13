@@ -25,6 +25,7 @@
 - 点击 workspace 行会作为 trigger 切换该 workspace 的 task list 展开 / 收起，并同步把它设为当前 active workspace。
 - “新建任务”入口（图标按钮、快捷键、菜单 `File > New task`）都会先尝试回到 `activeWorkspacePath`，再进入草稿态。
 - 2026-11-30 起侧栏导航区不再提供整行“新建任务”按钮；入口收敛为顶部浮层右侧的新建任务图标按钮：侧栏展开时固定在浮层右缘（左栏右上角），侧栏收起时内联在浮层按钮组里。图标悬停显示当前平台的快捷键提示：macOS 为 `Cmd+N`，Windows / Linux 为 `Ctrl+N`。
+- 2026-12-13 起导航区顶部改为动态区：不再固定渲染「审查中心 / 自动化 / 任务状态」三行，任何候选菜单都可固定到此处（可增删、组内排序），与主区顶栏中央的悬浮快捷区互斥显示，成员与顺序持久化。完整合同见 [常用菜单快捷区](quick-access-menu.md)。
 - 桌面端 `Cmd/Ctrl+O` 通过原生菜单 accelerator 发送 `OpenWorkspace` 平台事件，Web 端用根级 `keydown` fallback 拦截浏览器默认打开文件行为。
 - 如果当前没有任何 workspace，Root 会创建默认 workspace 兜底，避免进入空白页或打开工作区中间页。
 - `SettingsPage` 在存在最近 active workspace 时提供“返回工作区”入口。

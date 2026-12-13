@@ -85,6 +85,9 @@ function registerRuntimeBuiltInTools(runtime: AgentRuntimeInternal, deps: AgentR
     includeOffPeak: Boolean(deps.offPeakPort) && runtime.config.taskType !== "subagent_child",
     // 话题资源只在 App 托管运行时可读；CLI 不知道会话是否为机器人会话，授权在调用时按可信输入校验。
     includeTopicResource: Boolean(deps.topicResourcePort),
+    // send_to_bot 以端口在场为门；子代理会话没有绑定 bot 会话，Host 无法据此确定发件方，所以不暴露。
+    includeAgentBotTool:
+      Boolean(deps.agentBotToolPort) && runtime.config.taskType !== "subagent_child",
     // 动态工作流灰度门：与 off-peak 相反，
     // 这里不能用端口在场做判据——十个工具的端口在任何 CLI 里都装配齐全，灰度是 Host 的决定。
     // 取值收在 tool-allowlist.ts，与分支刷新那个入口共用同一个推导。
@@ -218,6 +221,7 @@ function createRuntimeToolExecutor(
     automationPort: deps.automationPort,
     offPeakPort: deps.offPeakPort,
     topicResourcePort: deps.topicResourcePort,
+    agentBotToolPort: deps.agentBotToolPort,
     pluginDiscoveryPort: deps.pluginDiscoveryPort,
     sessionStore: deps.sessionStore,
     sessionModePort: createRuntimeSessionModePort(runtime),

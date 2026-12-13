@@ -13,6 +13,7 @@ import type { McpToolUiDescriptor } from "@zcode/shared/mcp-apps";
 
 import type {
   CollaborationMode,
+  AgentBotToolPort,
   AutomationPort,
   BrowserControlPort,
   CoordinatorResponsePort,
@@ -230,6 +231,8 @@ export interface ToolExecutionContext {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
+  /** send_to_bot 的转交端口；缺席则该工具不注册。 */
+  agentBotToolPort?: AgentBotToolPort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   sessionStore?: SessionStorePort;
   sessionModePort?: SessionModePort;

@@ -22,6 +22,8 @@ import {
   TID_WORKSPACE_TITLE,
 } from "@zcode/shared/test-ids";
 import { useMemo, useRef, useState } from "react";
+import { AgentBotAvatar } from "@/agent-bot/AgentBotAvatar.js";
+import { useAgentBotStore } from "@/agent-bot/agentBotStore.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
@@ -124,6 +126,14 @@ export function WorkspaceHeaderTitleSection({
     (state) => state.removeOptimisticTaskListItem,
   );
   const setTaskUnreadIndicator = useZCodeSessionStore((state) => state.setTaskUnreadIndicator);
+  // 当前会话命中 Bot 会话时顶栏改显 Bot 头像与 Bot 名（docs/agent-bot-design.md §6）。
+  // 只订阅命中的 bot 引用；其余 bot / 群聊 / 设置变化返回同一引用，不触发 header 重渲染。
+  const activeBot = useAgentBotStore((state) => {
+    if (!activeTaskId) return null;
+    const chat = state.chats.find((item) => item.taskId === activeTaskId);
+    if (!chat) return null;
+    return state.bots.find((item) => item.id === chat.botId) ?? null;
+  });
   const [taskMenuOpen, setTaskMenuOpen] = useState(false);
   const [workspaceContextOpen, setWorkspaceContextOpen] = useState(false);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
@@ -383,7 +393,7 @@ export function WorkspaceHeaderTitleSection({
           void handleSubmitRenameTask();
         }}
       />
-      {!isDraftNewTask || isRemoteWorkspace ? (
+      {(!isDraftNewTask || isRemoteWorkspace) && !activeBot ? (
         <ControlHintTooltip
           open={workspaceContextOpen}
           onOpenChange={setWorkspaceContextOpen}
@@ -503,7 +513,18 @@ export function WorkspaceHeaderTitleSection({
           )}
           title={activeTaskTitle}
         >
-          <span className="min-w-0 truncate">{activeTaskTitle}</span>
+          {activeBot ? (
+            <>
+              <AgentBotAvatar
+                name={activeBot.name}
+                avatar={activeBot.avatar}
+                className="size-5 rounded-md"
+              />
+              <span className="min-w-0 truncate">{activeBot.name}</span>
+            </>
+          ) : (
+            <span className="min-w-0 truncate">{activeTaskTitle}</span>
+          )}
           {/* {activeTaskChangeSummary ? (
           <>
             {activeTaskChangeSummary.added > 0 ? (
@@ -521,7 +542,7 @@ export function WorkspaceHeaderTitleSection({
         </h1>
       ) : null}
       <div className="flex min-w-0 shrink-0 items-center gap-1">
-        {!isDraftNewTask ? (
+        {!isDraftNewTask && !activeBot ? (
           <DropdownMenu open={taskMenuOpen} onOpenChange={setTaskMenuOpen}>
             <DropdownMenuTrigger asChild>
               <Button

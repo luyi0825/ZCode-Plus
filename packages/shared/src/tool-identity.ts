@@ -34,9 +34,11 @@ export const ZCODE_KNOWN_TOOL_NAMES = [
   // 留白补全（docs/dynamic-workflow/launch.md「The `FillWorkflowHole` tool」）：同 AmendWorkflow 登记进
   // workflow family——确认窗按 family 选运行确认块；工具行侧按名先分流到 CreateWorkflow 渲染器换留白词汇。
   "FillWorkflowHole",
-  // wire 名就是 snake_case 的 submit_result（仓库里唯一一个），下划线必须字面在场：
+  // wire 名就是 snake_case 的 submit_result，下划线必须字面在场：
   // 未登记时 UI identity 退回 unknown，动态工作流 actor 的提交会落到 raw fallback renderer。
   "submit_result",
+  // Agent Bot 的发信工具，wire 名同样是 snake_case；未登记时会落到 raw fallback 卡并显示原始工具名。
+  "send_to_bot",
 ] as const;
 
 export type ZCodeKnownToolName = (typeof ZCODE_KNOWN_TOOL_NAMES)[number];
@@ -76,6 +78,7 @@ const TOOL_FAMILY_BY_NAME: Record<ZCodeKnownToolName, ZCodeToolFamily> = {
   AskUserQuestion: "ask-user-question",
   SendMessage: "message",
   RespondToCoordinator: "message",
+  send_to_bot: "message",
   TaskOutput: "task-control",
   // TaskStop 未登记时 UI identity 会退回 unknown，最终落到 raw fallback renderer。
   TaskStop: "task-control",

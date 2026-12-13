@@ -9,6 +9,7 @@ import type {
 import { selectProjectRows } from "@/project-sidebar/view.js";
 import { ProjectTaskRows } from "@/project-sidebar/ProjectTaskRows.js";
 import { PurposeSections } from "@/project-sidebar/PurposeSections.js";
+import { useAgentBotTaskIds } from "@/agent-bot/index.js";
 export function ProjectSections({
   tree,
   projects,
@@ -39,9 +40,12 @@ export function ProjectSections({
   loading: boolean;
 }) {
   const foreignHosts = new Set(directory.hosts.map((host) => host.id));
-  const localTasks = selectProjectRows(tree, { kind: "project", projectId: null }).filter(
-    (task) => task.hostId === "local" && !foreignHosts.has(task.hostId),
-  );
+  const agentBotTaskIds = useAgentBotTaskIds();
+  const localTasks = selectProjectRows(tree, {
+    kind: "project",
+    projectId: null,
+    excludeTaskIds: agentBotTaskIds,
+  }).filter((task) => task.hostId === "local" && !foreignHosts.has(task.hostId));
   return (
     <PurposeSections
       onAdd={onAddProject}

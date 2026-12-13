@@ -2093,6 +2093,13 @@ export const zcodeTaskMetaSchema = z.object({
   offPeakTaskId: nonEmptyStringSchema.optional(),
   unreadAt: z.number().int().nonnegative().optional(),
   status: zcodeTaskPersistStatusSchema.optional(),
+  // 最后一条用户可见消息的摘要与时间（Bot 侧栏「最后一次会话内容」）；旧 meta_json 没有，同步时回填。
+  lastMessage: z
+    .object({
+      text: z.string(),
+      at: z.number().int().nonnegative(),
+    })
+    .optional(),
   lastError: z
     .object({
       code: z.string().optional(),

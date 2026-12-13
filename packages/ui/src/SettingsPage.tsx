@@ -90,6 +90,7 @@ import {
 } from "@/settings/usage-stats/CodingPlanUsagePanel.js";
 import { buildPersonalCodingPlanUsageSource } from "@/lib/codingPlanUsageSources.js";
 import { SubagentsSection } from "@/settings/SubagentsSection.js";
+import { AgentBotSettingsSection } from "@/settings/AgentBotSettingsSection.js";
 import { AutomationsSection } from "@/settings/AutomationsSection.js";
 import { SegmentPill } from "@/settings/PluginStoreListView.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
@@ -2243,6 +2244,8 @@ export function SettingsPage({
                               workspacePath={activeWorkspacePath}
                               workspaceIdentity={activeWorkspaceIdentity}
                             />
+                          ) : activeSection === "agentBot" ? (
+                            <AgentBotSettingsSection />
                           ) : activeSection === "automations" ? (
                             <AutomationsSection
                               workspacePath={activeWorkspacePath}

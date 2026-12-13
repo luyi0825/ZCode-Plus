@@ -854,6 +854,10 @@ export const TID_PLUGIN_STORE_BROWSE = "plugin-store-browse";
 
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";
+// 常用菜单快捷区（docs/ui/quick-access-menu.md）：侧栏动态区 + 主区顶栏悬浮快捷区
+export const TID_QUICK_ACCESS_BAR = "quick-access-bar";
+export const TID_QUICK_ACCESS_MORE = "quick-access-more";
+export const TID_QUICK_ACCESS_EDIT = "quick-access-edit";
 /** 新建任务草稿顶栏的「定时执行一次」入口按钮（docs/ui/draft-composer-scheduled-task.md） */
 export const TID_DRAFT_SCHEDULE_BUTTON = "draft-schedule-button";
 /** 草稿定时执行弹层：确认排期按钮 */
@@ -1008,3 +1012,31 @@ export const TID_EXTENSION_PERMISSIONS_NOTIFICATIONS = "extension-permissions-no
 export const TID_EXTENSION_PERMISSIONS_ACTION = "extension-permissions-action";
 /** 左侧主导航的 nav.primary 插槽条目（docs/plugins/extension-host.md §16.4）；`data-extension-item` 是条目全局 id。 */
 export const TID_NAV_PRIMARY_ITEM = "nav-primary-slot-item";
+
+// Agent Bot（docs/agent-bot-design.md §8）
+/** 侧栏「Bot 会话」区 */
+export const TID_AGENT_BOT_SIDEBAR_SECTION = "agent-bot-sidebar-section";
+/** 侧栏「Bot 会话」组头的 Bot 管理入口 */
+export const TID_AGENT_BOT_MANAGE_OPEN = "agent-bot-manage-open";
+/** 右侧主区的 Bot 管理视图 */
+export const TID_AGENT_BOT_MANAGE_VIEW = "agent-bot-manage-view";
+/** Bot 管理视图页头的「新建 Bot」按钮 */
+export const TID_AGENT_BOT_NEW = "agent-bot-new";
+/** Bot 管理视图页头的「新建群聊」按钮 */
+export const TID_AGENT_BOT_NEW_GROUP = "agent-bot-new-group";
+/** Bot 管理视图里的 Bot 卡片（动态后缀为 botId） */
+export const TID_AGENT_BOT_CARD = "agent-bot-card";
+/** Bot 卡片右上角的设置按钮（动态后缀为 botId） */
+export const TID_AGENT_BOT_CARD_SETTINGS = "agent-bot-card-settings";
+/** 右侧主区的 Bot 详情视图 */
+export const TID_AGENT_BOT_DETAIL_VIEW = "agent-bot-detail-view";
+/** 右侧主区的群聊视图 */
+export const TID_AGENT_BOT_GROUP_VIEW = "agent-bot-group-view";
+/** Bot 会话视图上方的会话 tab 条 */
+export const TID_AGENT_BOT_CHAT_TAB_BAR = "agent-bot-chat-tab-bar";
+/** 设置页「Bot」分区的内容区 */
+export const TID_SETTINGS_AGENT_BOT = "settings-agent-bot";
+/** 设置页「Bot」分区的功能总开关 */
+export const TID_SETTINGS_AGENT_BOT_ENABLED = "settings-agent-bot-enabled";
+/** 设置页「Bot」分区的数据目录（只读） */
+export const TID_SETTINGS_AGENT_BOT_DATA_DIR = "settings-agent-bot-data-dir";

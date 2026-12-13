@@ -1,11 +1,14 @@
-import { CalendarClock, FileSearch, ListChecks } from "lucide-react";
 import { memo } from "react";
-import { TID_AUTOMATIONS_OPEN } from "@zcode/shared/test-ids";
 import type { ProjectSidebarProps } from "@/project-sidebar/contract.js";
 import { Button } from "@/components/ui/button.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { WebRemoteControlDeviceHeader } from "@/web-remote-control/WebRemoteControlDeviceHeader.js";
 import { NavPrimarySlot } from "@/extension-slots/index.js";
+import {
+  getQuickAccessCatalogItem,
+  selectQuickAccessIds,
+  useQuickAccessStore,
+} from "@/quick-access/index.js";
 
 /** 顶部导航只展示 Shell 的选中状态，路由仍由 Shell 唯一持有。 */
 // 展开偏好会更新侧栏父组件；导航按原 props 和稳定命令隔离，避免无关菜单跟随渲染。
@@ -26,10 +29,21 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     | "workspacePath"
     | "workspaceIdentity"
     | "workspaceRemoteSessionId"
+    | "quickAccessActions"
   >;
 }) {
   const { intl } = useZCodeIntl();
   const deviceNavigation = props.webRemoteControlWorkspaceSwitcher?.deviceNavigation;
+  // 2026-12-13：静态三行（审查/自动化/任务状态）换成侧栏顶部动态区（docs/ui/quick-access-menu.md），
+  // 成员与悬浮快捷区互斥、由 quickAccessStore 唯一所有；旧入口 test-id 跟随菜单项渲染位置。
+  // Bug 修复：selector 不能直接用 selectQuickAccessIds——它每次返回新数组，Zustand v5 底层
+  // useSyncExternalStore 按引用比较快照，挂载即「Maximum update depth exceeded」死循环。
+  // 与 QuickAccessBar 同款：先订阅 entries 引用，派生在渲染期做。
+  const entries = useQuickAccessStore((state) => state.entries);
+  const sidebarZoneCollapsed = useQuickAccessStore((state) => state.sidebarZoneCollapsed);
+  const sidebarIds = selectQuickAccessIds(entries, "sidebar");
+  // 2026-12-14：收起=侧栏零占位（组头/行都不渲染），显示开关在悬浮面板的编辑清单「常用」行。
+  const showSideZone = !props.isWebRemoteControl && !sidebarZoneCollapsed && sidebarIds.length > 0;
   return (
     <div
       data-testid="sidebar-primary-navigation"
@@ -37,38 +51,29 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     >
       {/* Relay V2 远控：当前电脑是项目与任务的上一级，放在导航首行；手机端占用原顶部留白。 */}
       {deviceNavigation ? <WebRemoteControlDeviceHeader navigation={deviceNavigation} /> : null}
-      {/* 2026-11-30：整行「新建任务」入口移除，收敛为顶部浮层右侧图标
-          （docs/ui/workspace-sidebar-navigation.md）。 */}
-      {/* 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，不藏进 Git 胶囊菜单。 */}
-      {!props.isWebRemoteControl && props.onOpenReview ? (
-        <Button
-          variant="ghost"
-          size="lg"
-          className={`w-full justify-start gap-2 ${props.reviewActive ? "bg-selected text-foreground" : ""}`}
-          aria-pressed={props.reviewActive ?? false}
-          data-testid="review-center-sidebar-open"
-          onClick={() => props.onOpenReview?.()}
-        >
-          <FileSearch className="size-4" />
-          {intl.formatMessage({ id: "reviewCenter.nav" })}
-        </Button>
-      ) : null}
-      {/* 2026-11-28：侧边栏「插件市场」按钮移除，插件市场统一经设置页「插件」分区的「浏览插件市场」进入（docs/plugin-capabilities-settings.md 验收 2）。 */}
-      {/* 远控主视图会把自动化主视图重置为聊天；入口必须一同隐藏，避免点击无效。 */}
-      {!props.isWebRemoteControl && props.onOpenAutomations ? (
-        <Button
-          variant="ghost"
-          size="lg"
-          className={`w-full justify-start gap-2 ${props.automationsActive ? "bg-selected text-foreground" : ""}`}
-          aria-pressed={props.automationsActive ?? false}
-          data-testid={TID_AUTOMATIONS_OPEN}
-          // 点击事件不能进入业务导航的可选 automationId 参数。
-          onClick={() => props.onOpenAutomations?.()}
-        >
-          <CalendarClock className="size-4" />
-          {intl.formatMessage({ id: "workspace.openScheduledSettings" })}
-        </Button>
-      ) : null}
+      {showSideZone
+        ? sidebarIds.map((id) => {
+            const action = props.quickAccessActions?.[id];
+            const catalogItem = getQuickAccessCatalogItem(id);
+            if (!action || !catalogItem) return null;
+            const Icon = catalogItem.icon;
+            const active = action.active ?? false;
+            return (
+              <Button
+                key={id}
+                variant="ghost"
+                size="lg"
+                className={`w-full justify-start gap-2 ${active ? "bg-selected text-foreground" : ""}`}
+                aria-pressed={active}
+                data-testid={catalogItem.testId}
+                onClick={action.onActivate}
+              >
+                <Icon className="size-4" />
+                {intl.formatMessage({ id: catalogItem.labelId })}
+              </Button>
+            );
+          })
+        : null}
       {/* 扩展导航条目（nav.primary）：手机远控下隐藏；逻辑都在 extension-slots。 */}
       {!props.isWebRemoteControl && props.navPrimarySlot ? (
         <NavPrimarySlot
@@ -79,21 +84,6 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
             : {})}
           {...props.navPrimarySlot}
         />
-      ) : null}
-      {/* 任务状态扩展入口（docs/task-lifecycle/spec.md）：保持在 nav.primary 之后，
-          不改动扩展插槽的既有位置；手机远控一同隐藏。 */}
-      {!props.isWebRemoteControl && props.onOpenTaskStatus ? (
-        <Button
-          variant="ghost"
-          size="lg"
-          className={`w-full justify-start gap-2 ${props.taskStatusActive ? "bg-selected text-foreground" : ""}`}
-          aria-pressed={props.taskStatusActive ?? false}
-          data-testid="task-status-sidebar-open"
-          onClick={() => props.onOpenTaskStatus?.()}
-        >
-          <ListChecks className="size-4" />
-          {intl.formatMessage({ id: "taskLifecycle.nav" })}
-        </Button>
       ) : null}
     </div>
   );

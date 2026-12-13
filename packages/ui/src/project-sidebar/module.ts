@@ -9,6 +9,8 @@ export const projectSidebarModule = {
     "services",
     "shared",
     "ui",
+    // 侧栏顶部动态区消费常用菜单快捷区的 store 与编辑清单（docs/ui/quick-access-menu.md）。
+    "quick-access",
     "conversation-workspace-target",
     "web-remote-control-ui",
     "remote-connection-flow",
@@ -18,6 +20,8 @@ export const projectSidebarModule = {
     "task-row-hover",
     // 主导航挂 nav.primary 插槽组件（docs/plugins/extension-host.md §16.4）。
     "extension-slots",
+    // 任务列表末尾挂「Bot 会话」区（docs/agent-bot-design.md §8.2）。
+    "ui-agent-bot",
   ],
   provides: ["project-sidebar"],
   publicEntrypoints: [

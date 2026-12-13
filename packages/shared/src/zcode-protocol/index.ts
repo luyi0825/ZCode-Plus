@@ -5458,6 +5458,8 @@ export const zcodeProtocolMethods = {
   automationCreate: "automation/create",
   topicResourceRead: "topic/resource/read",
   channelReply: "bot/channel/reply",
+  // agent-bot 工具（send_to_bot / list_bots）由 CLI 转交 Host 执行，发件方由 Host 按会话绑定。
+  agentBotTool: "agent-bot/tool",
   topicResourceCancel: "topic/resource/cancel",
   automationUpdate: "automation/update",
   automationCheckTaskBinding: "automation/checkTaskBinding",

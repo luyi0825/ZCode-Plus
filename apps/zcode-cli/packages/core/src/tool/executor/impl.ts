@@ -66,6 +66,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       automationPort: options.automationPort,
       offPeakPort: options.offPeakPort,
       topicResourcePort: options.topicResourcePort,
+      agentBotToolPort: options.agentBotToolPort,
       pluginDiscoveryPort: options.pluginDiscoveryPort,
       sessionStore: options.sessionStore,
       sessionModePort: options.sessionModePort,

@@ -1,5 +1,11 @@
 import type { IRemoteProjectService } from "#src/remote-projects/contract.js";
 import type { ITaskGroupService } from "#src/task-groups/contract.js";
+import type {
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
+  IAgentBotRegistryService,
+} from "#src/agent-bot/contract.js";
 import type { WindowProjectDirectoryServices } from "#src/window-project-directory/contract.js";
 import type { IProjectService } from "#src/project/contract.js";
 import type { IManagedWorktreeService } from "#src/managed-worktree-tasks/contract.js";
@@ -148,6 +154,10 @@ export interface IServiceAccessor {
   /** 设置页插件管理（UI 不再直触 zcodeAgentService 的 plugins/* 面） */
   readonly pluginManagementService: IPluginManagementService;
   readonly subagentsService: ISubagentsService;
+  readonly agentBotRegistryService: IAgentBotRegistryService;
+  readonly agentBotChatService: IAgentBotChatService;
+  readonly agentBotGroupService: IAgentBotGroupService;
+  readonly agentBotMailService: IAgentBotMailService;
   readonly commandsService: ICommandsService;
   readonly hooksService: IHooksService;
   readonly memoryService: IMemoryService;

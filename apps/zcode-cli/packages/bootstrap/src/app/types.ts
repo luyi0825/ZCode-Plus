@@ -43,6 +43,7 @@ import type {
   ModelSelection,
   ModelToolCall,
   ModelUsage,
+  AgentBotToolPort,
   OffPeakPort,
   TopicResourcePort,
   PdfDocumentPort,
@@ -261,6 +262,7 @@ export interface ZCodeAppOptions {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
+  agentBotToolPort?: AgentBotToolPort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   /** 首次真实用户执行或 cold-resume fallback 时解析一次，之后由 app 生命周期缓存。 */
   resolveInitialBashShellSelection?: () => Promise<ExecutionShellSelection | undefined>;

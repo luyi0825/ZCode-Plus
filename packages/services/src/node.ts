@@ -49,6 +49,13 @@ import { createGitWorktreeRepo } from "#src/git/managed-worktree/index.js";
 import { createGitCommandProvider } from "#src/git/providers/gitCommandProvider.js";
 import { HOST_WORKTREE_COMMAND } from "#src/zcode-agent/zcodeAgent.js";
 import { createTaskGroupService, ITaskGroupService, groupTaskKey } from "#src/task-groups/index.js";
+import {
+  createAgentBotServices,
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
+  IAgentBotRegistryService,
+} from "#src/agent-bot/index.js";
 import { IGenUiService } from "./gen-ui/contract.js";
 import { createGenUiService } from "./gen-ui/node.js";
 // import { channelReplyHostRequestSchema, channelReplyResultSchema } from "@zcode/shared";
@@ -64,6 +71,7 @@ import {
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
 } from "@zcode/provider-node";
+import { completeNewModelSelection } from "@zcode/provider";
 import { getAppConfigDir as resolveAppConfigDir, getCredentialsFilePath } from "./paths.js";
 import {
   createSystemCredentialCipher,
@@ -83,6 +91,7 @@ import {
   type ProviderProvisioningSourceTrigger,
   toBearerAuthorization,
   ZCODE_CLIENT_LANGUAGE_ENV,
+  AGENT_BOT_STATE_CHANNEL,
 } from "@zcode/shared";
 
 export {
@@ -2524,6 +2533,8 @@ export function createLocalServices(options: {
     //   if (!bots?.replyToChannel) throw new Error("Bot channel reply unavailable");
     //   return bots.replyToChannel(request);
     // },
+    // send_to_bot 的发件方由 Host 按会话绑定确定，模型只能提供收件人与正文。
+    agentBotToolExecutor: (request) => agentBotServices.mail.handleToolRequest(request),
     topicResourceExecutor: async (request, signal) => {
       if (
         options?.topicResourceRelayChannel &&
@@ -2963,6 +2974,30 @@ export function createLocalServices(options: {
         warn: (message) => botLog.warn(message),
       })
     : undefined;
+  const agentBotServices = createAgentBotServices({
+    taskService: zcodeTaskService,
+    // 与 BotsService 的 resolveZCodeTaskServiceForContext 同义：本地 workspace 用本 Host 的任务服务；
+    // 远端 workspace 必须用它所属 Host 的任务服务，拿不到时拒绝，不能静默回落到本地。
+    resolveTaskService: async (context) => {
+      if (!context.workspaceIdentity) return zcodeTaskService;
+      const remote = await botRemoteWorkspaceService?.getZCodeTaskService({
+        workspacePath: context.workspacePath,
+        workspaceIdentity: context.workspaceIdentity,
+      });
+      if (!remote) throw new Error(`当前远端项目 ${context.workspacePath} runtime 不可用`);
+      return remote;
+    },
+    dataDir: join(getDataBaseDir(), "agent-bots"),
+    // Bot 未指定思考程度时，与工具栏选模一致取模型的最高档；模型要求的档位缺失时会话无法运行。
+    completeModelSelection: async (selection) =>
+      completeNewModelSelection(await providerRuntime.modelSelection.getView(), selection),
+    listAcpBackends: async () => ({
+      agents: (await zcodeAgentService.listCustomAcpAgents?.()) ?? [],
+      disabledIds: (await zcodeAgentService.listAcpAgentDisabledIds?.()) ?? [],
+    }),
+    broadcastState: () =>
+      broadcastService.send({ channel: AGENT_BOT_STATE_CHANNEL, payload: {} }),
+  });
   const oauthService = createOAuthService(credentialService, {
     captureCredentialGuard: () => credentialService.captureRecoveryGuard(),
     apiClient,
@@ -3127,6 +3162,10 @@ export function createLocalServices(options: {
     .register(IZCodeSessionService, zcodeSessionService)
     .register(IProjectService, projectService)
     .register(ITaskGroupService, taskGroupService)
+    .register(IAgentBotRegistryService, agentBotServices.registry)
+    .register(IAgentBotChatService, agentBotServices.chat)
+    .register(IAgentBotGroupService, agentBotServices.group)
+    .register(IAgentBotMailService, agentBotServices.mail)
     .register(IRemoteProjectService, remoteProjectService)
     .register(ICuaPermissionService, cuaPermissionService)
     .register(ICuaPipSessionService, cuaPipSessionService)
@@ -3477,6 +3516,14 @@ export function createLocalServices(options: {
       log.error("Provider 配置事实初始化失败", error);
     },
   );
+  // 重启补投要等 Provider Registry 就绪，否则补投的首轮输入会因为模型未就绪而失败。
+  const agentBotLog = createServiceLogger("agent-bot");
+  void providerRuntime
+    .start()
+    .then(() => agentBotServices.start())
+    .catch((error: unknown) => {
+      agentBotLog.error("agent-bot 重启补投失败", error);
+    });
 
   // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭
   sqliteReposToClose.push(taskIndexRepo);
@@ -3572,7 +3619,9 @@ export function disposeServiceResources(services: ServiceCollection): void {
   // Bugfix: host process 退出前以前没有统一遍历本地服务做资源回收，
   // terminal/task wrapper 这类会拉起子进程的服务只能等宿主进程自己结束，时序上可能留下短暂残留。
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
+  // agent-bot 订阅着任务服务的流事件，必须先于任务与 Agent 服务释放。
   const disposableServices = [
+    services.getOptional(IAgentBotMailService),
     services.getOptional(ITerminalService),
     services.getOptional(IZCodeTaskService),
     services.getOptional(IZCodeAgentService),
@@ -3614,6 +3663,7 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 zcode-cli/app-server 变成孤儿进程。
   // CLI 的 EOF 宽限不能被云内容或终端清理消耗；先关闭 Agent admission 并完成进程回收。
   const disposableServices = [
+    services.getOptional(IAgentBotMailService),
     services.getOptional(IZCodeAgentService),
     services.getOptional(ICloudContentService),
     services.getOptional(ITerminalService),

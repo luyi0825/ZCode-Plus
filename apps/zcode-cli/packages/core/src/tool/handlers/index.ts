@@ -20,6 +20,7 @@ import {
   RESOLVE_WORKFLOW_QUESTION_TOOL_NAME,
   RESUME_WORKFLOW_RUN_TOOL_NAME,
   SAVE_WORKFLOW_TOOL_NAME,
+  SEND_TO_BOT_TOOL_NAME,
   SUBMIT_RESULT_TOOL_NAME,
   WAIT_FOR_MCP_SERVERS_TOOL_NAME,
   type JsonSchema,
@@ -70,6 +71,7 @@ import { fillWorkflowHoleToolEntry } from "./fill-workflow-hole.js";
 import { taskOutputToolEntry } from "./task-output.js";
 import { taskStopToolEntry } from "./task-stop.js";
 import { readTopicResourceToolEntry } from "./read-topic-resource.js";
+import { sendToBotToolEntry } from "./send-to-bot.js";
 import { amendWorkflowToolEntry } from "./amend-workflow.js";
 import { createWorkflowToolEntry } from "./create-workflow.js";
 import { saveWorkflowToolEntry } from "./save-workflow.js";
@@ -124,6 +126,8 @@ export const builtInTools: ToolEntry[] = [
   taskOutputToolEntry,
   taskStopToolEntry,
   readTopicResourceToolEntry,
+  // 给另一个 Agent Bot 发邮件；只在注入 agentBotToolPort 的运行时注册（见 registerBuiltInTools）。
+  sendToBotToolEntry,
   // 渠道回复等待插件入口接入；仅注释默认注册，保留完整实现。
   // replyToChannelToolEntry,
   agentToolEntry,
@@ -216,6 +220,8 @@ interface RegisterBuiltInToolsOptions {
   includeOffPeak?: boolean;
   /** 注入了 topicResourcePort（App 托管会话）才注册 ReadTopicResource；机器人授权在调用时校验。 */
   includeTopicResource?: boolean;
+  /** 注入了 agentBotToolPort 才注册 send_to_bot；发件方由 Host 按会话确定，在调用时校验。 */
+  includeAgentBotTool?: boolean;
   /**
    * 动态工作流灰度门。**只有显式 false
    * 才下架** DYNAMIC_WORKFLOW_TOOL_NAMES：缺席代表调用方不参与灰度（TUI、headless、
@@ -326,6 +332,9 @@ export function registerBuiltInTools(
       entry.metadata.name === readTopicResourceToolEntry.metadata.name &&
       options.includeTopicResource !== true
     ) {
+      continue;
+    }
+    if (entry.metadata.name === SEND_TO_BOT_TOOL_NAME && options.includeAgentBotTool !== true) {
       continue;
     }
     if (

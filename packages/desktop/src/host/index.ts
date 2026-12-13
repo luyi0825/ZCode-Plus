@@ -57,6 +57,10 @@ import {
   type RemoteProjectHost,
   IProjectService,
   ITaskGroupService,
+  IAgentBotRegistryService,
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
   IBroadcastService,
   IModelSelectionService,
   ISettingService,
@@ -2823,6 +2827,14 @@ function exposeServicesOnMessagePort(
     overrides.set(IProjectService.channelName, activeServices.get(IProjectService));
     overrides.set(IRemoteProjectService.channelName, activeServices.get(IRemoteProjectService));
     services.register(ITaskGroupService, activeServices.get(ITaskGroupService));
+    // agent-bot 的状态归控制端 Host；手机切到远端 workspace 时仍用同一份，不另起一套数据。
+    services.register(
+      IAgentBotRegistryService,
+      activeServices.get(IAgentBotRegistryService),
+    );
+    services.register(IAgentBotChatService, activeServices.get(IAgentBotChatService));
+    services.register(IAgentBotGroupService, activeServices.get(IAgentBotGroupService));
+    services.register(IAgentBotMailService, activeServices.get(IAgentBotMailService));
   }
   // 远端媒体必须按 attachment 的 clientMode 选择数据面：桌面使用 Host loopback Range，手机保持 inline。
   const remoteMediaPreviewProxy =

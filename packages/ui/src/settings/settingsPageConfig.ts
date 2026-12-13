@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   Package,
   Bot,
+  BotMessageSquare,
   Palette,
   Sun,
   BarChart3,
@@ -105,6 +106,14 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "subagents",
     icon: Bot,
     titleId: "settings.subagents.title",
+    groupId: "agentCapabilities",
+  },
+  // Agent Bot（docs/agent-bot-design.md §8.3.1）：紧随「子智能体」、与它同级；
+  // Bot 的全局设置（总开关、新 Bot 默认后端、数据目录）全部在这一页。
+  {
+    id: "agentBot",
+    icon: BotMessageSquare,
+    titleId: "settings.agentBot.title",
     groupId: "agentCapabilities",
   },
   // 插件市场是 Workspace 主视图而非设置分区:导航项点击即退出设置层打开商店

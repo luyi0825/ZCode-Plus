@@ -7,6 +7,8 @@ import {
   FILL_WORKFLOW_HOLE_TOOL_NAME,
   isAmendWorkflowOwnedPredecessor,
   isFillWorkflowHoleOwnedRun,
+  SEND_TO_BOT_PERMISSION_NAME,
+  SEND_TO_BOT_TOOL_NAME,
   PermissionCapabilityGroup,
   type PermissionCapabilityGroup as PermissionCapabilityGroupType,
   type PermissionOptionsPolicy,
@@ -208,6 +210,24 @@ export class PermissionService {
         capability,
         "tool.channelReply.preapproved",
         "The originating bot conversation is already authorized",
+      );
+    }
+
+    // send_to_bot 的发件方与投递门禁由 Host 按会话裁决。bot 会话运行在 plan 模式，
+    // 对外投递的 network 副作用若落到下方 plan 闸门会被拒，所以与渠道回复同位置、同条件放行。
+    if (
+      context.toolName === SEND_TO_BOT_TOOL_NAME &&
+      capability.permissionName === SEND_TO_BOT_PERMISSION_NAME &&
+      capability.sideEffectScope === "network" &&
+      capability.riskLevel === "low" &&
+      !capability.destructive &&
+      !capability.needsApproval
+    ) {
+      return this.allow(
+        context,
+        capability,
+        "tool.sendToBot.preapproved",
+        "The sending bot chat is identified by the Host",
       );
     }
 

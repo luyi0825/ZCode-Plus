@@ -118,6 +118,7 @@ export type {
   AutomationPort,
   OffPeakPort,
   TopicResourcePort,
+  AgentBotToolPort,
   BackgroundExecutionSnapshot,
   BackgroundTaskCancelResult,
   BackgroundTaskInfo,

@@ -445,3 +445,10 @@ export type {
   GroupNode,
   MoveGroupNode,
 } from "#src/task-groups/contract.js";
+
+export {
+  IAgentBotRegistryService,
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
+} from "#src/agent-bot/contract.js";

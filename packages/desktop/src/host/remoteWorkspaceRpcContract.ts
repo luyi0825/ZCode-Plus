@@ -41,6 +41,10 @@ export const REMOTE_WORKSPACE_RPC_CHANNELS = [
   "outputStyleService",
   "settingsSyncService",
   "promptAttachmentTransferService",
+  "agentBotRegistryService",
+  "agentBotChatService",
+  "agentBotGroupService",
+  "agentBotMailService",
 ] as const satisfies readonly (keyof IServiceAccessor)[];
 
 /**

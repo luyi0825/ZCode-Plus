@@ -1166,6 +1166,22 @@ const koKR: Record<string, string> = {
   "commandCenter.scope.commands": "동작",
   "commandCenter.scope.conversations": "작업",
   "commandCenter.scope.files": "파일",
+  "quickAccess.edit": "빠른 메뉴 편집",
+  "quickAccess.more": "더보기",
+  "quickAccess.done": "완료",
+  "quickAccess.editHint": "각 항목은 한 곳에만 표시됩니다",
+  "quickAccess.moveUp": "위로 이동",
+  "quickAccess.moveDown": "아래로 이동",
+  "quickAccess.zone.sidebar": "사이드바",
+  "quickAccess.zone.float": "플로팅",
+  "quickAccess.zone.hidden": "숨김",
+  "quickAccess.sidebarZone": "빠른 메뉴",
+  "quickAccess.addedCount": "추가 {count}",
+  "quickAccess.addedTo": "추가됨 → {zone}",
+  "quickAccess.remove": "제거",
+  "quickAccess.group.app": "앱 기능",
+  "quickAccess.item.terminal": "터미널",
+  "quickAccess.item.sidePane": "사이드 패널",
   "commandCenter.history": "검색 기록",
   "commandCenter.clearHistory": "검색 기록 지우기",
   "commandCenter.expandHistory": "검색 기록 펼치기",
@@ -4124,7 +4140,7 @@ const koKR: Record<string, string> = {
   "settings.acp.commit.group": "커밋 메시지 생성",
   "settings.acp.commit.backendLabel": "생성 백엔드",
   "settings.acp.commit.backendHint":
-    "커밋 메시지 생성에 사용할 백엔드입니다. \"ZCode 네이티브\"를 선택하면 현재 세션 모델을 따르며, ACP 백엔드를 선택하면 모델과 사고 수준도 지정할 수 있습니다.",
+    '커밋 메시지 생성에 사용할 백엔드입니다. "ZCode 네이티브"를 선택하면 현재 세션 모델을 따르며, ACP 백엔드를 선택하면 모델과 사고 수준도 지정할 수 있습니다.',
   "settings.acp.commit.detailLabel": "상세 수준",
   "settings.acp.commit.detailHint":
     "생성되는 커밋 메시지의 자세함을 제어합니다. 간결은 제목 한 줄, 표준은 짧은 본문, 상세는 목록형 본문입니다.",
@@ -4139,8 +4155,7 @@ const koKR: Record<string, string> = {
   "settings.acp.commit.promptFootnote":
     "포커스가 벗어나면 저장됩니다. 기본 형식 제약(Conventional Commit 제목 줄)은 항상 적용되며 이 프롬프트의 영향을 받지 않습니다.",
   "settings.acp.testModel": "사용 가능 여부 테스트",
-  "settings.acp.testModel.hint":
-    "현재 기본 모델에 최소 요청을 보내 사용 가능한지 확인합니다.",
+  "settings.acp.testModel.hint": "현재 기본 모델에 최소 요청을 보내 사용 가능한지 확인합니다.",
   "settings.acp.testModel.success": "{model} 연결 성공",
   "settings.acp.testModel.failed": "{model} 연결 실패: {reason}",
   "settings.acp.available": "사용 가능",
@@ -4450,8 +4465,7 @@ const koKR: Record<string, string> = {
   "settings.modelProvider.apiKeyDisabledHint": "이 공급자를 사용하려면 API Key를 설정하세요.",
   "settings.modelProvider.getApiKey": "API Key 받기",
   "settings.modelProvider.customHeaders": "사용자 지정 헤더",
-  "settings.modelProvider.customHeadersHint":
-    "이 공급자의 모든 모델 요청에 헤더를 추가합니다.",
+  "settings.modelProvider.customHeadersHint": "이 공급자의 모든 모델 요청에 헤더를 추가합니다.",
   "settings.modelProvider.customHeadersEmpty": "사용자 지정 헤더가 없습니다.",
   "settings.modelProvider.addHeader": "추가",
   "settings.modelProvider.headerName": "이름",
@@ -6284,17 +6298,14 @@ const koKR: Record<string, string> = {
   "chat.composer.promptOptimize.success": "프롬프트를 최적화했습니다",
   "chat.composer.promptOptimize.undone": "최적화를 실행 취소했습니다",
   "chat.composer.promptOptimize.cancelled": "프롬프트 최적화를 취소했습니다",
-  "chat.composer.promptOptimize.stale":
-    "본문이 변경되어 최적화 결과를 적용하지 않았습니다",
-  "chat.composer.promptOptimize.failed":
-    "프롬프트 최적화에 실패했습니다. 잠시 후 다시 시도하세요",
+  "chat.composer.promptOptimize.stale": "본문이 변경되어 최적화 결과를 적용하지 않았습니다",
+  "chat.composer.promptOptimize.failed": "프롬프트 최적화에 실패했습니다. 잠시 후 다시 시도하세요",
   "chat.composer.promptOptimize.undo": "실행 취소",
   "chat.composer.promptOptimize.unavailable.empty": "최적화할 프롬프트를 먼저 입력하세요",
   "chat.composer.promptOptimize.unavailable.structuredContext":
     "첨부 파일, @참조 또는 요소 참조가 있는 초안은 최적화할 수 없습니다",
   "chat.composer.promptOptimize.unavailable.disabled": "현재 상태에서는 최적화할 수 없습니다",
-  "chat.composer.promptOptimize.unavailable.modelUnavailable":
-    "사용 가능한 최적화 모델이 없습니다",
+  "chat.composer.promptOptimize.unavailable.modelUnavailable": "사용 가능한 최적화 모델이 없습니다",
   "chat.send": "보내기",
   "chat.scrollToBottom": "맨 아래로 스크롤",
   "chat.message.edit": "편집",
@@ -8553,7 +8564,8 @@ const koKR: Record<string, string> = {
   "automations.draftSchedule.richContextHint": "첨부 파일과 @mention은 포함되지 않습니다",
   "automations.draftSchedule.automationEntry": "자동화로 저장…",
   "automations.draftSchedule.automationTitle": "자동화로 저장",
-  "automations.draftSchedule.automationHint": "주기에 따라 반복 실행합니다. 「예약 작업」에서 관리하세요",
+  "automations.draftSchedule.automationHint":
+    "주기에 따라 반복 실행합니다. 「예약 작업」에서 관리하세요",
   "automations.draftSchedule.confirmAutomation": "자동화 저장",
   "automations.draftSchedule.automationToast": "자동화가 생성되었습니다. 첫 실행은 {time}",
   "automations.draftSchedule.backToOneShot": "1회 예약으로 돌아가기",

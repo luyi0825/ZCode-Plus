@@ -21,6 +21,10 @@ import {
   IManagedWorktreeService,
   ITaskGroupService,
   IRemoteProjectService,
+  IAgentBotRegistryService,
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
   ICuaPermissionService,
   IConversationShareService,
   IBotsService,
@@ -99,6 +103,10 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly zcodeAgentService: IZCodeAgentService;
   readonly zcodeSessionService: IZCodeSessionService;
   readonly taskGroupService: ITaskGroupService;
+  readonly agentBotRegistryService: IAgentBotRegistryService;
+  readonly agentBotChatService: IAgentBotChatService;
+  readonly agentBotGroupService: IAgentBotGroupService;
+  readonly agentBotMailService: IAgentBotMailService;
   readonly projectService: IProjectService;
   readonly managedWorktreeService?: IManagedWorktreeService;
   readonly remoteProjectService: IRemoteProjectService;
@@ -225,6 +233,18 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.taskGroupService = ProxyChannel.toService<ITaskGroupService>(
       channelClient.getChannel(ITaskGroupService.channelName),
+    );
+    this.agentBotRegistryService = ProxyChannel.toService<IAgentBotRegistryService>(
+      channelClient.getChannel(IAgentBotRegistryService.channelName),
+    );
+    this.agentBotChatService = ProxyChannel.toService<IAgentBotChatService>(
+      channelClient.getChannel(IAgentBotChatService.channelName),
+    );
+    this.agentBotGroupService = ProxyChannel.toService<IAgentBotGroupService>(
+      channelClient.getChannel(IAgentBotGroupService.channelName),
+    );
+    this.agentBotMailService = ProxyChannel.toService<IAgentBotMailService>(
+      channelClient.getChannel(IAgentBotMailService.channelName),
     );
     this.projectService = ProxyChannel.toService<IProjectService>(
       channelClient.getChannel(IProjectService.channelName),

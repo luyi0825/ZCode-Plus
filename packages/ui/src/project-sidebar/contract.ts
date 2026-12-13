@@ -172,8 +172,19 @@ export interface ProjectSidebarProps {
   /** 审查中心入口（docs/git/code-review-menu-design.md §4）：左上角独立入口，排在新建任务之后。 */
   onOpenReview?: () => void;
   reviewActive?: boolean;
+  /** 侧栏顶部动态区的动作映射（docs/ui/quick-access-menu.md）；Shell 组装一份供动态区行使用。 */
+  quickAccessActions?: import("@/quick-access/index.js").QuickAccessActions;
   /** 「自动化」之后的扩展导航条目（docs/plugins/extension-host.md §16.4）；Shell 提供打开入口。 */
   navPrimarySlot?: import("@/extension-slots/contract.js").NavPrimarySlotHost;
+  /**
+   * Agent Bot 入口（docs/agent-bot-design.md §8.2）：「Bot 会话」区挂在任务列表末尾。
+   * 四个导航回调齐全时才渲染该区。
+   */
+  onOpenAgentBotManage?: () => void;
+  agentBotManageActive?: boolean;
+  onOpenAgentBotDetail?: (botId: string) => void;
+  onOpenAgentBotGroup?: (groupId: string, threadId?: string) => void;
+  onOpenAgentBotSettings?: (botId: string | null) => void;
   onFileTreeOpenChange?: (open: boolean) => void;
   onWebRemoteTaskOpen?: (options: { crossWorkspace: boolean }) => void;
   onWebRemoteTaskSwitchingChange?: (switching: boolean) => void;

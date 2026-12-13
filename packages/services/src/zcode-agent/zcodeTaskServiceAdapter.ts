@@ -1838,6 +1838,14 @@ export function createZCodeTaskServiceAdapter(
                     ? { thought: model.options.reasoningLevel }
                     : {}),
                   ...(params.mode ? { mode: toZCodeMode(params.mode) } : {}),
+                  // ACP 会话后端只传注册表 id；解析与启停门禁由 zcodeAgentService 的建会话信封完成。
+                  ...(params.agentBackendId ? { agentBackendId: params.agentBackendId } : {}),
+                  ...(params.agentBackendModelId
+                    ? { agentBackendModelId: params.agentBackendModelId }
+                    : {}),
+                  ...(params.agentBackendThoughtLevel
+                    ? { agentBackendThoughtLevel: params.agentBackendThoughtLevel }
+                    : {}),
                 },
                 ...(mcpServers ? { mcpServers } : {}),
               },

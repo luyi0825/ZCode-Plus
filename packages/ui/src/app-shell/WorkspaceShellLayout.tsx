@@ -49,7 +49,12 @@ import { DraftScheduleButton } from "@/v4/composer/DraftScheduleButton.js";
 import { DraftScheduleFeedbackCapsule } from "@/v4/composer/DraftScheduleFeedbackCapsule.js";
 import { ScheduleFeedbackContext } from "@/draft-schedule/contract.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
+import { useSavedWorkflowProjectOptions } from "@/project-sidebar/useSavedWorkflowProjectOptions.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
+import { QuickAccessBar, type QuickAccessActions } from "@/quick-access/index.js";
+import { QUICK_ACCESS_SETTINGS_SECTION_ITEMS } from "@/quick-access/index.js";
+import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
+import type { SettingsSectionId } from "@/settings/settingsPageConfig.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
 import { WorkspacePluginPreview } from "@/workspace-plugin-preview/index.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -75,6 +80,14 @@ import type {
 import { AutomationsMainBreadcrumbFrame } from "@/settings/AutomationsMainBreadcrumbFrame.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { TaskStatusPage } from "@/task-lifecycle/index.js";
+import {
+  AgentBotChatTabBar,
+  AgentBotDetailView,
+  AgentBotGroupView,
+  AgentBotManageView,
+  AgentBotSettingsView,
+  isAgentBotMainView,
+} from "@/agent-bot/index.js";
 import { ReviewCenterPage } from "@/review-center/index.js";
 import { TaskFindDialog } from "@/quickpick/TaskFindDialog.js";
 import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
@@ -328,6 +341,14 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenPluginStore,
   handleOpenTaskStatus,
   handleOpenReview,
+  agentBotDetailId,
+  agentBotGroupId,
+  agentBotGroupThreadId,
+  agentBotSettingsId,
+  handleOpenAgentBotManage,
+  handleOpenAgentBotDetail,
+  handleOpenAgentBotGroup,
+  handleOpenAgentBotSettings,
   onConnectRemote,
   onSelectRemoteProject,
   onCancelRemoteProject,
@@ -1491,26 +1512,32 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     }),
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
+  // Agent Bot 主视图与任务状态同款导航语义：顶部返回直接回到会话，不进入任务前进/后退历史。
+  const isAgentBotView = isAgentBotMainView(workspaceMainView);
   const primaryNavigationBack =
     workspaceMainView === "plugin-store" ||
     workspaceMainView === "task-status" ||
-    workspaceMainView === "review"
+    workspaceMainView === "review" ||
+    isAgentBotView
       ? showChatMainView
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
     workspaceMainView === "plugin-store" ||
     workspaceMainView === "task-status" ||
     workspaceMainView === "review" ||
+    isAgentBotView ||
     canTaskNavBack;
   useEffect(() => {
     if (
       isWebRemoteControlShell &&
       (workspaceMainView === "automations" ||
         workspaceMainView === "plugin-store" ||
-        workspaceMainView === "task-status")
+        workspaceMainView === "task-status" ||
+        isAgentBotMainView(workspaceMainView))
     ) {
       // 修复原因：手机远控复用桌面 shell 时可能保留上一次主视图状态；
       // 远控不承载 Automations，必须立即回落到 continuous/replayable 边界之外的聊天页。
+      // Agent Bot 的三个视图同样只在桌面壳渲染，复位规则保持一致。
       onWorkspaceMainViewChange("chat");
     }
     if (!reviewPluginEnabled && workspaceMainView === "review") {
@@ -2410,9 +2437,19 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const shouldRenderMainViewHeader =
     workspaceMainView !== "automations" &&
     workspaceMainView !== "plugin-store" &&
-    workspaceMainView !== "task-status";
+    workspaceMainView !== "task-status" &&
+    !isAgentBotView;
   const shouldRenderWorkspaceHeader =
     shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
+  // Agent Bot 视图的工作区 / 项目选项来自共享项目目录；技能目录按当前工作区读取。
+  const agentBotWorkspaceOptions = useSavedWorkflowProjectOptions();
+  const agentBotCatalogWorkspace = {
+    workspacePath: workspaceAbsPath,
+    label: projectName,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  };
+  // Bot 会话的 tab 条出现时，会话区要为它让出高度；不出现时会话区保持原有的铺满方式。
+  const [agentBotTabBarVisible, setAgentBotTabBarVisible] = useState(false);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
   // 即使 workspace/task 没变化也会在 React DevTools Components 轨道里持续表现为子树 props 变化。
   const workspaceOnlyResetKeys = useMemo(() => [workspaceKey], [workspaceKey]);
@@ -2483,8 +2520,14 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       automationsActive={workspaceMainView === "automations"}
       onOpenReview={handleOpenReview}
       reviewActive={workspaceMainView === "review"}
+      quickAccessActions={quickAccessActions}
       onOpenTaskStatus={handleOpenTaskStatus}
       taskStatusActive={workspaceMainView === "task-status"}
+      onOpenAgentBotManage={handleOpenAgentBotManage}
+      agentBotManageActive={workspaceMainView === "agent-bot-manage"}
+      onOpenAgentBotDetail={handleOpenAgentBotDetail}
+      onOpenAgentBotGroup={handleOpenAgentBotGroup}
+      onOpenAgentBotSettings={handleOpenAgentBotSettings}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2506,6 +2549,130 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       }
     />
   );
+  // 常用菜单快捷区的动作映射（docs/ui/quick-access-menu.md）：悬浮快捷区与侧栏动态区共用这一份。
+  const quickAccessActions = useMemo<QuickAccessActions>(() => {
+    const actions: QuickAccessActions = {
+      automations: {
+        onActivate: handleOpenAutomations,
+        active: workspaceMainView === "automations",
+      },
+      taskStatus: { onActivate: handleOpenTaskStatus, active: workspaceMainView === "task-status" },
+      agentBot: { onActivate: handleOpenAgentBotManage, active: isAgentBotView },
+      newTask: { onActivate: handleCreateTaskInChat },
+      commandCenter: { onActivate: handleOpenCommandCenter },
+      terminal: {
+        onActivate: () => setIsTerminalOpen(!isTerminalOpen),
+        active: isTerminalOpen,
+      },
+      sidePane: { onActivate: handleToggleSidePane, active: isSidePaneOpen },
+    };
+    // 设置分区候选跟随设置页菜单生成（docs/ui/quick-access-menu.md），
+    // 深链 = 写 pending 分区 + 开设置 tab（tabStoreApi 见 useTabStoreApi）
+    for (const item of QUICK_ACCESS_SETTINGS_SECTION_ITEMS) {
+      actions[item.id] = {
+        onActivate: () => {
+          setPendingSettingsSection(item.id.slice("settings:".length) as SettingsSectionId);
+          tabStoreApi.getState().openSettingsTab();
+        },
+      };
+    }
+    // 旧入口按插件/能力门控，可能未注入
+    if (handleOpenReview) {
+      actions.review = { onActivate: handleOpenReview, active: workspaceMainView === "review" };
+    }
+    return actions;
+  }, [
+    handleOpenReview,
+    handleOpenAutomations,
+    handleOpenTaskStatus,
+    handleOpenAgentBotManage,
+    isAgentBotView,
+    handleCreateTaskInChat,
+    handleOpenCommandCenter,
+    setIsTerminalOpen,
+    isTerminalOpen,
+    handleToggleSidePane,
+    isSidePaneOpen,
+    tabStoreApi,
+    workspaceMainView,
+  ]);
+  // Agent Bot 主视图（docs/agent-bot-design.md §8.3–§8.6）：与任务状态同款框架，只在桌面壳渲染。
+  const renderAgentBotMainView = () => {
+    if (workspaceMainView === "agent-bot-detail") {
+      return (
+        <AgentBotDetailView
+          key={agentBotDetailId ?? "none"}
+          botId={agentBotDetailId ?? ""}
+          onOpenManage={handleOpenAgentBotManage}
+          onOpenDetail={handleOpenAgentBotDetail}
+          onOpenGroup={handleOpenAgentBotGroup}
+          onOpenSettings={handleOpenAgentBotSettings}
+        />
+      );
+    }
+    if (workspaceMainView === "agent-bot-group") {
+      return (
+        <AgentBotGroupView
+          key={`${agentBotGroupId ?? "none"}:${agentBotGroupThreadId ?? "home"}`}
+          groupId={agentBotGroupId ?? ""}
+          threadId={agentBotGroupThreadId}
+          onOpenManage={handleOpenAgentBotManage}
+          onOpenDetail={handleOpenAgentBotDetail}
+          onOpenGroup={handleOpenAgentBotGroup}
+          onOpenSettings={handleOpenAgentBotSettings}
+        />
+      );
+    }
+    if (workspaceMainView === "agent-bot-settings") {
+      return (
+        <AgentBotSettingsView
+          key={agentBotSettingsId ?? "new"}
+          botId={agentBotSettingsId}
+          workspaceOptions={agentBotWorkspaceOptions}
+          catalogWorkspace={agentBotCatalogWorkspace}
+          onOpenManage={handleOpenAgentBotManage}
+          onOpenDetail={handleOpenAgentBotDetail}
+          onOpenGroup={handleOpenAgentBotGroup}
+          onOpenSettings={handleOpenAgentBotSettings}
+        />
+      );
+    }
+    return (
+      <AgentBotManageView
+        workspaceOptions={agentBotWorkspaceOptions}
+        onOpenManage={handleOpenAgentBotManage}
+        onOpenDetail={handleOpenAgentBotDetail}
+        onOpenGroup={handleOpenAgentBotGroup}
+        onOpenSettings={handleOpenAgentBotSettings}
+      />
+    );
+  };
+  const agentBotMainViewFrame =
+    isAgentBotView && !isWebRemoteControlShell ? (
+      <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+        {workspaceMainView === "agent-bot-group" ? (
+          // 群聊视图自带页头与话题 tab 条，不套面包屑拖拽条（否则顶部留一条空白）。
+          renderAgentBotMainView()
+        ) : (
+          <AutomationsMainBreadcrumbFrame
+            isDesktop={Boolean(isDesktop)}
+            sectionLabel={intl.formatMessage({ id: "agentBot.manage.title" })}
+            ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+          >
+            {renderAgentBotMainView()}
+          </AutomationsMainBreadcrumbFrame>
+        )}
+      </main>
+    ) : null;
+  // Bot 会话上方挂该 Bot 的会话 tab 条（docs/agent-bot-design.md §8.5）；普通会话下它不渲染。
+  const agentBotChatTabBar = (
+    <AgentBotChatTabBar
+      taskId={activeTaskId}
+      onOpenDetail={handleOpenAgentBotDetail}
+      onVisibleChange={setAgentBotTabBarVisible}
+    />
+  );
+  const chatAreaClassName = agentBotTabBarVisible ? "min-h-0 flex-1" : "h-full";
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
   // 同一 Shell 持有查看与手机导航，只替换布局内容；真实 Home/后台仍立即撤销查看。
@@ -2702,6 +2869,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                 </div>
               </AutomationsMainBreadcrumbFrame>
             </main>
+          ) : agentBotMainViewFrame ? (
+            agentBotMainViewFrame
           ) : workspaceMainView === "review" && reviewPluginEnabled ? (
             // 审查中心（docs/git/code-review-menu-design.md §4）：左上角独立入口，页面自带左右分栏。
             // 设计 §4 双端范围要求桌面与手机 Web 都可用，因此不排除 webRemoteControlShell
@@ -2720,12 +2889,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
               {/* Bugfix: 手机远控聊天页中间层必须继续提供 flex 高度链。
-                只有 h-full 的普通 block 会让 ChatView 的 flex-1 失效，草稿空态贴顶且内部滚动被外层裁掉。 */}
+                  只有 h-full 的普通 block 会让 ChatView 的 flex-1 失效，草稿空态贴顶且内部滚动被外层裁掉。 */}
+              {agentBotChatTabBar}
               <ScopedErrorBoundary
                 scope="workspace-chat"
                 resetKeys={workspaceDraftResetKeys}
                 variant="panel"
-                className="h-full"
+                className={chatAreaClassName}
               >
                 {/* Bugfix(2026-07-05, M3 验收)：同桌面布局——绑定 activeTaskId 而非 meta 派生的
                   activeSessionId，避免新建 v4 session 因 meta 缓存未刷新而停在 draft。 */}
@@ -3193,6 +3363,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               </div>
                             </AutomationsMainBreadcrumbFrame>
                           </main>
+                        ) : agentBotMainViewFrame ? (
+                          agentBotMainViewFrame
                         ) : workspaceMainView === "review" && reviewPluginEnabled ? (
                           // 审查中心（docs/git/code-review-menu-design.md §4）：web 端布局同样支持，
                           // 设计 §4 双端范围要求手机 Web 也能看发现与发布评论。插件停用时由主视图重置 effect 回落 chat。
@@ -3203,18 +3375,23 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               isDesktop={isDesktop}
                               // v7.2 RUN-02/SESSJUMP-01：评审中/跳转原会话 → 切回 chat 主视图并选中该会话。
                               onOpenSession={(sessionId) =>
-                                handleSelectTaskInChat(workspaceAbsPath, sessionId, workspaceIdentity)
+                                handleSelectTaskInChat(
+                                  workspaceAbsPath,
+                                  sessionId,
+                                  workspaceIdentity,
+                                )
                               }
                             />
                           </main>
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                             {renderChatFindDialog()}
+                            {agentBotChatTabBar}
                             <ScopedErrorBoundary
                               scope="workspace-chat"
                               resetKeys={workspaceDraftResetKeys}
                               variant="panel"
-                              className="h-full"
+                              className={chatAreaClassName}
                             >
                               {/* Bugfix(2026-07-05, M3 验收)：pane 绑定必须用原始选择态 activeTaskId，
                                   不能用 meta 派生的 activeSessionId——v4 createSession 刚建的会话
@@ -3371,6 +3548,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             onGoForward={handleTaskNavForward}
             hideTaskNavigationButtons={simplifyHeaderForNarrowRemote}
           />
+        </ScopedErrorBoundary>
+
+        {/* 常用菜单布标挂 Shell 根容器：可拖到窗口任意位置，不会被主列 overflow 裁掉。 */}
+        <ScopedErrorBoundary
+          scope="quick-access-bar"
+          resetKeys={workspaceSidebarVisibilityResetKeys}
+          variant="silent"
+        >
+          {!simplifyHeaderForNarrowRemote ? <QuickAccessBar actions={quickAccessActions} /> : null}
         </ScopedErrorBoundary>
 
         {isWebRemoteControlShell && isWebRemoteControlTaskSwitching ? (

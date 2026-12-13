@@ -12,6 +12,7 @@ import type {
   WindowHostTaskAddress,
   WindowHostControllerTaskActivity,
 } from "@/project-sidebar/contract.js";
+import type { AgentBotGroupRecord } from "@zcode/shared";
 import { attachTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 import { compareTaskListItemsByTime, compareZCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { buildTaskEntityKey } from "@/lib/taskQueryCache.js";
@@ -61,11 +62,15 @@ export function stabilizeProjectTree(previous: ProjectTree, next: ProjectTree): 
     : { ...next, projects: sameProjects ? previous.projects : projects, tasks };
 }
 
-export type ProjectRowSelection =
+export type ProjectRowSelection = (
   | { kind: "project"; projectId: string | null; hostId?: string }
   | { kind: "timeline" }
   | { kind: "unread" }
-  | { kind: "pinned" };
+  | { kind: "pinned" }
+) & {
+  /** 普通任务列表要排除的会话：Bot 会话只在「Bot 会话」区出现，不混进任务列表。 */
+  excludeTaskIds?: ReadonlySet<string>;
+};
 
 /** 选择器和行列表共用同一比较器，避免时间线在渲染时又被运行优先覆盖。 */
 export function compareProjectTaskRows(
@@ -87,21 +92,22 @@ export function selectProjectRows(
   tree: ProjectTree,
   selection: ProjectRowSelection,
 ): ProjectTask[] {
-  if (selection.kind === "unread")
-    return selectUnreadProjectRows(tree).sort((left, right) =>
-      compareProjectTaskRows(left, right, selection.kind),
-    );
-  return tree.tasks
-    .filter((task) => {
-      if (selection.kind === "pinned") return task.pinned && !task.archived;
-      if (selection.kind === "timeline") return !task.archived;
-      return (
-        task.projectId === selection.projectId &&
-        (!selection.hostId || task.hostId === selection.hostId) &&
-        !task.archived &&
-        !task.pinned
-      );
-    })
+  const exclude = selection.excludeTaskIds;
+  const rows =
+    selection.kind === "unread"
+      ? selectUnreadProjectRows(tree)
+      : tree.tasks.filter((task) => {
+          if (selection.kind === "pinned") return task.pinned && !task.archived;
+          if (selection.kind === "timeline") return !task.archived;
+          return (
+            task.projectId === selection.projectId &&
+            (!selection.hostId || task.hostId === selection.hostId) &&
+            !task.archived &&
+            !task.pinned
+          );
+        });
+  return rows
+    .filter((task) => !exclude?.has(task.taskId))
     .sort((left, right) => compareProjectTaskRows(left, right, selection.kind));
 }
 
@@ -117,6 +123,27 @@ export function projectHasUnread(
       !task.archived &&
       Boolean(task.unreadAt),
   );
+}
+
+/**
+ * 关联到该项目的群聊（docs/agent-bot-design.md §8.1）。群聊记录没有 projectId，只能按工作区键
+ * 反查项目 root；远程 root 以 Host 身份作键，避免同路径的本地群聊误落到远端项目。
+ */
+export function selectProjectGroups(
+  groups: readonly AgentBotGroupRecord[],
+  project: Pick<VirtualProject, "hostId" | "roots">,
+): AgentBotGroupRecord[] {
+  const rootKeys = new Set(
+    project.roots.map((root) =>
+      project.hostId === "local"
+        ? root.rootPath
+        : buildRemoteHostWorkspaceIdentity(project.hostId, root.rootPath),
+    ),
+  );
+  return groups.filter((group) => {
+    const key = group.workspaceIdentity?.trim() || group.workspacePath;
+    return key !== null && rootKeys.has(key);
+  });
 }
 
 /**

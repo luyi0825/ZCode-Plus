@@ -58,6 +58,7 @@ import { ProjectSections } from "@/project-sidebar/ProjectSections.js";
 import { ProjectSidebarListHeader } from "@/project-sidebar/ProjectSidebarListHeader.js";
 import { ProjectSidebarNavigation } from "@/project-sidebar/ProjectSidebarNavigation.js";
 import { HomeOnlyWorkspaceRows } from "@/project-sidebar/HomeOnlyWorkspaceRows.js";
+import { AgentBotSidebarSection, useAgentBotTaskIds } from "@/agent-bot/index.js";
 import { WorkspaceSidebarFooter } from "@/WorkspaceSidebarFooter.js";
 import { SidebarBottomActivity } from "@/sidebar-activity/SidebarBottomActivity.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -112,6 +113,31 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
   const [creating, setCreating] = useState(false);
   const [worktreeProject, setWorktreeProject] = useState<VirtualProject | null>(null);
   const managedWorktreeService = useManagedWorktreeService();
+  const agentBotTaskIds = useAgentBotTaskIds();
+  // Bot 行的「最后一次会话内容 + 时间」：按 taskId 取 Host 权威树里的最后消息。
+  const agentBotLastMessages = useMemo(() => {
+    const map = new Map<string, { text: string; at: number }>();
+    for (const task of authoritativeTree.tasks) {
+      if (task.lastMessage) map.set(task.taskId, task.lastMessage);
+    }
+    return map;
+  }, [authoritativeTree]);
+  // Agent Bot 的三个主区视图只在桌面壳渲染（Shell 按同款语义回落到会话），Web 与手机远控不挂入口。
+  const agentBotNavigation =
+    props.onOpenAgentBotManage &&
+    props.onOpenAgentBotDetail &&
+    props.onOpenAgentBotGroup &&
+    props.onOpenAgentBotSettings
+      ? {
+          onOpenManage: props.onOpenAgentBotManage,
+          onOpenDetail: props.onOpenAgentBotDetail,
+          onOpenGroup: props.onOpenAgentBotGroup,
+          onOpenSettings: props.onOpenAgentBotSettings,
+        }
+      : null;
+  // 项目树里的群聊行与「Bot 会话」区同一挂载条件：没有 Agent Bot 导航或是手机远控时不挂载，也就不订阅快照。
+  const openAgentBotGroup =
+    agentBotNavigation && !props.isWebRemoteControl ? agentBotNavigation.onOpenGroup : undefined;
   // 入口条件：桌面、非手机远控壳、Host 提供服务；是否 Git 仓库交给弹窗空状态表达。
   const canManageWorktrees = Boolean(
     managedWorktreeService && props.isDesktop && !props.isWebRemoteControl,
@@ -208,6 +234,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
         kind: "project",
         projectId: project.id,
         hostId: project.hostId,
+        excludeTaskIds: agentBotTaskIds,
       })}
       onSelect={onSelectTask}
       refresh={refresh}
@@ -217,6 +244,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
       isWebRemoteControl={props.isWebRemoteControl}
       onCreateTask={props.onCreateTask}
       onReconnectRemoteWorkspace={props.onReconnectRemoteWorkspace}
+      onOpenAgentBotGroup={openAgentBotGroup}
       onEdit={setEditor}
       onViewFiles={openFiles}
       remoteActions={remoteSync.actions}
@@ -276,7 +304,10 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                         <>
                           <ProjectTaskRows
                             kind="pinned"
-                            tasks={selectProjectRows(tree, { kind: "pinned" })}
+                            tasks={selectProjectRows(tree, {
+                              kind: "pinned",
+                              excludeTaskIds: agentBotTaskIds,
+                            })}
                             onSelect={onSelectTask}
                             refresh={refresh}
                           />
@@ -307,7 +338,10 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                         <>
                           <ProjectTaskRows
                             kind="pinned"
-                            tasks={selectProjectRows(tree, { kind: "pinned" })}
+                            tasks={selectProjectRows(tree, {
+                              kind: "pinned",
+                              excludeTaskIds: agentBotTaskIds,
+                            })}
                             onSelect={onSelectTask}
                             refresh={refresh}
                           />
@@ -332,6 +366,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                           kind={view}
                           tasks={selectProjectRows(view === "unread" ? authoritativeTree : tree, {
                             kind: view,
+                            excludeTaskIds: agentBotTaskIds,
                           })}
                           onSelect={onSelectTask}
                           refresh={refresh}
@@ -346,6 +381,13 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                         <p role="alert" className="px-4 text-ui-sm text-destructive">
                           {error}
                         </p>
+                      ) : null}
+                      {agentBotNavigation && !props.isWebRemoteControl ? (
+                        <AgentBotSidebarSection
+                          taskLastMessages={agentBotLastMessages}
+                          manageActive={props.agentBotManageActive ?? false}
+                          {...agentBotNavigation}
+                        />
                       ) : null}
                     </div>
                   </ScrollFadeViewport>

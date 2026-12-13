@@ -1,7 +1,7 @@
 import { SidebarNativeTooltip, ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { ProjectIdentityHoverCard } from "@/project-sidebar/ProjectIdentityHoverCard.js";
 import { remoteHostLabel } from "@/project-sidebar/RemoteHostSection.js";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { useSortable } from "@dnd-kit/sortable";
 import {
   Ellipsis,
@@ -48,6 +48,8 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { resolveRemoteConnectionPresentation } from "@/lib/remoteConnectionPresentation.js";
 import { RemoteConnectionStateIcon } from "@/remote-connection/RemoteConnectionStateIcon.js";
 import { ManagedWorktreeCreatingRows } from "@/managed-worktrees/index.js";
+import { useAgentBotSnapshot } from "@/agent-bot/index.js";
+import { selectProjectGroups } from "@/project-sidebar/view.js";
 
 // 修复原因：memo 内容的内联默认对象/数组会在每次渲染时新建引用，触发引用稳定性门禁。
 const DEFAULT_AVAILABILITY: ProjectAvailability = { online: true };
@@ -71,6 +73,8 @@ export type ProjectNodeProps = {
   onPin(): void;
   onMove(task: { workspacePath: string; workspaceIdentity?: string; taskId: string }): void;
   onSelect: ProjectSidebarProps["onSelectTask"];
+  /** 提供后，项目内混排关联本项目的群聊（docs/agent-bot-design.md §8.1）。 */
+  onOpenGroup?(groupId: string): void;
   refresh(): Promise<void>;
   availability?: ProjectAvailability;
   onRemoveEntry?(): void;
@@ -96,6 +100,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
   onDelete,
   onPin,
   onSelect,
+  onOpenGroup,
   refresh,
   availability = DEFAULT_AVAILABILITY,
   onRemoveEntry,
@@ -419,12 +424,49 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
         <div className="pl-2 pt-1">
           {/* 正在新 worktree 中启动的任务排在真实任务前面（docs/git/worktree.md §3.3）。 */}
           <ManagedWorktreeCreatingRows projectId={project.id} />
-          <ProjectTaskRows tasks={tasks} onSelect={onSelect} refresh={refresh} />
+          {onOpenGroup ? (
+            // 群聊行要订阅 Agent Bot 快照，只在宿主提供群聊导航时挂载这一支。
+            <ProjectTaskRowsWithGroups
+              project={project}
+              tasks={tasks}
+              onSelect={onSelect}
+              refresh={refresh}
+              onOpenGroup={onOpenGroup}
+            />
+          ) : (
+            <ProjectTaskRows tasks={tasks} onSelect={onSelect} refresh={refresh} />
+          )}
         </div>
       </CollapsibleContent>
     </>
   );
 });
+
+/** 群列表的订阅收在独立组件：Agent Bot 快照更新只重排列表，不穿透项目行的菜单与 Tooltip。 */
+function ProjectTaskRowsWithGroups({
+  project,
+  tasks,
+  onSelect,
+  refresh,
+  onOpenGroup,
+}: {
+  project: Pick<VirtualProject, "hostId" | "roots">;
+  tasks: ProjectTask[];
+  onSelect: ProjectSidebarProps["onSelectTask"];
+  refresh(): Promise<void>;
+  onOpenGroup(groupId: string): void;
+}) {
+  const { groups } = useAgentBotSnapshot();
+  const projectGroups = useMemo(() => selectProjectGroups(groups, project), [groups, project]);
+  return (
+    <ProjectTaskRows
+      tasks={tasks}
+      onSelect={onSelect}
+      refresh={refresh}
+      groupChats={{ groups: projectGroups, onOpenGroup }}
+    />
+  );
+}
 
 function ProjectMenuItems({
   actions,

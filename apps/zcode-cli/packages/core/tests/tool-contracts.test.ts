@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { AgentInputSchema, BashInputJsonSchema, BashOutputJsonSchema } from "@zcode/contracts";
+import {
+  AgentInputSchema,
+  BashInputJsonSchema,
+  BashOutputJsonSchema,
+  createSessionId,
+} from "@zcode/contracts";
 import { agentToolEntry } from "../src/tool/handlers/agent.js";
 import { bashToolEntry } from "../src/tool/handlers/bash.js";
 import { editToolEntry } from "../src/tool/handlers/edit.js";
@@ -11,6 +16,8 @@ import { sendMessageToolEntry } from "../src/tool/handlers/send-message.js";
 import { orderProviderVisibleToolContracts } from "../src/tool/provider-visible-order.js";
 import { writeToolEntry } from "../src/tool/handlers/write.js";
 import { formatTaskNotification } from "../src/runtime-task/notification.js";
+import { defaultPermissionConfig, PermissionService } from "../src/permission/service.js";
+import { createToolExecutor } from "../src/tool/executor.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import { buildExploreSystemPrompt } from "../src/subagent/explore.js";
 
@@ -47,6 +54,8 @@ const DIRECT_BRANCH_EXPECTED_PROVIDER_TOOL_ORDER = [
   "Write",
   "DeferredToolCall",
   "ReadTopicResource",
+  // 给另一个 Agent Bot 发邮件；不在排序名单内，按注册序排在 ReadTopicResource 之后。
+  "send_to_bot",
   // "ReplyToChannel",
   "CreateWorkflow",
   // 修订入口紧随 CreateWorkflow 注册（docs/dynamic-workflow/launch.md「The `AmendWorkflow` tool」）。
@@ -109,6 +118,7 @@ describe("tool contract declarations", () => {
       includeSendMessage: true,
       includeSkill: true,
       includeTopicResource: true,
+      includeAgentBotTool: true,
     });
     expect(directRegistry.list().slice(0, 4)).toEqual([
       "ToolSearch",
@@ -127,6 +137,7 @@ describe("tool contract declarations", () => {
       includeSendMessage: true,
       includeSkill: true,
       includeTopicResource: true,
+      includeAgentBotTool: true,
     });
     expect(
       orderProviderVisibleToolContracts(embeddedRegistry.toContracts()).map((tool) => tool.name),
@@ -905,6 +916,66 @@ describe("tool contract declarations", () => {
 
     expect(defaultRegistry.has("SendMessage")).toBe(false);
     expect(subagentRegistry.has("SendMessage")).toBe(true);
+  });
+
+  it("sends as the current session only when the Host port is present", async () => {
+    const defaultRegistry = createToolRegistry();
+    registerBuiltInTools(defaultRegistry);
+    expect(defaultRegistry.has("send_to_bot")).toBe(false);
+
+    const registry = createToolRegistry();
+    registerBuiltInTools(registry, { includeAgentBotTool: true });
+    const send = vi.fn(async (_request: unknown) => ({ ok: true as const, mailId: "mail_1" }));
+    const run = (
+      input: Record<string, unknown>,
+      options: { port?: { send: typeof send }; permissionService?: PermissionService } = {},
+    ) =>
+      createToolExecutor({
+        emitEvent: async () => {},
+        registry,
+        permissionService: options.permissionService ?? new PermissionService(defaultPermissionConfig),
+        sessionId: createSessionId("bot"),
+        // bot 会话以 plan 模式运行：这个非只读工具能否执行，取决于权限服务里的放行分支。
+        mode: "plan",
+        agentBotToolPort: options.port ?? { send },
+      }).execute({ id: "call_send_to_bot", name: "send_to_bot", input });
+    const input = { to: " Bob ", type: "question", subject: "subject", body: "body" };
+
+    const sent = await run(input);
+    expect(sent.success).toBe(true);
+    expect(sent.output).toEqual({ ok: true, mailId: "mail_1" });
+    // 发件会话取自执行上下文而不是模型输入；入参按 shared schema 规整后原样转交。
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0]).toEqual({
+      op: "send",
+      sessionId: "sess_bot",
+      input: { to: "Bob", type: "question", subject: "subject", body: "body" },
+    });
+
+    // 入参 schema 是 strict 的：模型多带的 sessionId 被判为输入错误，请求不会发出。
+    send.mockClear();
+    const forged = await run({ ...input, sessionId: "sess_other" });
+    expect(forged.success).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
+    // Host 的拒绝原因原样作为工具失败交给模型。
+    const rejected = await run(input, {
+      port: {
+        send: vi.fn(async () => ({ ok: false as const, error: "answer the pending mail first" })),
+      },
+    });
+    expect(rejected.success).toBe(false);
+    expect(rejected.error?.message).toBe("answer the pending mail first");
+
+    // 显式禁用排在放行分支之前，仍然生效。
+    const denied = await run(input, {
+      permissionService: new PermissionService({
+        ...defaultPermissionConfig,
+        disallowedTools: new Set(["send_to_bot"]),
+      }),
+    });
+    expect(denied.success).toBe(false);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("only exposes RespondToCoordinator with its child control capability", () => {

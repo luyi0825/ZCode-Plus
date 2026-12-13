@@ -971,6 +971,28 @@ export function App({
     preserveNextSettingsExit();
     setWorkspaceMainView("review");
   }, [preserveNextSettingsExit]);
+  // Agent Bot 主视图（docs/agent-bot-design.md §8.3–§8.5）：详情与群聊视图各自记住目标 id，管理视图不依附具体 Bot。
+  const [agentBotDetailId, setAgentBotDetailId] = useState<string | null>(null);
+  const [agentBotGroupId, setAgentBotGroupId] = useState<string | null>(null);
+  const handleOpenAgentBotManage = useCallback(() => {
+    setWorkspaceMainView("agent-bot-manage");
+  }, []);
+  const handleOpenAgentBotDetail = useCallback((botId: string) => {
+    setAgentBotDetailId(botId);
+    setWorkspaceMainView("agent-bot-detail");
+  }, []);
+  const [agentBotGroupThreadId, setAgentBotGroupThreadId] = useState<string | undefined>(undefined);
+  const handleOpenAgentBotGroup = useCallback((groupId: string, threadId?: string) => {
+    setAgentBotGroupId(groupId);
+    setAgentBotGroupThreadId(threadId);
+    setWorkspaceMainView("agent-bot-group");
+  }, []);
+  // Bot 设置也是主区视图（§8.6）；settingsId 为 null 表示新建 Bot。
+  const [agentBotSettingsId, setAgentBotSettingsId] = useState<string | null>(null);
+  const handleOpenAgentBotSettings = useCallback((botId: string | null) => {
+    setAgentBotSettingsId(botId);
+    setWorkspaceMainView("agent-bot-settings");
+  }, []);
   const handleOpenAutomationConsumed = useCallback(() => {
     setOpenAutomationId(null);
     setOpenAutomationTab(null);
@@ -1370,6 +1392,14 @@ export function App({
             handleOpenPluginStore={handleOpenPluginStoreForScope}
             handleOpenTaskStatus={handleOpenTaskStatus}
             handleOpenReview={reviewPluginEnabled ? handleNavigateToReviewMain : undefined}
+            agentBotDetailId={agentBotDetailId}
+            agentBotGroupId={agentBotGroupId}
+            agentBotGroupThreadId={agentBotGroupThreadId}
+            agentBotSettingsId={agentBotSettingsId}
+            handleOpenAgentBotManage={handleOpenAgentBotManage}
+            handleOpenAgentBotDetail={handleOpenAgentBotDetail}
+            handleOpenAgentBotGroup={handleOpenAgentBotGroup}
+            handleOpenAgentBotSettings={handleOpenAgentBotSettings}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}

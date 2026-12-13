@@ -1,7 +1,10 @@
 import { Fragment, memo, useCallback, useContext, useMemo, useState } from "react";
+import { Users } from "lucide-react";
+import type { AgentBotGroupRecord } from "@zcode/shared";
 import type { ProjectTask, ProjectSidebarProps } from "@/project-sidebar/contract.js";
 import { TaskGroupTaskMenu } from "@/project-sidebar/TaskGroupTaskMenu.js";
 import { TaskList } from "@/TaskList.js";
+import { TaskTitleOverflowText } from "@/components/TaskTitleOverflowText.js";
 import { Button } from "@/components/ui/button.js";
 import { useProjectTaskActions } from "@/project-sidebar/useProjectTaskActions.js";
 import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
@@ -11,6 +14,14 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { timelineDateHeadings } from "@/project-sidebar/timelineDates.js";
 
 const EMPTY: ProjectTask[] = [];
+const EMPTY_GROUPS: AgentBotGroupRecord[] = [];
+
+/** 项目内与会话混排的群聊及其打开回调；只有项目视图传入。 */
+interface ProjectTaskRowsGroupChats {
+  groups: AgentBotGroupRecord[];
+  onOpenGroup(groupId: string): void;
+}
+
 export const ProjectTaskRow = memo(function Row({
   task,
   onSelect,
@@ -85,18 +96,58 @@ export const ProjectTaskRow = memo(function Row({
   );
 });
 
+/** 项目内的群聊行（docs/agent-bot-design.md §8.1）：沿用会话行的缩进、字号与悬停。 */
+function ProjectGroupRow({
+  group,
+  onOpenGroup,
+}: {
+  group: AgentBotGroupRecord;
+  onOpenGroup(groupId: string): void;
+}) {
+  const { intl } = useZCodeIntl();
+  return (
+    <div className="py-px">
+      <button
+        type="button"
+        onClick={() => onOpenGroup(group.id)}
+        className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg pr-3 pl-2.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring/30"
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <Users className="size-3.5 text-foreground-subtle" aria-hidden="true" />
+        </span>
+        <TaskTitleOverflowText
+          as="span"
+          className="text-ui-base text-foreground"
+          title={group.name}
+        >
+          {group.name}
+        </TaskTitleOverflowText>
+        {group.unread ? (
+          <span
+            role="img"
+            aria-label={intl.formatMessage({ id: "agentBot.unread" })}
+            className="size-1.5 shrink-0 rounded-full bg-icon-blue"
+          />
+        ) : null}
+      </button>
+    </div>
+  );
+}
+
 export function ProjectTaskRows({
   tasks,
   onSelect,
   refresh,
   kind = "project",
   showEmptyState = true,
+  groupChats,
 }: {
   showEmptyState?: boolean;
   kind?: "project" | "pinned" | "timeline" | "unread";
   tasks: ProjectTask[];
   onSelect: ProjectSidebarProps["onSelectTask"];
   refresh(): Promise<void>;
+  groupChats?: ProjectTaskRowsGroupChats;
 }) {
   const { intl, locale } = useZCodeIntl();
   const chronological = kind === "timeline" || kind === "unread";
@@ -107,9 +158,26 @@ export function ProjectTaskRows({
     () => [...tasks].sort((a, b) => compareProjectTaskRows(a, b, kind)),
     [tasks, kind],
   );
-  const visible =
-    kind === "pinned" ? (showAll ? ordered : ordered.slice(0, 20)) : ordered.slice(0, limit);
-  const hasMore = kind === "pinned" ? ordered.length > 20 : ordered.length > limit;
+  const groups = groupChats?.groups ?? EMPTY_GROUPS;
+  // 群聊没有运行态与置顶：按更新时间排进会话顺序，运行中的会话仍由上面的比较器置顶。
+  const rows = useMemo(() => {
+    if (!groups.length) return ordered;
+    const sorted = [...groups].sort((left, right) => right.updatedAt - left.updatedAt);
+    const merged: Array<ProjectTask | AgentBotGroupRecord> = [];
+    let index = 0;
+    for (const task of ordered) {
+      let next = sorted[index];
+      while (next && next.updatedAt >= task.updatedAt) {
+        merged.push(next);
+        index += 1;
+        next = sorted[index];
+      }
+      merged.push(task);
+    }
+    return [...merged, ...sorted.slice(index)];
+  }, [ordered, groups]);
+  const visible = kind === "pinned" ? (showAll ? rows : rows.slice(0, 20)) : rows.slice(0, limit);
+  const hasMore = kind === "pinned" ? rows.length > 20 : rows.length > limit;
   const headings = chronological
     ? timelineDateHeadings(
         visible.map((task) => task.updatedAt),
@@ -118,7 +186,7 @@ export function ProjectTaskRows({
       )
     : [];
   // 原因：逐行复用 TaskList 后，空数组不再挂载旧空态；列表 owner 统一展示一次。
-  if (!tasks.length)
+  if (!tasks.length && !groups.length)
     return kind === "pinned" || !showEmptyState ? null : (
       <div
         className="px-8.5 py-2 text-ui-base text-foreground-subtlest"
@@ -146,34 +214,38 @@ export function ProjectTaskRows({
           {intl.formatMessage({ id: "taskList.pinnedSection" })}
         </h3>
       ) : null}
-      {visible.map((task, index) => (
-        // 日期标题与行共用完整任务 key；跨日期段更新不能重挂载正在操作的任务行。
-        <Fragment
-          key={JSON.stringify([
-            task.hostId,
-            task.workspaceIdentity?.trim() || task.workspacePath,
-            task.taskId,
-          ])}
-        >
-          {headings[index] ? (
-            <h3
-              data-timeline-date-heading={headings[index].key}
-              className="px-2.5 pt-2 pb-1 text-ui-base font-medium text-foreground-subtle"
-            >
-              {intl.formatMessage({ id: headings[index].id }, headings[index].values)}
-            </h3>
-          ) : null}
-          <ProjectTaskRow
-            task={task}
-            onSelect={onSelect}
-            refresh={refresh}
-            variant={chronological ? "timeline" : "default"}
-            showFiles={kind === "pinned"}
-            // 按未读第一击会清未读并移除该行，第二击没有目标；该视图保留右键重命名。
-            renameOnDoubleClick={kind !== "unread"}
-          />
-        </Fragment>
-      ))}
+      {visible.map((row, index) =>
+        "taskId" in row ? (
+          // 日期标题与行共用完整任务 key；跨日期段更新不能重挂载正在操作的任务行。
+          <Fragment
+            key={JSON.stringify([
+              row.hostId,
+              row.workspaceIdentity?.trim() || row.workspacePath,
+              row.taskId,
+            ])}
+          >
+            {headings[index] ? (
+              <h3
+                data-timeline-date-heading={headings[index].key}
+                className="px-2.5 pt-2 pb-1 text-ui-base font-medium text-foreground-subtle"
+              >
+                {intl.formatMessage({ id: headings[index].id }, headings[index].values)}
+              </h3>
+            ) : null}
+            <ProjectTaskRow
+              task={row}
+              onSelect={onSelect}
+              refresh={refresh}
+              variant={chronological ? "timeline" : "default"}
+              showFiles={kind === "pinned"}
+              // 按未读第一击会清未读并移除该行，第二击没有目标；该视图保留右键重命名。
+              renameOnDoubleClick={kind !== "unread"}
+            />
+          </Fragment>
+        ) : groupChats ? (
+          <ProjectGroupRow key={row.id} group={row} onOpenGroup={groupChats.onOpenGroup} />
+        ) : null,
+      )}
       {hasMore ? (
         <Button
           data-task-list-show-more="true"

@@ -364,12 +364,25 @@ export interface ZCodeTaskMeta {
    * 但拿不到错误正文，用户会以为发送没有触发。这里把失败原因随 task meta 一起持久化。
    */
   lastError?: ZCodeTaskLastError;
+  /**
+   * 最后一次会话内容：最后一条用户可见文本消息的单行摘要与其创建时间。
+   *
+   * 供 Bot 侧栏等列表展示「上次会话说了什么、什么时候」。由 Host 同步会话快照时写入，
+   * 随 meta_json 持久化；旧数据没有此字段，下次同步自然回填。
+   */
+  lastMessage?: ZCodeTaskLastMessage;
   /** task 级历史修复状态，用于避免读 snapshot 时重复执行一次性迁移逻辑。 */
   repairState?: ZCodeTaskRepairState;
   /** 任务级文件改动摘要，仅用于列表/标题展示，真实回滚仍以 fileChanges 为准 */
   changeSummary?: ZCodeTaskChangeSummary;
   /** zcode-cli /goal 会话目标；null 表示已显式清空。 */
   target?: ZCodeTaskGoal | null;
+}
+export interface ZCodeTaskLastMessage {
+  /** 折叠空白后的单行消息正文，超长截断。 */
+  text: string;
+  /** 该消息的创建时间（epoch ms）。 */
+  at: number;
 }
 export interface ZCodeTaskRepairState {
   /** Claude 原生日志补齐历史 snapshot assistant 正文的修复版本。 */

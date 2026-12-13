@@ -66,6 +66,12 @@ import {
   type ChannelReplyHostRequest,
   type ChannelReplyResult,
 } from "@zcode/shared";
+import {
+  agentBotToolRequestSchema,
+  agentBotToolResponseSchema,
+  type AgentBotToolRequest,
+  type AgentBotToolResponse,
+} from "@zcode/shared";
 import { requestPluginReferenceCatalog } from "#src/zcode-agent/pluginReferenceCatalogRequest.js";
 import {
   localTtftFactsSchema,
@@ -1264,6 +1270,8 @@ interface CreateZCodeAgentServiceBaseOptions extends Omit<
   resolveAppControlService?: () => AppControlService | undefined;
   appControlSourceServerId?: string;
   channelReplyExecutor?: (request: ChannelReplyHostRequest) => Promise<ChannelReplyResult>;
+  /** send_to_bot 的 Host 执行器；发件的 bot 与会话按请求里的 sessionId 确定，模型不能自报身份。 */
+  agentBotToolExecutor?: (request: AgentBotToolRequest) => Promise<AgentBotToolResponse>;
   topicResourceExecutor?: (
     request: ZCodeTopicResourceReadParams &
       ZCodeAgentWorkspaceTarget & { trace?: ZCodeProtocolTrace },
@@ -3153,6 +3161,25 @@ export function createZCodeAgentService(
             client.respondError(request.id, {
               code: -32603,
               message: error instanceof Error ? error.message : "Channel reply failed",
+            }),
+          );
+          return;
+        }
+        if (request.method === zcodeProtocolMethods.agentBotTool) {
+          void (async () => {
+            const params = agentBotToolRequestSchema.parse(request.params);
+            if (!options?.agentBotToolExecutor) throw new Error("Agent bot tool unavailable");
+            const active = activeClientsByWorkspaceKey.get(resolveWorkspaceKey(workspace));
+            if (active?.client !== client)
+              throw new Error("Agent bot tool client is no longer active");
+            const result = agentBotToolResponseSchema.parse(
+              await options.agentBotToolExecutor(params),
+            );
+            await client.respond(request.id, result);
+          })().catch((error: unknown) =>
+            client.respondError(request.id, {
+              code: -32603,
+              message: error instanceof Error ? error.message : "Agent bot tool failed",
             }),
           );
           return;

@@ -233,6 +233,10 @@ export interface IZCodeTaskService {
     /** Bot/host 使用 v4 原生 createSession 建立 draft，再配置并发送。 */
     v4Create?: boolean;
     permissionScope?: "session";
+    /** ACP 会话后端（受控注册表 id）及其初始模型、思考程度；仅 v4Create 路径使用。 */
+    agentBackendId?: string;
+    agentBackendModelId?: string;
+    agentBackendThoughtLevel?: string;
   }): Promise<ZCodeTaskCreateResult>;
 
   readBotTopicSummaries?(params: {

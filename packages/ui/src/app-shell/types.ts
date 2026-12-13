@@ -212,7 +212,17 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "task-status" | "review";
+export type WorkspaceMainView =
+  | "chat"
+  | "automations"
+  | "plugin-store"
+  | "task-status"
+  | "review"
+  // Agent Bot 的四个主区视图（docs/agent-bot-design.md §8.3–§8.6）。
+  | "agent-bot-manage"
+  | "agent-bot-detail"
+  | "agent-bot-group"
+  | "agent-bot-settings";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -240,6 +250,17 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
    * 侧栏「审查」按钮按 ProjectSidebarNavigation 的可选 prop 语义整块隐藏。
    */
   handleOpenReview?: () => void;
+  /** Agent Bot 主视图入口（docs/agent-bot-design.md §8.3–§8.6）；详情、群聊与设置视图各自带目标 id。 */
+  agentBotDetailId: string | null;
+  agentBotGroupId: string | null;
+  /** 群聊当前话题；undefined 表示主聊天。 */
+  agentBotGroupThreadId?: string;
+  /** 设置视图的目标 Bot；null 表示新建。 */
+  agentBotSettingsId: string | null;
+  handleOpenAgentBotManage: () => void;
+  handleOpenAgentBotDetail: (botId: string) => void;
+  handleOpenAgentBotGroup: (groupId: string, threadId?: string) => void;
+  handleOpenAgentBotSettings: (botId: string | null) => void;
   workspaceShellZCodeState: WorkspaceShellZCodeState;
   theme: Theme;
   isMacFullscreen: boolean;

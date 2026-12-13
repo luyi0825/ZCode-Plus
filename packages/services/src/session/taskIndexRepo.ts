@@ -1179,6 +1179,7 @@ export class TaskIndexRepo {
         | "model"
         | "thoughtLevel"
         | "lastError"
+        | "lastMessage"
         | "target"
         | "migrationSource"
         | "cronAutomationId"

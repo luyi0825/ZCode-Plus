@@ -817,6 +817,22 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
       createUnsupportedHomeOnlyService<RootServices["feedbackService"]>("feedbackService"),
     settingsSyncService:
       createUnsupportedHomeOnlyService<RootServices["settingsSyncService"]>("settingsSyncService"),
+    agentBotRegistryService:
+      createUnsupportedHomeOnlyService<RootServices["agentBotRegistryService"]>(
+        "agentBotRegistryService",
+      ),
+    agentBotChatService:
+      createUnsupportedHomeOnlyService<RootServices["agentBotChatService"]>(
+        "agentBotChatService",
+      ),
+    agentBotGroupService:
+      createUnsupportedHomeOnlyService<RootServices["agentBotGroupService"]>(
+        "agentBotGroupService",
+      ),
+    agentBotMailService:
+      createUnsupportedHomeOnlyService<RootServices["agentBotMailService"]>(
+        "agentBotMailService",
+      ),
   };
 }
 

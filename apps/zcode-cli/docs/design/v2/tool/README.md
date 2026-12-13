@@ -195,6 +195,7 @@ L3 已经补齐两个运行时闭环：
 | ExitPlanMode | `ExitPlanMode` | 主智能体 | 提交计划、请求用户同意并退出 plan mode | 否 | 否 | 100000 chars |
 | TodoRead | `TodoRead` | 主智能体 | session todo 状态读取 | 是 | 是 | 100000 chars |
 | TodoWrite | `TodoWrite` | 主智能体 | session todo 状态替换 | 是，session-only | 否 | 100000 chars |
+| send_to_bot | `send_to_bot` | 连接了 Host 的内置后端会话（含 Agent Bot 会话） | 经 Host 给另一个 Agent Bot 投递邮件，可能唤醒对方 | 否 | 是 | 不落盘，4096 bytes 截断 |
 
 ## ZCode 的实现取向
 

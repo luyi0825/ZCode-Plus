@@ -43,6 +43,10 @@ import {
   ITaskGroupService,
   IRemoteProjectService,
   IPromptAttachmentTransferService,
+  IAgentBotRegistryService,
+  IAgentBotChatService,
+  IAgentBotGroupService,
+  IAgentBotMailService,
   type ServiceDescriptor,
   type IServiceAccessor,
 } from "@zcode/services";
@@ -56,6 +60,7 @@ import {
   createRemoteProjectService,
 } from "@zcode/services/node";
 import {
+  AGENT_BOT_STATE_CHANNEL,
   buildServerRemoteWorkspaceIdentity,
   remoteHostIdFromWorkspaceIdentity,
 } from "@zcode/shared";
@@ -104,6 +109,10 @@ export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
   ["outputStyleService", IOutputStyleService],
   ["settingsSyncService", ISettingsSyncService],
   ["promptAttachmentTransferService", IPromptAttachmentTransferService],
+  ["agentBotRegistryService", IAgentBotRegistryService],
+  ["agentBotChatService", IAgentBotChatService],
+  ["agentBotGroupService", IAgentBotGroupService],
+  ["agentBotMailService", IAgentBotMailService],
 ] as const satisfies readonly [keyof IServiceAccessor, ServiceDescriptor<unknown>][];
 
 const conversationShareLog = createServiceLogger("conversation-share");
@@ -247,7 +256,11 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     .register(
       IPromptAttachmentTransferService,
       params.connectionServices.promptAttachmentTransferService,
-    );
+    )
+    .register(IAgentBotRegistryService, params.connectionServices.agentBotRegistryService)
+    .register(IAgentBotChatService, params.connectionServices.agentBotChatService)
+    .register(IAgentBotGroupService, params.connectionServices.agentBotGroupService)
+    .register(IAgentBotMailService, params.connectionServices.agentBotMailService);
   // 新频道必须以握手能力为准；客户端总能生成 proxy，不能用对象存在性判断旧 Server 支持。
   if (params.virtualProjects) {
     if (
@@ -276,22 +289,23 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
   const controllerBroadcast = params.sourceServices?.getOptional(IBroadcastService);
   if (controllerGroups) services.register(ITaskGroupService, controllerGroups);
   if (controllerGroups && controllerBroadcast) {
+    // 归控制端 Host 所有的状态频道：服务在控制端，远端 attachment 下也要收到它们的变化。
+    const isControllerOwned = (channel: string) =>
+      channel === "state:task-groups" || channel === AGENT_BOT_STATE_CHANNEL;
     const remoteBroadcast = params.connectionServices.broadcastService;
     services.register(IBroadcastService, {
       send: (message) =>
-        (message.channel === "state:task-groups" ? controllerBroadcast : remoteBroadcast).send(
-          message,
-        ),
+        (isControllerOwned(message.channel) ? controllerBroadcast : remoteBroadcast).send(message),
       acquireClaim: (key) => remoteBroadcast.acquireClaim(key),
       commitClaim: (lease) => remoteBroadcast.commitClaim(lease),
       releaseClaim: (lease) => remoteBroadcast.releaseClaim(lease),
       tryClaim: (key) => remoteBroadcast.tryClaim(key),
       onMessage: (listener) => {
         const remote = remoteBroadcast.onMessage((event) => {
-          if (event.channel !== "state:task-groups") listener(event);
+          if (!isControllerOwned(event.channel)) listener(event);
         });
         const local = controllerBroadcast.onMessage((event) => {
-          if (event.channel === "state:task-groups") listener(event);
+          if (isControllerOwned(event.channel)) listener(event);
         });
         return {
           dispose: () => {

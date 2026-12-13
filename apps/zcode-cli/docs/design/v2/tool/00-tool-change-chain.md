@@ -48,6 +48,35 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
   `PostToolUseFailure:<ToolName> hook additional context:`。tool_result 字节、`is_error`、`ToolCallResult` 事件和 UI 不变
   （hooks.md「失败的定义」）。
 
+## send_to_bot：给另一个 Agent Bot 发邮件（2026-12-13）
+
+新增 deferred 内置工具 `send_to_bot`，供内置后端的 Agent Bot 会话给另一个 Bot 发协作邮件
+（产品规则见仓库根目录 `docs/agent-bot-design.md` §4.3、§7）。入参直接复用 `@zcode/shared` 的
+`agentBotToolSendInputSchema`（`to` / `type` / `subject` / `body`，strict），输出复用
+`agentBotToolResponseSchema`；CLI 只负责转交，不另写一份形状。
+
+```text
+模型输入 { to, type, subject, body }
+  -> handler：{ op: "send", sessionId: context.sessionId, input }
+  -> AgentBotToolPort.send -> zcodeProtocolMethods.agentBotTool
+  -> Host：agentBotToolRequestSchema 解析 -> 活跃 client 校验 -> agentBotToolExecutor 按会话确定发件方
+  -> agentBotToolResponseSchema；ok: false 由 handler 转成 ToolHandlerFailure，原因原文给模型
+```
+
+发件的 bot 与会话由 Host 按请求里的 `sessionId` 确定。该字段只由 handler 从
+`ToolExecutionContext.sessionId` 填入；入参 schema 是 strict 的，模型自带的同名字段会被判为输入错误，
+请求不会发出。端口 `AgentBotToolPort` 沿 `topicResourcePort` 的同一条装配链路透传
+（`ToolExecutionContext`、executor options/deps、`AgentRuntimeDeps`、app options），由协议服务端的
+`createProtocolAgentBotToolPort` 注入；独立 CLI、TUI 与 ACP 会话不注入，因此没有这个工具。
+
+只在 `includeAgentBotTool` 为真时注册：端口在场且不是 `subagent_child`。子代理会话没有绑定 bot 会话，
+Host 无法据此确定发件方。权限 `agent_bot.mail.send`、riskLevel low、无需审批、sideEffectScope network、
+非只读、并发安全。权限服务在渠道回复放行分支的同一位置按工具名与权限名放行：bot 会话以 plan 模式运行，
+对外投递的 network 副作用若落到 plan 闸门会被拒；显式的 `disallowedTools` 与项目 deny / ask 仍排在前面生效。
+searchHint 见 [19-tool-search.md](19-tool-search.md)。不进 `SORTED_PROVIDER_TOOL_NAMES`，按注册序排在
+`ReadTopicResource` 之后。测试覆盖注册开关、plan 模式下经真实 executor 的放行与转交、发件会话来源、
+伪造 `sessionId` 被拒、Host 拒绝与显式禁用（`tests/tool-contracts.test.ts`）。
+
 ## Skill 结果的工作流工具未激活提示（2026-11-21）
 
 只改 `Skill` 工具结果的模型可见文本，且只在一种情况下：会话的动态工作流 mode 为 onDemand、工具面尚未激活、

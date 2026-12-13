@@ -80,6 +80,7 @@ import type {
   ExecutionPort,
   BrowserControlPort,
   ExecutionShellSelection,
+  AgentBotToolPort,
   AutomationPort,
   OffPeakPort,
   TopicResourcePort,
@@ -471,6 +472,7 @@ export interface AgentRuntimeDeps {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
+  agentBotToolPort?: AgentBotToolPort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   contextSourcePort?: ContextSourcePort;
   eventSink?: SessionEventSink;

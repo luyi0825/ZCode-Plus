@@ -325,6 +325,7 @@ WebFetch/WebSearch/TodoWrite 转为常驻后保留 searchHint，但不参与关�
 | CronList      | list active cron jobs                                       |
 | CronDelete    | cancel a scheduled cron job                                 |
 | CronPauseSelf | pause the automation that triggered this run                |
+| send_to_bot   | send a mail to another Agent Bot                             |
 
 Native 发送常驻及已发现 deferred 的完整 schema，仅后者 deferLoading；其他工具只公告名称。
 目录变化才追加增删公告。关闭去掉 ToolSearch/DeferredToolCall/公告/字段，删除引用块，空结果替换为

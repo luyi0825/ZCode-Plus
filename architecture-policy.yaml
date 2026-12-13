@@ -287,6 +287,7 @@ modules:
       - services
       - shared
       - ui
+      - quick-access
       - conversation-workspace-target
       - web-remote-control-ui
       - remote-connection-flow
@@ -296,6 +297,8 @@ modules:
       - task-row-hover
       # 主导航挂 nav.primary 插槽组件（docs/plugins/extension-host.md §16.4）。
       - extension-slots
+      # 任务列表末尾挂「Bot 会话」区（docs/agent-bot-design.md §8.2）。
+      - ui-agent-bot
     publicEntrypoints:
       - packages/ui/src/project-sidebar/index.tsx
       - packages/ui/src/project-sidebar/contract.ts
@@ -1123,6 +1126,22 @@ modules:
       adapters: .
     owner: conversation
 
+  # agent-bot：按 docs/agent-bot-design.md §11 手写登记，不运行会写文件的 architecture:adopt
+  - id: agent-bot
+    roots:
+      - packages/services/src/agent-bot
+    managed: true
+    requires:
+      - services
+      - session
+      - shared
+    publicEntrypoints:
+      - packages/services/src/agent-bot/index.ts
+      - packages/services/src/agent-bot/contract.ts
+    layers:
+      adapters: .
+    owner: conversation
+
   # window-project-directory：由 architecture:adopt 登记
   - id: window-project-directory
     roots:
@@ -1924,6 +1943,19 @@ modules:
       ui: .
     owner: desktop
 
+  # ui-agent-bot：Agent Bot 界面（docs/agent-bot-design.md §8），手写登记
+  - id: ui-agent-bot
+    roots:
+      - packages/ui/src/agent-bot
+    managed: true
+    requires: [ ui, shared ]
+    publicEntrypoints:
+      - packages/ui/src/agent-bot/index.ts
+      - packages/ui/src/agent-bot/contract.ts
+    layers:
+      ui: .
+    owner: agent
+
   - id: resource-manager
     roots:
       - packages/ui/src/resource-manager
@@ -2245,7 +2277,21 @@ modules:
       contract: contract.ts
       domain: domain
       ui: .
-    layerOrder: [contract, domain, ui]
+    layerOrder: [ contract, domain, ui ]
+    owner: conversation
+  # quick-access：由 architecture:adopt 登记
+  - id: quick-access
+    roots:
+      - packages/ui/src/quick-access
+    managed: true
+    requires:
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/quick-access/index.ts
+      - packages/ui/src/quick-access/contract.ts
+    layers:
+      ui: .
     owner: conversation
 
 global:
@@ -2717,6 +2763,10 @@ exceptions:
     rule: unmanaged-new-file
     paths: [ packages/ui/src/lib/pluginIconSource.ts ]
     reason: 已准入的存量图标解析文件仅增加 Visualize 官方身份与本地 PNG 的映射（docs/builtin-plugin-icons.md）；不改变解析函数、受信任图片规则、状态归属或模块边界，不为其他 UI 文件开放例外。
+  - id: ui-relative-time-hook
+    rule: unmanaged-new-file
+    paths: [ packages/ui/src/lib/relativeTime.ts ]
+    reason: 相对时间 hook（「2 分钟前 / 昨天」）从 project-sidebar 提升到 ui 通用 lib，供项目管理行、已删除项目与 Agent Bot 侧栏共用（docs/agent-bot-design.md §8.2）；ui-agent-bot 只允许依赖 ui/shared，不能反向引用 project-sidebar 功能模块。单文件准入，不为 lib 其他新文件开口。
   - id: ui-loader-circle-existing-edit
     rule: unmanaged-new-file
     paths:
@@ -2921,3 +2971,21 @@ exceptions:
       - packages/ui/src/components/workflow-timeline/WorkflowTimelineTracks.tsx
       - packages/ui/src/components/workflow-timeline/timeline-frames.ts
     reason: 横向时间线的存量渲染件（站头自 WorkflowTimeline 拆出共用 / 带的脊柱层 SVG / 补全框纯几何），首次提交在 2026-09-21~2026-10-10（open source 与 v3.15.1 导入），晚于 newFilesEnforcedSince 豁免线而按新文件计；仍由 WorkflowTimeline / WorkflowTimelineFills 引用，读同一份 timeline-model，不新增 owner、协议或跨层导入；接管整个 ui 未受管模块不在本次范围内。
+  - id: agent-bot-send-to-bot-tool
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/contracts/src/tools/send-to-bot.ts
+      - apps/zcode-cli/packages/contracts/src/interfaces/agent-bot-tool.port.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/send-to-bot.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/agent-bot-tool-port.ts
+    reason: Agent Bot 发信工具 send_to_bot（docs/agent-bot-design.md §4.3，2026-12-13）：CLI 只把调用转交 Host 执行，入参与响应形状复用 shared 的 agent-bot schema，四个新文件分别落在既有的工具契约、端口、handler 与协议端口目录；不新增 owner 或模块契约，contracts / core / bootstrap 的模块边界不变，接管这几个目录不在本次范围内。
+  - id: agent-bot-shared-types-unmanaged-new-file
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/agent-bot.ts
+    reason: Agent Bot 共享类型（docs/agent-bot-design.md §5，2026-12-13）：zod schema 与类型的单源，供 services、client、desktop 与 ui 共用；与 bots.ts、subagents-types.ts 同处未受管 shared 模块，不新增 owner 或模块契约，接管 shared 不在本次范围内。
+  - id: agent-bot-settings-page-unmanaged-new-file
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/AgentBotSettingsSection.tsx
+    reason: Agent Bot 设置页（docs/agent-bot-design.md §8.3.1，2026-12-13）：只承载 Bot 功能总开关、新 Bot 默认后端与数据目录的只读展示，设置事实在 Host 侧 agent-bot 域，页面只经 useServices() 读写；与 settings 目录下其他分区同处未受管 ui 模块，不新增状态 owner 或模块边界，接管整个 settings 不在本次范围内。

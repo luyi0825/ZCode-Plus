@@ -42,7 +42,11 @@ type Props = Pick<
 > &
   Pick<
     ProjectSidebarProps,
-    "isDesktop" | "isWebRemoteControl" | "onCreateTask" | "onReconnectRemoteWorkspace"
+    | "isDesktop"
+    | "isWebRemoteControl"
+    | "onCreateTask"
+    | "onReconnectRemoteWorkspace"
+    | "onOpenAgentBotGroup"
   > & {
     service?: IProjectService;
     remoteService?: IRemoteProjectService;
@@ -66,6 +70,7 @@ export const ProjectSidebarNode = memo(
     isWebRemoteControl,
     onCreateTask,
     onReconnectRemoteWorkspace,
+    onOpenAgentBotGroup,
     onExpandedChange,
     onEdit,
     onViewFiles,
@@ -180,6 +185,7 @@ export const ProjectSidebarNode = memo(
             await refresh();
           })
         }
+        onOpenGroup={onOpenAgentBotGroup}
         onMove={(task) =>
           runProjectAction(async () => {
             if (!service) return;

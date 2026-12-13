@@ -203,6 +203,14 @@ export const ServiceChannels = {
   PluginUiAppTools: "plugin-ui-app-tools",
   /** Subagents 管理服务 */
   Subagents: "subagents",
+  /** Agent Bot 注册表：bot 的增删改查、人格读写与全局设置 */
+  AgentBotRegistry: "agent-bot/registry",
+  /** Agent Bot 会话管理 */
+  AgentBotChat: "agent-bot/chat",
+  /** Agent Bot 群聊管理 */
+  AgentBotGroup: "agent-bot/group",
+  /** Agent Bot 协作邮件 */
+  AgentBotMail: "agent-bot/mail",
   /** Commands 管理服务 */
   Commands: "commands",
   /** Hooks 管理服务 */

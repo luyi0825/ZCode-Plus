@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import { AGENT_BOT_AVATAR_FACES, type AgentBotAvatarFace } from "@zcode/shared";
 import {
   BASE_EXPRESSION,
   faceState,
@@ -42,7 +43,7 @@ export function agentColor(avatarIndex: number | undefined, name: string): strin
   ]!;
 }
 
-const EXPRESSIONS = ["pill", "happy", "sleepy", "focused", "sad", "confused"] as const;
+const EXPRESSIONS = AGENT_BOT_AVATAR_FACES;
 
 // 直接在 20 格内绘制参考眼型；共享左右起点，换脸时保持底部和视线位置。
 function Eyes() {
@@ -152,6 +153,7 @@ export function WorkflowAgentFace({
   result,
   color,
   outlineColor,
+  expression,
 }: {
   avatarIndex: number | undefined;
   className?: string;
@@ -163,6 +165,8 @@ export function WorkflowAgentFace({
   result?: AgentResult;
   color?: string;
   outlineColor?: string;
+  /** 指定表情时是静态头像（Bot 在设置里自选的形象），不再随运行状态换脸。 */
+  expression?: AgentBotAvatarFace;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const badgeResult = result ?? (showCompletionMark ? "completed" : undefined);
@@ -170,20 +174,27 @@ export function WorkflowAgentFace({
   useEffect(() => {
     const face = ref.current;
     if (!face) return;
+    if (expression) {
+      face.dataset.expression = expression;
+      face.dataset.motion = "idle";
+      face.style.removeProperty("--wf-face-x");
+      face.style.removeProperty("--wf-face-y");
+      return;
+    }
     if (!badgeResult && !motionPaused) return startFaceMotion(face, state);
     // 旧动画 cleanup 会写回旧表情；静止态必须在清理后恢复当前结果，避免结束后仍显示运行/等待脸。
     face.dataset.expression = BASE_EXPRESSION[state];
     face.dataset.motion = "idle";
     face.style.removeProperty("--wf-face-x");
     face.style.removeProperty("--wf-face-y");
-  }, [state, badgeResult, motionPaused]);
+  }, [state, badgeResult, motionPaused, expression]);
   const style = { "--wf-face-body": color ?? agentColor(avatarIndex, name) } as CSSProperties;
   return (
     <svg
       aria-hidden
       className={cn("wf-face overflow-visible", className)}
       data-face-state={state}
-      data-expression={BASE_EXPRESSION[state]}
+      data-expression={expression ?? BASE_EXPRESSION[state]}
       data-motion="idle"
       data-subagent-avatar
       ref={ref}
