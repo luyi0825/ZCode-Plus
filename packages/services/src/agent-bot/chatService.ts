@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import type { AgentBotChatKind, AgentBotChatRecord, AgentBotRecord } from "@zcode/shared";
+import type { ServiceLogger } from "#src/logger/serviceLogger.js";
+import type { IAgentBotChatService } from "./chatContract.js";
+import type { AgentBotStore } from "./store.js";
+import type { AgentBotWake } from "./wake.js";
+
+export const HOME_CHAT_ID = "home";
+
+/** 邮件与群聊服务共用的会话入口。 */
+export interface AgentBotChatSessionPort {
+  findByTaskId(taskId: string): Promise<AgentBotChatRecord | null>;
+  readChat(botId: string, chatId: string): Promise<AgentBotChatRecord>;
+  /** 目标会话还没有 task 时先创建；已有会话先确认它的模型选择可用。 */
+  ensureChatSession(bot: AgentBotRecord, chat: AgentBotChatRecord): Promise<AgentBotChatRecord>;
+  /** 成员入群时为它在群里登记一条会话。 */
+  insertChat(
+    bot: AgentBotRecord,
+    fields: {
+      id: string;
+      kind: AgentBotChatKind;
+      groupId: string | null;
+      /** 群会话绑定的话题；缺省为 null，表示主聊天。 */
+      groupThreadId?: string | null;
+      title: string;
+      unread: boolean;
+    },
+  ): Promise<AgentBotChatRecord>;
+}
+
+export interface AgentBotChatServiceOptions {
+  store: AgentBotStore;
+  wake: AgentBotWake;
+  readBot(botId: string): Promise<AgentBotRecord>;
+  requireEnabled(): Promise<void>;
+  changed(): Promise<void>;
+  logger: ServiceLogger;
+}
+
+/** 登记一条 chat 记录；会话要到第一次打开或被唤醒时才创建。 */
+export async function insertChatRecord(
+  store: AgentBotStore,
+  bot: AgentBotRecord,
+  fields: {
+    id: string;
+    kind: AgentBotChatKind;
+    groupId: string | null;
+    /** 群会话绑定的话题；缺省为 null，表示主聊天。 */
+    groupThreadId?: string | null;
+    title: string;
+    unread: boolean;
+  },
+): Promise<AgentBotChatRecord> {
+  const now = Date.now();
+  const chat: AgentBotChatRecord = {
+    id: fields.id,
+    botId: bot.id,
+    kind: fields.kind,
+    groupId: fields.groupId,
+    groupThreadId: fields.groupThreadId ?? null,
+    title: fields.title,
+    taskId: null,
+    workspacePath: store.homeDir(bot.id),
+    archived: false,
+    pinned: false,
+    unread: fields.unread,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await store.updateChats(bot.id, (chats) => [...chats, chat]);
+  return chat;
+}
+
+export function createAgentBotChatService(options: AgentBotChatServiceOptions): {
+  service: IAgentBotChatService;
+  sessions: AgentBotChatSessionPort;
+} {
+  // 打开会话与邮件唤醒可能同时到达，同一会话只允许建一次 task。
+  const creating = new Map<string, Promise<{ chat: AgentBotChatRecord; created: boolean }>>();
+
+  async function readChat(botId: string, chatId: string): Promise<AgentBotChatRecord> {
+    const chat = (await options.store.readChats(botId)).find((item) => item.id === chatId);
+    if (!chat) throw new Error(`agent-bot 会话不存在：${botId}/${chatId}`);
+    return chat;
+  }
+
+  async function patchChat(
+    botId: string,
+    chatId: string,
+    patch: Partial<Pick<AgentBotChatRecord, "title" | "archived" | "pinned" | "unread">>,
+  ): Promise<void> {
+    await options.store.updateChats(botId, (chats) =>
+      chats.map((chat) =>
+        chat.id === chatId ? { ...chat, ...patch, updatedAt: Date.now() } : chat,
+      ),
+    );
+    await options.changed();
+  }
+
+  /** 创建会话时把 chat 的工作目录对齐到 bot home；存量会话不迁移。 */
+  function ensureChatSession(
+    bot: AgentBotRecord,
+    chat: AgentBotChatRecord,
+  ): Promise<{ chat: AgentBotChatRecord; created: boolean }> {
+    // 已有会话先确认它还在（首条消息之前的会话在应用重启后会丢失，丢了就重新创建），
+    // 再确认它的模型选择可用（存量会话可能缺思考档位）；补不齐也不影响打开。
+    if (chat.taskId) {
+      return options.wake.hasSession({ bot, chat }).then((exists) =>
+        exists
+          ? options.wake
+              .repairSessionModelSelection({ bot, chat })
+              .then(() => ({ chat, created: false }))
+          : createSession(),
+      );
+    }
+    return createSession();
+
+    /** 主聊天的 id 在每个 bot 里都是 home，键必须带上 botId。 */
+    function createSession(): Promise<{ chat: AgentBotChatRecord; created: boolean }> {
+    const key = `${chat.botId}:${chat.id}`;
+    const pending = creating.get(key);
+    if (pending) return pending;
+    const creation = (async () => {
+      const fresh = { ...chat, workspacePath: options.store.homeDir(bot.id) };
+      const taskId = await options.wake.createSession({ bot, chat: fresh });
+      const chats = await options.store.updateChats(bot.id, (items) =>
+        items.map((item) =>
+          item.id === chat.id
+            ? { ...item, taskId, workspacePath: fresh.workspacePath, updatedAt: Date.now() }
+            : item,
+        ),
+      );
+      return {
+        chat: chats.find((item) => item.id === chat.id) ?? { ...fresh, taskId },
+        created: true,
+      };
+    })().finally(() => creating.delete(key));
+    creating.set(key, creation);
+    return creation;
+    }
+  }
+
+  async function findByTaskId(taskId: string): Promise<AgentBotChatRecord | null> {
+    for (const bot of await options.store.readBots()) {
+      const chat = (await options.store.readChats(bot.id)).find((item) => item.taskId === taskId);
+      if (chat) return chat;
+    }
+    return null;
+  }
+
+  async function insertChat(
+    bot: AgentBotRecord,
+    fields: Parameters<AgentBotChatSessionPort["insertChat"]>[1],
+  ): Promise<AgentBotChatRecord> {
+    const chat = await insertChatRecord(options.store, bot, fields);
+    await options.changed();
+    return chat;
+  }
+
+  const sessions: AgentBotChatSessionPort = {
+    findByTaskId,
+    readChat,
+    async ensureChatSession(bot, chat) {
+      return (await ensureChatSession(bot, chat)).chat;
+    },
+    insertChat,
+  };
+
+  const service: IAgentBotChatService = {
+    listChats: async (botId) => {
+      if (botId) return options.store.readChats(botId);
+      const bots = await options.store.readBots();
+      return (await Promise.all(bots.map((bot) => options.store.readChats(bot.id)))).flat();
+    },
+
+    async openChat(botId, chatId) {
+      await options.requireEnabled();
+      const [bot, chat] = await Promise.all([options.readBot(botId), readChat(botId, chatId)]);
+      await patchChat(botId, chatId, { unread: false });
+      // 只创建会话，不发开场消息：人格与规则由 harness 从 bot home 的 AGENTS.md 读入。
+      return (await ensureChatSession(bot, chat)).chat;
+    },
+
+    createChat: (botId, title) =>
+      options.readBot(botId).then((bot) =>
+        insertChat(bot, {
+          id: `chat-${randomUUID()}`,
+          kind: "normal",
+          groupId: null,
+          title: title?.trim() || "新会话",
+          unread: false,
+        }),
+      ),
+
+    archiveChat: (botId, chatId) => patchChat(botId, chatId, { archived: true }),
+
+    renameChat: (botId, chatId, title) => patchChat(botId, chatId, { title: title.trim() }),
+
+    setPinned: (botId, chatId, pinned) => patchChat(botId, chatId, { pinned }),
+
+    async markAllRead(botId) {
+      await options.store.updateChats(botId, (chats) =>
+        chats.map((chat) => (chat.unread ? { ...chat, unread: false } : chat)),
+      );
+      await options.changed();
+    },
+
+    async markUnread(botId) {
+      // 手动标未读落在最近一条未归档会话上，未读点才会回到 BOT 行。
+      const chats = await options.store.readChats(botId);
+      const target = chats
+        .filter((chat) => !chat.archived)
+        .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+      if (!target) return;
+      await options.store.updateChats(botId, (items) =>
+        items.map((item) =>
+          item.id === target.id ? { ...item, unread: true, updatedAt: Date.now() } : item,
+        ),
+      );
+      await options.changed();
+    },
+
+    findByTaskId,
+  };
+
+  return { service, sessions };
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "caseName": "agent-bot-settings-page",
+  "spec": "./test/e2e/agent-bot/agent-bot-settings-page.test.ts",
+  "fixtures": []
+}

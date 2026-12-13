@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "caseName": "agent-bot-settings-page",
+  "spec": "./test/e2e/agent-bot/agent-bot-settings-page.test.ts",
+  "providerRequestPolicy": "none",
+  "noProviderRequests": true,
+  "providerRequestReason": "仅验证设置导航顺序与「Bot」分区内容，不发起模型生成。",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/agent-bot/agent-bot-settings-page.json"
+  ],
+  "fileFixtures": [],
+  "requests": []
+}

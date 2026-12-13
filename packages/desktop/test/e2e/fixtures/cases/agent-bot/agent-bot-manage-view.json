@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "caseName": "agent-bot-manage-view",
+  "spec": "./test/e2e/agent-bot/agent-bot-manage-view.test.ts",
+  "providerRequestPolicy": "none",
+  "noProviderRequests": true,
+  "providerRequestReason": "仅验证侧栏入口、Bot 管理视图与返回导航，不发起模型生成。",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/agent-bot/agent-bot-manage-view.json"
+  ],
+  "fileFixtures": [],
+  "requests": []
+}

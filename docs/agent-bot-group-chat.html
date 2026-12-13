@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot 群聊 · 回复目标 / 模型 / 话题</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* 应用深色主题的真实取值（packages/ui/src/styles.css 的 theme-zai-dark） */
+    --bg: #161616;
+    --surface: rgba(255, 255, 255, 0.05);
+    --card: #2b2b2b;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --fg: #f5f5f5;
+    --fg-subtle: rgba(212, 212, 212, 0.64);
+    --primary: #ffffff;
+    --on-primary: #161616;
+    --icon-blue: #80beff;
+    --bubble-user: rgba(255, 255, 255, 0.08);
+    --mention-mix: #ffffff;
+    --menu: #242424;
+    --menu-hover: rgba(255, 255, 255, 0.07);
+    --hover: rgba(255, 255, 255, 0.06);
+    --selected: rgba(255, 255, 255, 0.09);
+    /* 以下三项只属于原型页，用来衬出主区边界 */
+    --page: #0d0d0d;
+    --bar-fg: #a3a3a3;
+    --bar-on: #f5f5f5;
+    --bar-active: #2b2b2b;
+
+    --col: 768px;
+    --pane: 1168px;
+    --gap-group: 16px;
+    --gap-stack: 4px;
+    --radius-bubble: 12px;
+    --radius-notch: 4px;
+    --fs-body: 14px;
+    --fs-name: 13px;
+    --fs-caption: 12px;
+    --lh-body: 1.6;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8f8f8;
+    --surface: rgba(13, 13, 13, 0.04);
+    --card: #ffffff;
+    --border: rgba(13, 13, 13, 0.1);
+    --border-strong: rgba(13, 13, 13, 0.26);
+    --fg: #171717;
+    --fg-subtle: rgba(23, 23, 23, 0.62);
+    --primary: #000000;
+    --on-primary: #ffffff;
+    --icon-blue: #0066dd;
+    --bubble-user: rgba(13, 13, 13, 0.05);
+    --mention-mix: #1a1a1a;
+    --menu: #ffffff;
+    --menu-hover: rgba(13, 13, 13, 0.06);
+    --hover: rgba(13, 13, 13, 0.05);
+    --selected: rgba(13, 13, 13, 0.07);
+    --page: #e4e4e4;
+    --bar-fg: #525252;
+    --bar-on: #171717;
+    --bar-active: #ffffff;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    background: var(--page);
+    color: var(--fg);
+    font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    font-size: var(--fs-body);
+    line-height: 1.5;
+  }
+
+  button { font-family: inherit; }
+
+  /* ---------- 原型页的工具条（不属于应用界面） ---------- */
+
+  .bar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 24px;
+    color: var(--bar-fg);
+    font-size: var(--fs-caption);
+    letter-spacing: 0.01em;
+  }
+
+  .bar h1 {
+    margin: 0;
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .seg button {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bar-fg);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .seg button[aria-pressed="true"] {
+    background: var(--bar-active);
+    color: var(--bar-on);
+  }
+
+  .seg button:focus-visible {
+    outline: 2px solid var(--icon-blue);
+    outline-offset: 1px;
+  }
+
+  .note { margin: 0 0 0 auto; }
+
+  .stage {
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    gap: 0;
+    min-height: 0;
+    padding: 0 24px 24px;
+  }
+
+  /* ---------- 侧栏（只画「群聊」区，演示话题） ---------- */
+
+  .side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 232px;
+    padding: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-right: 0;
+    font-size: var(--fs-body);
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .g-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border-radius: 6px;
+    padding: 2px 4px;
+  }
+
+  .g-row:hover { background: var(--hover); }
+
+  .g-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 28px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg);
+    font-size: var(--fs-body);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .g-main svg { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
+  .g-main .g-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .g-main .g-chevron { transition: transform 120ms var(--ease); }
+  .g-row[data-expanded="true"] .g-chevron { transform: rotate(90deg); }
+
+  .g-add {
+    display: none;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-subtle);
+    cursor: pointer;
+  }
+
+  .g-row:hover .g-add, .g-add:focus-visible { display: grid; }
+  .g-add:hover { background: var(--hover); color: var(--fg); }
+  .g-add svg { width: 14px; height: 14px; }
+
+  .thread {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 26px;
+    padding: 0 8px 0 34px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-subtle);
+    font-size: var(--fs-name);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .thread svg { flex: none; width: 13px; height: 13px; }
+  .thread span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .thread:hover { background: var(--hover); color: var(--fg); }
+  .thread[aria-current="page"] { background: var(--selected); color: var(--fg); }
+
+  /* ---------- 群聊视图 ---------- */
+
+  .pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    max-width: var(--pane);
+    height: min(740px, calc(100vh - 64px));
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .side { height: min(740px, calc(100vh - 64px)); }
+
+  .gv-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .gv-head > svg { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
+
+  .gv-name {
+    flex: none;
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .gv-thread {
+    flex: none;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+  }
+
+  .gv-members {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .gv-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+  }
+
+  /* 消息和输入框共用这一列，左右边缘对齐 */
+  .col {
+    width: 100%;
+    max-width: var(--col);
+    margin-inline: auto;
+  }
+
+  .msgs { margin: 0; padding: 0; list-style: none; }
+
+  .empty {
+    display: none;
+    padding: 48px 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-name);
+    text-align: center;
+  }
+
+  .m-sys {
+    margin-top: var(--gap-group);
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    text-align: center;
+  }
+
+  .m-user {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--gap-group);
+  }
+
+  .u-bubble {
+    max-width: 78%;
+    padding: 8px 12px;
+    border-radius: var(--radius-bubble);
+    border-top-right-radius: var(--radius-notch);
+    background: var(--bubble-user);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  /* Bot 的发言和 Bot 自己的会话一个画法：一行小头像加名字，下面直接是正文，不套气泡盒子 */
+  .m-bot { margin-top: 20px; }
+
+  .b-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+
+  .avatar { flex: none; width: 18px; height: 18px; }
+
+  .b-name { font-size: var(--fs-name); font-weight: 500; line-height: 18px; }
+
+  /* 正文缩进到名字的位置，和会话里的正文一样不设底色 */
+  .b-body {
+    padding-left: 24px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  /* 同一个人连着说的几句：你发的气泡贴在一起；Bot 的名字和头像只出一次 */
+  .m-user.is-stack { margin-top: var(--gap-stack); }
+  .m-bot.is-stack { margin-top: 8px; }
+  .m-bot.is-stack .b-head { display: none; }
+
+  /* 「回复的是哪一条」：只在中间隔着别的消息时出现的小字，最多两行 */
+  .q {
+    display: -webkit-box;
+    margin-bottom: 4px;
+    overflow: hidden;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* @ 成员：用该成员头像的颜色，和左边头像对得上 */
+  .mention {
+    color: color-mix(in oklab, var(--id) 72%, var(--mention-mix));
+    font-weight: 500;
+  }
+
+  .b-hint { display: none; }
+
+  /* ---------- 输入区：一个圆角盒子，里面上面是输入、下面是工具条 ---------- */
+
+  .gv-composer {
+    flex: none;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .composer-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+  }
+
+  .composer-box:focus-within { border-color: var(--border-strong); }
+
+  .gv-composer textarea {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    padding: 12px 12px 4px;
+    resize: none;
+    border: 0;
+    border-radius: 12px 12px 0 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    line-height: 1.625;
+  }
+
+  .gv-composer textarea::placeholder { color: var(--fg-subtle); }
+  .gv-composer textarea:focus-visible { outline: none; }
+
+  .c-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 8px;
+  }
+
+  .c-spacer { flex: 1; min-width: 0; }
+
+  .c-hint {
+    display: none;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  /* 回复目标 / 模型：同一种小按钮 */
+  .pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 26px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-subtle);
+    font-size: var(--fs-name);
+    cursor: pointer;
+  }
+
+  .pick:hover:not(:disabled) { background: var(--menu-hover); color: var(--fg); }
+  .pick:disabled { cursor: default; opacity: 0.45; }
+  .pick:focus-visible { outline: 2px solid var(--icon-blue); outline-offset: 1px; }
+  .pick .pick-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pick > svg { flex: none; width: 13px; height: 13px; }
+  .pick .avatar { width: 16px; height: 16px; }
+  .pick-prefix { flex: none; }
+
+  .send {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--on-primary);
+    cursor: pointer;
+  }
+
+  .send svg { width: 16px; height: 16px; }
+  .send:disabled { cursor: default; opacity: 0.5; }
+  .send:focus-visible { outline: 2px solid var(--icon-blue); outline-offset: 2px; }
+
+  /* 弹层：回复目标 / 模型共用 */
+  .pop-anchor { position: relative; flex: none; min-width: 0; }
+
+  .pop {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 10;
+    display: none;
+    min-width: 224px;
+    max-width: 320px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--menu);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .pop.is-open { display: block; }
+  .pop-anchor[data-align="end"] .pop { left: auto; right: 0; }
+
+  .pop-title {
+    padding: 6px 8px 4px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .pop-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 30px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg);
+    font-size: var(--fs-body);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .pop-item:hover { background: var(--menu-hover); }
+  .pop-item .avatar { width: 20px; height: 20px; }
+  .pop-item .pop-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pop-item .pop-check { flex: none; width: 14px; height: 14px; visibility: hidden; }
+  .pop-item[aria-checked="true"] .pop-check { visibility: visible; }
+  .pop-item .pop-sub { flex: none; color: var(--fg-subtle); font-size: var(--fs-caption); }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .m-user.is-new { animation: rise 140ms var(--ease); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m-user.is-new { animation: none; }
+  }
+
+  @media (max-width: 900px) {
+    .side { display: none; }
+  }
+
+  @media (max-width: 640px) {
+    .u-bubble { max-width: 88%; }
+    .pick .pick-prefix { display: none; }
+  }
+
+  /* ---------- 「现状」：按现有代码的样式复刻，用来对比 ---------- */
+
+  .stage[data-mode="before"] .msgs { display: flex; flex-direction: column; gap: 12px; }
+
+  .stage[data-mode="before"] .m-sys,
+  .stage[data-mode="before"] .m-user,
+  .stage[data-mode="before"] .m-bot { margin-top: 0; }
+
+  .stage[data-mode="before"] .m-sys { display: block; text-align: center; }
+
+  .stage[data-mode="before"] .u-bubble {
+    max-width: 576px;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-top-right-radius: var(--radius-bubble);
+    background: var(--card);
+  }
+
+  .stage[data-mode="before"] .m-bot { position: relative; padding-left: 30px; }
+
+  .stage[data-mode="before"] .avatar,
+  .stage[data-mode="before"] .m-bot.is-stack .avatar {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    width: 20px;
+    height: 20px;
+  }
+
+  .stage[data-mode="before"] .b-head,
+  .stage[data-mode="before"] .m-bot.is-stack .b-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    margin-bottom: 0;
+    font-size: var(--fs-caption);
+    line-height: 18px;
+  }
+
+  .stage[data-mode="before"] .b-name,
+  .stage[data-mode="before"] .m-bot.is-stack .b-name {
+    display: inline;
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .stage[data-mode="before"] .b-hint { display: inline; color: var(--fg-subtle); font-size: inherit; }
+  .stage[data-mode="before"] .b-body { padding-left: 0; line-height: var(--lh-body); }
+  .stage[data-mode="before"] .q { display: none; }
+  .stage[data-mode="before"] .mention { color: var(--icon-blue); font-weight: 400; }
+
+  /* 现状：输入框和发送键分离、底部一行说明，没有回复目标和模型 */
+  .stage[data-mode="before"] .composer-box { border: 0; border-radius: 0; background: transparent; }
+
+  .stage[data-mode="before"] .gv-composer textarea {
+    min-height: 64px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+  }
+
+  .stage[data-mode="before"] .c-row { padding: 8px 0 0; }
+  .stage[data-mode="before"] .c-hint { display: block; }
+  .stage[data-mode="before"] .pop-anchor,
+  .stage[data-mode="before"] .c-spacer { display: none; }
+  .stage[data-mode="before"] .send { border-radius: 8px; }
+  .stage[data-mode="before"] .gv-thread,
+  .stage[data-mode="before"] .g-chevron,
+  .stage[data-mode="before"] .g-add,
+  .stage[data-mode="before"] #threads { display: none; }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-users" viewBox="0 0 24 24">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+    <circle cx="9" cy="7" r="4"/>
+    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  </symbol>
+  <symbol id="i-up" viewBox="0 0 24 24">
+    <path d="m5 12 7-7 7 7"/>
+    <path d="M12 19V5"/>
+  </symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24">
+    <path d="m9 18 6-6-6-6"/>
+  </symbol>
+  <symbol id="i-down" viewBox="0 0 24 24">
+    <path d="m6 9 6 6 6-6"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24">
+    <path d="M12 5v14"/>
+    <path d="M5 12h14"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24">
+    <path d="M20 6 9 17l-5-5"/>
+  </symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+  </symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24">
+    <rect width="16" height="16" x="4" y="4" rx="2"/>
+    <rect width="6" height="6" x="9" y="9" rx="1"/>
+    <path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>
+  </symbol>
+</svg>
+
+<header class="bar">
+  <h1>Bot 群聊 · 回复目标 / 模型 / 话题</h1>
+  <div class="seg" role="group" aria-label="效果">
+    <button type="button" data-seg="mode" data-value="after" aria-pressed="true">改后</button>
+    <button type="button" data-seg="mode" data-value="before" aria-pressed="false">现状</button>
+  </div>
+  <div class="seg" role="group" aria-label="主题">
+    <button type="button" data-seg="theme" data-value="dark" aria-pressed="true">深色</button>
+    <button type="button" data-seg="theme" data-value="light" aria-pressed="false">浅色</button>
+  </div>
+  <p class="note">回复目标、模型、话题都可点；消息为示例内容</p>
+</header>
+
+<main class="stage" id="stage" data-mode="after">
+  <aside class="side" aria-label="侧栏群聊区（示意）">
+    <div class="side-head">群聊</div>
+    <div class="g-row" id="group-row" data-expanded="true">
+      <button type="button" class="g-main" id="group-toggle" aria-expanded="true" aria-label="展开或收起测试群的话题">
+        <svg class="g-chevron" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron"/></svg>
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-users"/></svg>
+        <span class="g-name">测试</span>
+      </button>
+      <button type="button" class="g-add" id="thread-add" aria-label="在测试中新建话题" title="新建话题">
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg>
+      </button>
+    </div>
+    <div id="threads">
+      <button type="button" class="thread" data-thread="home" aria-current="page">
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-msg"/></svg>
+        <span>主聊天</span>
+      </button>
+    </div>
+  </aside>
+
+  <section class="pane" id="pane" aria-label="群聊视图">
+    <header class="gv-head">
+      <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-users"/></svg>
+      <span class="gv-name">测试</span>
+      <span class="gv-thread" id="gv-thread">/ 主聊天</span>
+      <span class="gv-members">HROD运维工程师、研发工程师</span>
+    </header>
+
+    <div class="gv-scroll" id="scroll">
+      <div class="col">
+        <p class="empty" id="empty">新话题，全新开始。给群组发消息，@ 名称或 @everyone 提及 bot</p>
+        <ol class="msgs" id="msgs" aria-label="群消息">
+          <li class="m-user">
+            <div class="u-bubble"><span class="mention" style="--id:#5BC67A">@HROD运维工程师</span> 你好</div>
+          </li>
+          <li class="m-bot" style="--id:#5BC67A">
+            <div class="b-head">
+              <svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#5BC67A"/><g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.5 3.5) scale(0.5417)"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>
+              <span class="b-name">HROD运维工程师</span>
+              <span class="b-hint">回复「@HROD运维工程师 你好」</span>
+            </div>
+            <div class="b-body">有什么需要我协助的吗？比如线上报错排查、工单处理等，直接说就行。</div>
+          </li>
+
+          <li class="m-user">
+            <div class="u-bubble"><span class="mention" style="--id:#3C82F6">@研发工程师</span> 登录页提交后白屏，先排查原因</div>
+          </li>
+          <li class="m-user is-stack">
+            <div class="u-bubble"><span class="mention" style="--id:#5BC67A">@HROD运维工程师</span> 这单你来跟，修完后帮我验证一下</div>
+          </li>
+
+          <li class="m-bot" style="--id:#3C82F6">
+            <div class="b-head">
+              <svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="7" fill="#3C82F6"/><g fill="#ffffff"><path transform="translate(7 0)" d="M0 6 L4 8 V10 A2 2 0 0 1 0 10 Z"/><path transform="translate(13 0)" d="M0 8 L4 6 V10 A2 2 0 0 1 0 10 Z"/></g></svg>
+              <span class="b-name">研发工程师</span>
+              <span class="b-hint">回复「@研发工程师 登录页提交后白屏，先排查原因」</span>
+            </div>
+            <div class="b-body"><span class="q">回复 <span class="mention" style="--id:#3C82F6">@研发工程师</span>：登录页提交后白屏，先排查原因</span>已定位：提交接口返回 500 时页面没有兜底，直接崩了。修复已提交，<span class="mention" style="--id:#5BC67A">@HROD运维工程师</span> 可以验证了。</div>
+          </li>
+
+          <li class="m-bot" style="--id:#5BC67A">
+            <div class="b-head">
+              <svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#5BC67A"/><g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.5 3.5) scale(0.5417)"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>
+              <span class="b-name">HROD运维工程师</span>
+              <span class="b-hint">回复「@HROD运维工程师 这单你来跟，修完后帮我验证」</span>
+            </div>
+            <div class="b-body"><span class="q">回复 <span class="mention" style="--id:#5BC67A">@HROD运维工程师</span>：这单你来跟，修完后帮我验证一下</span>收到。已在预发环境验证通过，没有再出现白屏。</div>
+          </li>
+
+          <li class="m-sys">已暂停，回复以继续</li>
+        </ol>
+      </div>
+    </div>
+
+    <form class="gv-composer" id="composer">
+      <div class="col">
+        <div class="composer-box">
+          <textarea id="draft" rows="2" aria-label="给群组发消息，@ 提及 bot" placeholder="给群组发消息，@ 提及 bot"></textarea>
+          <div class="c-row">
+            <div class="pop-anchor">
+              <button type="button" class="pick" id="reply-trigger" aria-haspopup="menu" aria-expanded="false" title="谁来回复你的消息">
+                <span class="pick-prefix">回复：</span>
+                <span class="pick-value" id="reply-value">研发工程师</span>
+                <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-down"/></svg>
+              </button>
+              <div class="pop" id="reply-pop" role="menu" aria-label="谁来回复你的消息">
+                <div class="pop-title">谁来回复你的消息</div>
+                <div id="reply-options"></div>
+              </div>
+            </div>
+            <p class="c-hint">Enter 发送 · Shift+Enter 换行 · @ 成员即派活，成员可在群里接龙</p>
+            <div class="c-spacer"></div>
+            <div class="pop-anchor" data-align="end">
+              <button type="button" class="pick" id="model-trigger" aria-haspopup="menu" aria-expanded="false" title="修改回复目标的模型">
+                <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-cpu"/></svg>
+                <span class="pick-value" id="model-value">DeepSeek V4 Flash</span>
+                <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-down"/></svg>
+              </button>
+              <div class="pop" id="model-pop" role="menu" aria-label="选择模型">
+                <div class="pop-title" id="model-title">研发工程师的模型</div>
+                <div id="model-options"></div>
+              </div>
+            </div>
+            <button class="send" type="submit" aria-label="发送" disabled><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </form>
+  </section>
+</main>
+
+<script>
+  (function () {
+    var stage = document.getElementById("stage");
+    var root = document.documentElement;
+    var scroll = document.getElementById("scroll");
+    var list = document.getElementById("msgs");
+    var draft = document.getElementById("draft");
+    var send = document.querySelector(".send");
+    var COLORS = { "HROD运维工程师": "#5BC67A", "研发工程师": "#3C82F6" };
+    var MODELS = ["DeepSeek V4 Flash", "Kimi K2 Thinking", "GPT-5.2 Codex", "Claude Opus 4.6"];
+    // 每个成员各自的当前模型：模型选择器跟着回复目标走。
+    var botModels = { "研发工程师": "DeepSeek V4 Flash", "HROD运维工程师": "Kimi K2 Thinking" };
+    var replyTarget = "研发工程师"; // 或 "all" / "mentions"
+    var homeMessages = list.innerHTML;
+
+    function setSeg(name, value) {
+      var buttons = document.querySelectorAll('[data-seg="' + name + '"]');
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].setAttribute("aria-pressed", String(buttons[i].getAttribute("data-value") === value));
+      }
+      if (name === "mode") stage.setAttribute("data-mode", value);
+      else root.setAttribute("data-theme", value);
+    }
+
+    var toggles = document.querySelectorAll("[data-seg]");
+    for (var i = 0; i < toggles.length; i++) {
+      toggles[i].addEventListener("click", function (event) {
+        setSeg(event.currentTarget.getAttribute("data-seg"), event.currentTarget.getAttribute("data-value"));
+      });
+    }
+
+    // 地址栏写 #mode=before 或 #theme=light 可以直接打开某个状态，方便逐个状态核对。
+    var params = location.hash.slice(1).split("&");
+    for (var k = 0; k < params.length; k++) {
+      var pair = params[k].split("=");
+      if (pair[0] === "mode" || pair[0] === "theme") setSeg(pair[0], pair[1]);
+    }
+
+    function avatarSvg(name) {
+      if (name === "研发工程师") {
+        return '<svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="7" fill="#3C82F6"/><g fill="#ffffff"><path transform="translate(7 0)" d="M0 6 L4 8 V10 A2 2 0 0 1 0 10 Z"/><path transform="translate(13 0)" d="M0 8 L4 6 V10 A2 2 0 0 1 0 10 Z"/></g></svg>';
+      }
+      return '<svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#5BC67A"/><g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.5 3.5) scale(0.5417)"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>';
+    }
+
+    var checkSvg = '<svg class="pop-check" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-check"/></svg>';
+
+    // ---------- 弹层通用 ----------
+    var openPop = null;
+
+    function closePops() {
+      if (!openPop) return;
+      openPop.classList.remove("is-open");
+      var anchor = openPop.parentElement;
+      var trigger = anchor.querySelector(".pick");
+      if (trigger) trigger.setAttribute("aria-expanded", "false");
+      openPop = null;
+    }
+
+    function togglePop(pop) {
+      var wasOpen = openPop === pop;
+      closePops();
+      if (wasOpen) return;
+      pop.classList.add("is-open");
+      pop.parentElement.querySelector(".pick").setAttribute("aria-expanded", "true");
+      openPop = pop;
+    }
+
+    document.addEventListener("click", function (event) {
+      if (openPop && !openPop.parentElement.contains(event.target)) closePops();
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closePops();
+    });
+
+    // ---------- 回复目标 ----------
+    var replyTrigger = document.getElementById("reply-trigger");
+    var replyValue = document.getElementById("reply-value");
+    var replyOptions = document.getElementById("reply-options");
+    var modelTrigger = document.getElementById("model-trigger");
+    var modelValue = document.getElementById("model-value");
+    var modelOptions = document.getElementById("model-options");
+    var modelTitle = document.getElementById("model-title");
+
+    function replyLabel() {
+      if (replyTarget === "all") return "所有 bots";
+      if (replyTarget === "mentions") return "仅在被提及时";
+      return replyTarget;
+    }
+
+    function renderReply() {
+      replyValue.textContent = replyLabel();
+      var html = "";
+      var names = ["研发工程师", "HROD运维工程师"];
+      for (var i = 0; i < names.length; i++) {
+        var name = names[i];
+        html += '<button type="button" class="pop-item" role="menuitemradio" aria-checked="' + (replyTarget === name) + '" data-reply="' + name + '">'
+          + avatarSvg(name) + '<span class="pop-label">' + name + '</span>' + checkSvg + '</button>';
+      }
+      html += '<button type="button" class="pop-item" role="menuitemradio" aria-checked="' + (replyTarget === "all") + '" data-reply="all">'
+        + '<span class="pop-label">所有 bots</span>' + checkSvg + '</button>';
+      html += '<button type="button" class="pop-item" role="menuitemradio" aria-checked="' + (replyTarget === "mentions") + '" data-reply="mentions">'
+        + '<span class="pop-label">仅在被提及时</span>' + checkSvg + '</button>';
+      replyOptions.innerHTML = html;
+      // 模型只对「指定某一个 bot」有意义；全体或仅靠提及时没有单一目标，置灰。
+      var single = replyTarget !== "all" && replyTarget !== "mentions";
+      modelTrigger.disabled = !single;
+      modelTrigger.title = single ? "修改回复目标的模型" : "先在「回复」里指定一个 bot，才能改它的模型";
+      if (single) {
+        modelValue.textContent = botModels[replyTarget];
+        modelTitle.textContent = replyTarget + "的模型";
+      } else {
+        modelValue.textContent = "选择单个 bot 可改模型";
+      }
+    }
+
+    replyOptions.addEventListener("click", function (event) {
+      var item = event.target.closest("[data-reply]");
+      if (!item) return;
+      replyTarget = item.getAttribute("data-reply");
+      renderReply();
+      renderModels();
+      closePops();
+    });
+
+    replyTrigger.addEventListener("click", function () {
+      togglePop(document.getElementById("reply-pop"));
+    });
+
+    // ---------- 模型 ----------
+    function renderModels() {
+      if (replyTarget === "all" || replyTarget === "mentions") { modelOptions.innerHTML = ""; return; }
+      var html = "";
+      for (var i = 0; i < MODELS.length; i++) {
+        var model = MODELS[i];
+        html += '<button type="button" class="pop-item" role="menuitemradio" aria-checked="' + (botModels[replyTarget] === model) + '" data-model="' + model + '">'
+          + '<span class="pop-label">' + model + '</span>' + checkSvg + '</button>';
+      }
+      modelOptions.innerHTML = html;
+    }
+
+    modelOptions.addEventListener("click", function (event) {
+      var item = event.target.closest("[data-model]");
+      if (!item) return;
+      botModels[replyTarget] = item.getAttribute("data-model");
+      renderReply();
+      renderModels();
+      closePops();
+    });
+
+    modelTrigger.addEventListener("click", function () {
+      if (modelTrigger.disabled) return;
+      renderModels();
+      togglePop(document.getElementById("model-pop"));
+    });
+
+    // ---------- 话题 ----------
+    var threadsEl = document.getElementById("threads");
+    var empty = document.getElementById("empty");
+    var gvThread = document.getElementById("gv-thread");
+    var threadCount = 0;
+
+    function selectThread(button) {
+      var items = threadsEl.querySelectorAll(".thread");
+      for (var i = 0; i < items.length; i++) items[i].removeAttribute("aria-current");
+      button.setAttribute("aria-current", "page");
+      var name = button.querySelector("span").textContent;
+      gvThread.textContent = "/ " + name;
+      var isHome = button.getAttribute("data-thread") === "home";
+      // 演示：主聊天有示例消息，别的话题从空白开始。
+      list.innerHTML = isHome ? homeMessages : "";
+      empty.style.display = isHome ? "none" : "block";
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+
+    threadsEl.addEventListener("click", function (event) {
+      var button = event.target.closest(".thread");
+      if (button) selectThread(button);
+    });
+
+    document.getElementById("thread-add").addEventListener("click", function () {
+      threadCount += 1;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "thread";
+      button.setAttribute("data-thread", "t" + threadCount);
+      button.innerHTML = '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-msg"/></svg><span>新话题 ' + threadCount + '</span>';
+      threadsEl.appendChild(button);
+      document.getElementById("group-row").setAttribute("data-expanded", "true");
+      document.getElementById("group-toggle").setAttribute("aria-expanded", "true");
+      threadsEl.style.display = "";
+      selectThread(button);
+      draft.focus();
+    });
+
+    document.getElementById("group-toggle").addEventListener("click", function () {
+      var row = document.getElementById("group-row");
+      var expanded = row.getAttribute("data-expanded") === "true";
+      row.setAttribute("data-expanded", String(!expanded));
+      this.setAttribute("aria-expanded", String(!expanded));
+      threadsEl.style.display = expanded ? "none" : "";
+    });
+
+    // ---------- 发送 ----------
+    // @ 成员高亮成该成员的颜色；其余文字原样显示。
+    function fill(element, text) {
+      var parts = text.split(/(@[^\s@]+)/);
+      for (var j = 0; j < parts.length; j++) {
+        var color = j % 2 === 1 ? COLORS[parts[j].slice(1)] : undefined;
+        if (color) {
+          var span = document.createElement("span");
+          span.className = "mention";
+          span.style.setProperty("--id", color);
+          span.textContent = parts[j];
+          element.appendChild(span);
+        } else {
+          element.appendChild(document.createTextNode(parts[j]));
+        }
+      }
+    }
+
+    function syncSend() {
+      send.disabled = draft.value.trim() === "";
+    }
+
+    draft.addEventListener("input", syncSend);
+
+    draft.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        document.getElementById("composer").requestSubmit();
+      }
+    });
+
+    document.getElementById("composer").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var text = draft.value.trim();
+      if (!text) return;
+      empty.style.display = "none";
+      var item = document.createElement("li");
+      item.className = "m-user is-new";
+      var previous = list.lastElementChild;
+      if (previous && previous.classList.contains("m-user")) item.classList.add("is-stack");
+      var bubble = document.createElement("div");
+      bubble.className = "u-bubble";
+      // 指定了回复目标时，即使文本没写 @，这条消息也会派给它；文本保持用户原样，不自动补 @。
+      fill(bubble, text);
+      item.appendChild(bubble);
+      list.appendChild(item);
+      draft.value = "";
+      syncSend();
+      scroll.scrollTop = scroll.scrollHeight;
+    });
+
+    renderReply();
+    renderModels();
+  })();
+</script>
+</body>
+</html>

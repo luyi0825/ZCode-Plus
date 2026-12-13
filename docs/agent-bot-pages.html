@@ -1,0 +1,1670 @@
+<div id="agent-bot-mockup">
+<style>
+  [hidden] { display: none !important; }
+  #agent-bot-mockup {
+    --ab-bg: #161616;
+    --ab-panel: #202020;
+    --ab-card: #2b2b2b;
+    --ab-border: rgba(255, 255, 255, 0.1);
+    --ab-border-hover: rgba(255, 255, 255, 0.15);
+    --ab-hover: rgba(255, 255, 255, 0.05);
+    --ab-selected: rgba(255, 255, 255, 0.1);
+    --ab-surface: rgba(255, 255, 255, 0.05);
+    --ab-bubble: rgba(255, 255, 255, 0.08);
+    --ab-fg: #f5f5f5;
+    --ab-fg2: rgba(255, 255, 255, 0.6);
+    --ab-fg3: rgba(255, 255, 255, 0.35);
+    --ab-primary: #ffffff;
+    --ab-primary-fg: #000000;
+    --ab-secondary: #363636;
+    --ab-blue: #80beff;
+    --ab-green: #46bf72;
+    --ab-red: #ff5c5c;
+    --ab-yellow: #ff8a30;
+    font-family: "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    color: var(--ab-fg);
+    background: transparent;
+  }
+  #agent-bot-mockup * { box-sizing: border-box; }
+  .ab-app {
+    position: relative; height: 700px;
+    border: 1px solid var(--ab-border); border-radius: 12px;
+    background: var(--ab-bg); overflow: hidden; display: flex;
+  }
+  code, .ab-mono { font-family: Consolas, "Microsoft YaHei UI", monospace; }
+
+  /* ---- 侧栏 ---- */
+  .ab-sidebar {
+    width: 240px; flex: none; background: var(--ab-bg);
+    border-right: 1px solid var(--ab-border);
+    display: flex; flex-direction: column; padding: 10px 8px 12px;
+    overflow-y: auto;
+  }
+  .ab-nav { display: flex; flex-direction: column; gap: 2px; }
+  .ab-nav-item {
+    display: flex; align-items: center; gap: 8px;
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    color: var(--ab-fg2); border: none; background: none;
+    font: inherit; font-size: 14px; text-align: left; cursor: pointer; width: 100%;
+  }
+  .ab-nav-item:hover { background: var(--ab-hover); color: var(--ab-fg); }
+  .ab-nav-item.is-active { background: var(--ab-selected); color: var(--ab-fg); }
+  .ab-nav-item i, .ab-nav-item svg { width: 16px; height: 16px; flex: none; }
+  .ab-nav-new { margin-left: auto; font-size: 11px; color: var(--ab-blue); border: 1px solid var(--ab-blue); border-radius: 999px; padding: 0 6px; }
+  .ab-nav-badge { margin-left: auto; font-size: 11px; line-height: 18px; background: var(--ab-secondary); color: var(--ab-fg); border-radius: 999px; padding: 0 7px; }
+  .ab-sep { border-top: 1px solid var(--ab-border); margin: 10px 4px; }
+  .ab-side-head { display: flex; align-items: center; gap: 6px; padding: 2px 10px 6px; font-size: 12px; color: var(--ab-fg3); }
+  .ab-side-head .ab-spacer { flex: 1; }
+  .ab-side-btn { background: none; border: none; color: var(--ab-fg2); cursor: pointer; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: 6px; }
+  .ab-side-btn:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  .ab-side-btn + .ab-side-btn { margin-left: 2px; }
+  .ab-side-btn i, .ab-side-btn svg { width: 14px; height: 14px; }
+  .ab-side-project { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; border-radius: 8px; color: var(--ab-fg2); font-size: 13px; }
+  .ab-side-project:hover { background: var(--ab-hover); }
+  .ab-side-task {
+    display: flex; align-items: center; gap: 8px; height: 28px;
+    padding: 0 10px 0 30px; border-radius: 7px;
+    color: var(--ab-fg3); font-size: 12.5px; cursor: pointer;
+    overflow: hidden; white-space: nowrap;
+  }
+  .ab-side-task > span { overflow: hidden; text-overflow: ellipsis; }
+  .ab-side-task:hover { background: var(--ab-hover); color: var(--ab-fg2); }
+  .ab-side-task.is-active { background: var(--ab-selected); color: var(--ab-fg); }
+  .ab-side-task i, .ab-side-task svg { width: 13px; height: 13px; flex: none; }
+  .ab-side-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+  .ab-side-unread { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ab-blue); flex: none; }
+  .ab-side-bot {
+    display: flex; align-items: center; gap: 8px; height: 30px;
+    padding: 0 10px; border-radius: 8px; color: var(--ab-fg2);
+    font-size: 13px; cursor: pointer;
+  }
+  .ab-side-bot:hover { background: var(--ab-hover); color: var(--ab-fg); }
+  .ab-side-bot.is-active { background: var(--ab-selected); color: var(--ab-fg); }
+  .ab-side-bot .ab-chev { width: 13px; height: 13px; color: var(--ab-fg3); flex: none; }
+  .ab-side-newchat { display: inline-flex; color: var(--ab-fg3); }
+  .ab-side-newchat:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  .ab-side-extra { display: inline-flex; color: var(--ab-fg3); }
+  .ab-side-extra:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  #ab-side-bots.is-disabled { opacity: 0.5; }
+  .ab-popover-item.is-armed { color: var(--ab-red); }
+  .ab-popover-item.is-armed span { color: var(--ab-red); }
+  /* 侧栏会话列表（Orca 同款：头像 + 标题 + 时间 + 预览） */
+  .ab-session { display: flex; align-items: flex-start; gap: 9px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  .ab-session:hover { background: var(--ab-hover); }
+  .ab-session.is-active { background: var(--ab-selected); }
+  .ab-session-main { flex: 1; min-width: 0; }
+  .ab-session-top { display: flex; align-items: baseline; gap: 6px; }
+  .ab-session-title { font-size: 13px; color: var(--ab-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-session.is-active .ab-session-title { font-weight: 500; }
+  .ab-session-time { margin-left: auto; font-size: 11px; color: var(--ab-fg3); flex: none; }
+  .ab-session-snippet { font-size: 12px; color: var(--ab-fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  .ab-session .ab-avatar-xs { margin-top: 1px; }
+  /* 会话 tab 条（Orca 同款：主聊天/支线 tab + × + 新建） */
+  .ab-tabbar { display: flex; align-items: flex-end; gap: 2px; padding: 8px 10px 0; background: var(--ab-panel); border-bottom: 1px solid var(--ab-border); overflow-x: auto; flex: none; }
+  .ab-tabbar-item {
+    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 10px;
+    border-radius: 8px 8px 0 0; color: var(--ab-fg2); font-size: 12.5px; cursor: pointer;
+    border: 1px solid transparent; border-bottom: none; max-width: 210px; flex: none;
+  }
+  .ab-tabbar-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-tabbar-item:hover { background: var(--ab-hover); color: var(--ab-fg); }
+  .ab-tabbar-item.is-active { background: var(--ab-bg); color: var(--ab-fg); border-color: var(--ab-border); }
+  .ab-tabbar-item i, .ab-tabbar-item svg { width: 13px; height: 13px; flex: none; }
+  .ab-tabbar-pin { background: none; border: none; color: var(--ab-fg3); cursor: pointer; display: none; padding: 2px; border-radius: 4px; flex: none; }
+  .ab-tabbar-item:hover .ab-tabbar-pin { display: flex; }
+  .ab-tabbar-pin.is-pinned { display: flex; color: var(--ab-blue); }
+  .ab-tabbar-pin:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  .ab-tabbar-pin.is-pinned:hover { color: var(--ab-fg); }
+  .ab-tabbar-pin i, .ab-tabbar-pin svg { width: 12px; height: 12px; }
+  .ab-tabbar-close { background: none; border: none; color: var(--ab-fg3); cursor: pointer; display: flex; padding: 2px; border-radius: 4px; flex: none; }
+  .ab-tabbar-close:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  .ab-tabbar-close i, .ab-tabbar-close svg { width: 11px; height: 11px; }
+  .ab-tabbar-add { margin: 0 4px 3px 4px; width: 26px; height: 26px; border-radius: 7px; background: none; border: none; color: var(--ab-fg2); cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; }
+  .ab-tabbar-add:hover { background: var(--ab-hover); color: var(--ab-fg); }
+  .ab-tabbar-add i, .ab-tabbar-add svg { width: 14px; height: 14px; }
+  .ab-side-foot { margin-top: auto; border-top: 1px solid var(--ab-border); padding-top: 8px; }
+
+  /* ---- 新建任务菜单 ---- */
+  .ab-popover {
+    position: absolute; left: 244px; top: 224px; z-index: 50;
+    background: var(--ab-card); border: 1px solid var(--ab-border-hover);
+    border-radius: 10px; padding: 6px; min-width: 250px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .ab-popover-item {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: 13px;
+  }
+  .ab-popover-item:hover { background: var(--ab-hover); }
+  .ab-popover-item i, .ab-popover-item svg { width: 15px; height: 15px; flex: none; color: var(--ab-fg2); }
+  .ab-popover-item .ab-popover-hint { margin-left: auto; font-size: 11px; color: var(--ab-fg3); font-family: Consolas, monospace; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-popover-back { color: var(--ab-fg3); font-size: 12px; padding: 4px 10px 6px; cursor: pointer; display: flex; align-items: center; gap: 5px; border-radius: 7px; }
+  .ab-popover-back:hover { color: var(--ab-fg); background: var(--ab-hover); }
+  .ab-popover-back i, .ab-popover-back svg { width: 12px; height: 12px; }
+
+  /* ---- 主区 ---- */
+  .ab-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ab-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ab-header {
+    flex: none; height: 50px; display: flex; align-items: center; gap: 10px;
+    padding: 0 16px; background: var(--ab-panel); border-bottom: 1px solid var(--ab-border);
+  }
+  .ab-header-title { font-size: 16px; font-weight: 500; }
+  .ab-header-sub { font-size: 12px; color: var(--ab-fg2); margin-top: 2px; }
+  .ab-header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ab-content { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; }
+  .ab-section-head { display: flex; align-items: center; margin: 4px 0 10px; font-size: 13px; color: var(--ab-fg2); }
+  .ab-section-head:first-child { margin-top: 0; }
+  .ab-section-head .ab-btn { margin-left: auto; height: 26px; font-size: 12px; }
+
+  /* ---- 按钮 / 控件 ---- */
+  .ab-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    border: none; background: none; color: var(--ab-fg);
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .ab-btn i, .ab-btn svg { width: 16px; height: 16px; }
+  .ab-btn-primary { background: var(--ab-primary); color: var(--ab-primary-fg); }
+  .ab-btn-primary:hover { background: rgba(255, 255, 255, 0.8); }
+  .ab-btn-secondary { background: var(--ab-secondary); }
+  .ab-btn-secondary:hover { background: #404040; }
+  .ab-btn-ghost:hover { background: var(--ab-hover); }
+  .ab-btn-outline { border: 1px solid var(--ab-border); }
+  .ab-btn-outline:hover { background: rgba(43, 43, 43, 0.5); }
+  .ab-btn-danger { background: rgba(255, 92, 92, 0.12); color: var(--ab-red); }
+  .ab-btn.is-pinned { background: rgba(128, 190, 255, 0.12); color: var(--ab-blue); border-color: rgba(128, 190, 255, 0.4); }
+  .ab-bot-card.is-disabled { opacity: 0.55; }
+  .ab-side-bot.is-disabled, .ab-side-task.is-disabled { opacity: 0.55; }
+  .ab-bot-card .ab-switch { flex: none; }
+  .ab-icon-btn { width: 28px; height: 28px; padding: 0; justify-content: center; }
+
+  /* ---- 卡片 / 徽标 ---- */
+  .ab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-content: start; margin-bottom: 18px; }
+  .ab-bot-card {
+    border: 1px solid var(--ab-border); border-radius: 12px;
+    background: var(--ab-card); padding: 14px 16px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .ab-bot-card:hover { background: #303030; border-color: var(--ab-border-hover); }
+  .ab-bot-card.is-new { border-color: var(--ab-blue); }
+  .ab-avatar {
+    width: 32px; height: 32px; border-radius: 9px; flex: none;
+    display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .ab-avatar i, .ab-avatar svg { width: 17px; height: 17px; }
+  .ab-avatar-xs { width: 22px; height: 22px; border-radius: 6px; }
+  .ab-avatar-xs i, .ab-avatar-xs svg { width: 12px; height: 12px; }
+  .ab-avatar-stack { display: flex; }
+  .ab-avatar-stack .ab-avatar-xs { margin-left: -7px; border: 2px solid var(--ab-card); }
+  .ab-avatar-stack .ab-avatar-xs:first-child { margin-left: 0; }
+  .ab-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ab-chip {
+    font-size: 12px; border-radius: 6px; padding: 1px 8px;
+    background: var(--ab-surface); color: var(--ab-fg2);
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  }
+  .ab-chip i, .ab-chip svg { width: 12px; height: 12px; }
+  .ab-chip-mono { font-family: Consolas, monospace; font-size: 11px; }
+  .ab-chip-blue { color: var(--ab-blue); }
+  .ab-chip-green { color: var(--ab-green); }
+  .ab-chip-yellow { color: var(--ab-yellow); }
+  .ab-chip-red { color: var(--ab-red); }
+  .ab-chip-btn { cursor: pointer; border: 1px solid var(--ab-border); background: none; font: inherit; font-size: 12px; border-radius: 999px; padding: 3px 10px; color: var(--ab-fg2); }
+  .ab-chip-btn:hover { border-color: var(--ab-border-hover); color: var(--ab-fg); }
+  .ab-chip-btn.is-on { background: var(--ab-selected); color: var(--ab-fg); border-color: var(--ab-border-hover); }
+  .ab-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .ab-dot-run { background: var(--ab-green); }
+  .ab-dot-idle { background: var(--ab-fg3); }
+
+  /* ---- 卡片行内快速派活 ---- */
+  .ab-quick {
+    display: flex; align-items: center; gap: 6px;
+    background: #1d1f22; border: 1px solid var(--ab-border);
+    border-radius: 8px; padding: 4px 4px 4px 10px; cursor: default;
+  }
+  .ab-quick:focus-within { border-color: var(--ab-border-hover); }
+  .ab-quick-input {
+    flex: 1; min-width: 0; background: none; border: none; outline: none;
+    color: var(--ab-fg); font: inherit; font-size: 12.5px; height: 24px;
+  }
+  .ab-quick-input::placeholder { color: var(--ab-fg3); }
+  .ab-quick-send {
+    width: 24px; height: 24px; border-radius: 999px; border: none; cursor: pointer;
+    background: var(--ab-primary); color: var(--ab-primary-fg);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .ab-quick-send i, .ab-quick-send svg { width: 13px; height: 13px; }
+
+  /* ---- 分段页签 ---- */
+  .ab-tabs { display: inline-flex; align-items: center; gap: 1px; border-radius: 8px; padding: 2px; margin-bottom: 12px; }
+  .ab-tab-btn {
+    height: 28px; padding: 0 12px; border-radius: 6px; border: none; background: none;
+    font: inherit; font-size: 14px; color: var(--ab-fg3); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ab-tab-btn:hover { color: var(--ab-fg); }
+  .ab-tab-btn.is-active { background: var(--ab-selected); color: var(--ab-fg); font-weight: 500; }
+  .ab-tab-btn i, .ab-tab-btn svg { width: 14px; height: 14px; }
+  .ab-tab-count { font-size: 11px; background: var(--ab-secondary); border-radius: 999px; padding: 0 6px; color: var(--ab-fg2); }
+
+  /* ---- 列表行 ---- */
+  .ab-row {
+    display: flex; align-items: center; gap: 12px;
+    border: 1px solid transparent; border-radius: 12px;
+    padding: 10px 12px; margin-bottom: 4px; cursor: pointer;
+  }
+  .ab-row:hover { background: var(--ab-hover); }
+  .ab-row-unread { border-color: var(--ab-border); background: var(--ab-card); }
+  .ab-row-unread:hover { background: #303030; }
+  .ab-row-main { flex: 1; min-width: 0; }
+  .ab-row-title { font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ab-row-snippet { color: var(--ab-fg2); font-size: 13px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-row-side { color: var(--ab-fg3); font-size: 12px; flex: none; text-align: right; }
+  .ab-home-pin { font-size: 11px; color: var(--ab-blue); border: 1px solid rgba(128, 190, 255, 0.4); border-radius: 999px; padding: 0 7px; }
+  .ab-unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ab-blue); flex: none; }
+
+  /* ---- 会话视图 ---- */
+  .ab-chat-msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 0; display: flex; flex-direction: column; gap: 18px; }
+  .ab-msg-user-wrap { display: flex; flex-direction: column; align-items: flex-end; }
+  .ab-msg-user {
+    border: 1px solid var(--ab-border); background: var(--ab-bubble);
+    border-radius: 12px 12px 4px 12px; padding: 10px 14px;
+    font-size: 14px; line-height: 1.6; max-width: 36rem;
+  }
+  .ab-msg-assistant { font-size: 14px; line-height: 1.7; max-width: 46rem; }
+  .ab-msg-mail {
+    border: 1px solid var(--ab-border); border-left: 3px solid var(--ab-blue);
+    background: var(--ab-card); border-radius: 4px 12px 12px 12px;
+    padding: 10px 14px; max-width: 40rem; font-size: 14px; line-height: 1.6;
+  }
+  .ab-msg-meta { font-size: 12px; color: var(--ab-fg2); margin-bottom: 5px; display: flex; gap: 6px; align-items: center; }
+  .ab-msg-meta i, .ab-msg-meta svg { width: 12px; height: 12px; }
+  .ab-msg-bot { display: flex; gap: 10px; max-width: 46rem; }
+  .ab-msg-bot-body { min-width: 0; }
+  .ab-msg-bot-name { font-size: 12px; color: var(--ab-fg2); margin-bottom: 3px; display: flex; align-items: center; gap: 6px; }
+  .ab-msg-bot-text { font-size: 14px; line-height: 1.7; }
+  .ab-mention { color: var(--ab-blue); }
+  .ab-typing { color: var(--ab-fg3); font-size: 13px; }
+  .ab-composer-wrap { flex: none; padding: 4px 0 14px; position: relative; }
+  .ab-composer {
+    border: 0.5px solid var(--ab-border); background: var(--ab-card);
+    border-radius: 16px; padding: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 6px 18px rgba(0, 0, 0, 0.04);
+  }
+  .ab-composer:focus-within { border-color: var(--ab-border-hover); }
+  .ab-composer textarea {
+    width: 100%; background: none; border: none; resize: none; outline: none;
+    color: var(--ab-fg); font: inherit; font-size: 14px; min-height: 44px; max-height: 120px;
+  }
+  .ab-composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .ab-composer-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 24px; padding: 0 9px; border-radius: 6px;
+    background: var(--ab-surface); color: var(--ab-fg2); font-size: 12px;
+  }
+  .ab-composer-chip i, .ab-composer-chip svg { width: 12px; height: 12px; }
+  .ab-send {
+    margin-left: auto; width: 28px; height: 28px; border-radius: 9999px;
+    background: var(--ab-primary); color: var(--ab-primary-fg);
+    border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .ab-send i, .ab-send svg { width: 16px; height: 16px; }
+  .ab-composer-hint { color: var(--ab-fg3); font-size: 11px; margin-top: 6px; }
+  .ab-mention-picker {
+    position: absolute; left: 18px; bottom: 110px; z-index: 30;
+    background: var(--ab-card); border: 1px solid var(--ab-border-hover);
+    border-radius: 10px; padding: 6px; min-width: 220px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .ab-mention-item {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 13px;
+  }
+  .ab-mention-item:hover { background: var(--ab-hover); }
+
+  /* ---- 弹窗 / Toast ---- */
+  .ab-overlay {
+    position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 40;
+  }
+  .ab-dialog {
+    width: 480px; max-width: calc(100% - 40px); max-height: calc(100% - 56px);
+    overflow-y: auto; background: var(--ab-card); border: 1px solid var(--ab-border);
+    border-radius: 16px; padding: 18px;
+  }
+  .ab-dialog h2 { font-size: 16px; font-weight: 500; margin: 0 0 14px; display: flex; align-items: center; }
+  .ab-dialog-close { margin-left: auto; background: none; border: none; color: var(--ab-fg2); cursor: pointer; display: flex; padding: 4px; border-radius: 6px; }
+  .ab-dialog-close:hover { background: var(--ab-hover); color: var(--ab-fg); }
+  .ab-dialog-close i, .ab-dialog-close svg { width: 16px; height: 16px; }
+  .ab-field { margin-bottom: 12px; }
+  .ab-label { font-size: 12px; color: var(--ab-fg2); margin-bottom: 5px; display: block; }
+  .ab-input, .ab-select, .ab-textarea {
+    width: 100%; background: #2b2b2b; border: 1px solid var(--ab-border);
+    border-radius: 6px; color: var(--ab-fg); font: inherit; font-size: 14px;
+    padding: 7px 10px; outline: none;
+  }
+  .ab-input:focus, .ab-select:focus, .ab-textarea:focus { border-color: var(--ab-border-hover); }
+  .ab-textarea { min-height: 64px; resize: vertical; }
+  .ab-field-hint { font-size: 12px; color: var(--ab-fg2); margin-top: 5px; line-height: 1.5; }
+  .ab-field-err { font-size: 13px; color: var(--ab-red); margin-top: 5px; }
+  .ab-banner {
+    border-radius: 8px; padding: 9px 11px; font-size: 13px; line-height: 1.55;
+    display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px;
+  }
+  .ab-banner i, .ab-banner svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+  .ab-banner-info { background: rgba(128, 190, 255, 0.08); color: var(--ab-blue); border: 1px solid rgba(128, 190, 255, 0.3); }
+  .ab-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .ab-member-row {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--ab-border); border-radius: 9px;
+    padding: 8px 12px; margin-bottom: 6px; cursor: pointer;
+  }
+  .ab-member-row:hover { background: var(--ab-hover); }
+  .ab-member-row.is-on { border-color: var(--ab-blue); background: rgba(128, 190, 255, 0.07); }
+  .ab-switch-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ab-fg2); }
+  .ab-switch { position: relative; width: 34px; height: 20px; flex: none; }
+  .ab-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .ab-switch-track { position: absolute; inset: 0; background: var(--ab-secondary); border-radius: 999px; transition: background 0.15s; pointer-events: none; }
+  .ab-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: #cfd4da; border-radius: 50%; transition: transform 0.15s; }
+  .ab-switch input:checked + .ab-switch-track { background: var(--ab-green); }
+  .ab-switch input:checked + .ab-switch-track::after { transform: translateX(14px); }
+  /* ---- Bot 管理视图（右侧主区）：Bot 卡片网格 ---- */
+  #ab-view-manage .ab-header-title, #ab-view-manage .ab-header-actions .ab-btn { white-space: nowrap; }
+  .ab-side-btn.is-active { color: var(--ab-fg); background: var(--ab-selected); }
+  .ab-bot-card .ab-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ab-bot-card .ab-card-name { font-size: 14px; font-weight: 500; white-space: nowrap; }
+  .ab-bot-card .ab-card-head .ab-chip { white-space: nowrap; flex: none; }
+  .ab-bot-card .ab-card-side { font-size: 12px; color: var(--ab-fg3); }
+  .ab-bot-card .ab-card-purpose { font-size: 13px; color: var(--ab-fg2); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-card-settings { margin-left: auto; flex: none; }
+  /* ---- 新建 Bot / Bot 设置表单：名称与工作区并排，后端、模型、思考程度合为一组 ---- */
+  .ab-form-dialog { width: 600px; }
+  .ab-form-dialog .ab-input, .ab-form-dialog .ab-select, .ab-form-dialog .ab-textarea { background: var(--ab-bg); border-radius: 8px; }
+  .ab-form-dialog .ab-textarea { min-height: 76px; }
+  .ab-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ab-form-group { display: grid; grid-template-columns: 1.4fr 1fr 0.9fr; gap: 10px; padding: 12px; border: 1px solid var(--ab-border); border-radius: 10px; background: var(--ab-surface); }
+  .ab-form-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .ab-form-cell > span { font-size: 12px; color: var(--ab-fg2); }
+  .ab-label-opt { margin-left: 6px; color: var(--ab-fg3); font-size: 11px; }
+  .ab-manage-empty { font-size: 13px; color: var(--ab-fg3); padding: 8px 2px; grid-column: 1 / -1; }
+  /* ---- 设置弹窗：左侧菜单 + 右侧页面；「Bot」与「子智能体」同级 ---- */
+  .ab-settings-dialog { width: 720px; height: calc(100% - 56px); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .ab-settings-dialog h2 { padding: 16px 18px 12px; margin: 0; border-bottom: 1px solid var(--ab-border); }
+  .ab-settings-body { flex: 1; min-height: 0; display: flex; }
+  .ab-settings-nav { width: 200px; flex: none; padding: 8px; border-right: 1px solid var(--ab-border); overflow-y: auto; }
+  .ab-settings-page { flex: 1; min-width: 0; padding: 18px; overflow-y: auto; }
+  .ab-settings-page-title { font-size: 15px; font-weight: 500; margin-bottom: 12px; }
+  .ab-toast {
+    position: absolute; right: 16px; bottom: 16px; z-index: 60;
+    display: flex; align-items: flex-start; gap: 9px;
+    background: var(--ab-card); border: 1px solid var(--ab-border); border-radius: 16px;
+    padding: 12px 14px; font-size: 13px; max-width: 400px; line-height: 1.55;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .ab-toast i, .ab-toast svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+  .ab-toast-ok { color: var(--ab-green); }
+  .ab-toast-warn { color: var(--ab-yellow); }
+  .ab-content::-webkit-scrollbar, .ab-chat-msgs::-webkit-scrollbar, .ab-dialog::-webkit-scrollbar, .ab-sidebar::-webkit-scrollbar, .ab-settings-nav::-webkit-scrollbar, .ab-settings-page::-webkit-scrollbar { width: 14px; }
+  .ab-content::-webkit-scrollbar-thumb, .ab-chat-msgs::-webkit-scrollbar-thumb, .ab-dialog::-webkit-scrollbar-thumb, .ab-sidebar::-webkit-scrollbar-thumb, .ab-settings-nav::-webkit-scrollbar-thumb, .ab-settings-page::-webkit-scrollbar-thumb {
+    background: var(--ab-border); border-radius: 9999px; border: 3px solid transparent; background-clip: content-box;
+  }
+  @media (max-width: 640px) {
+    .ab-sidebar { width: 56px; padding: 10px 6px; }
+    .ab-sidebar .ab-nav-label, .ab-side-head span, .ab-side-project span, .ab-side-task span, .ab-side-bot span, .ab-nav-new, .ab-nav-badge { display: none; }
+    .ab-nav-item, .ab-side-project, .ab-side-bot { justify-content: center; }
+    .ab-side-task { padding-left: 10px; justify-content: center; }
+    .ab-popover { left: 60px; }
+    .ab-settings-nav { width: 136px; }
+    #ab-view-manage .ab-header-sub, .ab-manage-label { display: none; }
+    .ab-form-grid, .ab-form-group { grid-template-columns: 1fr; }
+  }
+</style>
+
+<div class="ab-app">
+  <aside class="ab-sidebar">
+    <nav class="ab-nav" aria-label="主导航">
+      <button type="button" class="ab-nav-item" data-nav="review"><i data-lucide="file-search" aria-hidden="true"></i><span class="ab-nav-label">审查中心</span></button>
+      <button type="button" class="ab-nav-item" data-nav="automations"><i data-lucide="calendar-clock" aria-hidden="true"></i><span class="ab-nav-label">自动化</span></button>
+      <button type="button" class="ab-nav-item" data-nav="tasks"><i data-lucide="list-checks" aria-hidden="true"></i><span class="ab-nav-label">任务状态</span></button>
+      <button type="button" class="ab-nav-item" data-nav="store"><i data-lucide="store" aria-hidden="true"></i><span class="ab-nav-label">插件商店</span></button>
+    </nav>
+    <div class="ab-sep"></div>
+    <div class="ab-side-head"><span>项目</span></div>
+    <div class="ab-side-project">
+      <i data-lucide="folder" aria-hidden="true"></i><span>ZCode</span><span class="ab-spacer"></span>
+      <button type="button" class="ab-side-btn" id="ab-add-task" data-tooltip="新建普通任务" aria-label="新建普通任务"><i data-lucide="plus" aria-hidden="true"></i></button>
+    </div>
+    <div id="ab-project-items"></div>
+    <div class="ab-side-project"><i data-lucide="folder" aria-hidden="true"></i><span>demo-app</span></div>
+    <div class="ab-sep"></div>
+    <div class="ab-side-head"><span>Bot 会话</span><span class="ab-spacer"></span><button type="button" class="ab-side-btn" id="ab-side-manage" data-tooltip="Bot 管理" aria-label="Bot 管理"><i data-lucide="sliders-horizontal" aria-hidden="true"></i></button></div>
+    <div id="ab-side-bots"></div>
+    <!-- 设置入口：真实应用走现有设置入口，原型里用侧栏底部的图标代替，只为能打开「设置 › Bot」 -->
+    <div class="ab-side-foot">
+      <button type="button" class="ab-nav-item" id="ab-open-settings" aria-label="设置" title="设置"><i data-lucide="settings" aria-hidden="true"></i><span class="ab-nav-label">设置</span></button>
+    </div>
+  </aside>
+
+  <main class="ab-main">
+    <!-- 视图：Bot 工作区（任务 / 会话 / 待答复） -->
+    <section id="ab-view-detail" class="ab-view">
+      <div class="ab-header">
+        <span id="ab-detail-avatar-slot"></span>
+        <div>
+          <div class="ab-header-title" id="ab-detail-name"></div>
+          <div class="ab-header-sub" id="ab-detail-purpose"></div>
+        </div>
+        <div class="ab-header-actions">
+          <button type="button" class="ab-btn ab-btn-primary" id="ab-btn-newchat"><i data-lucide="plus" aria-hidden="true"></i>新建会话</button>
+        </div>
+      </div>
+      <div class="ab-content">
+        <div class="ab-chips" id="ab-detail-chips" style="margin-bottom:12px"></div>
+        <div class="ab-tabs" role="tablist" aria-label="Bot 详情">
+          <button type="button" class="ab-tab-btn is-active" id="ab-tabbtn-tasks" role="tab" aria-selected="true" aria-controls="ab-tab-tasks"><i data-lucide="activity" aria-hidden="true"></i>任务<span class="ab-tab-count" id="ab-count-tasks">0</span></button>
+          <button type="button" class="ab-tab-btn" id="ab-tabbtn-chats" role="tab" aria-selected="false" aria-controls="ab-tab-chats"><i data-lucide="message-square" aria-hidden="true"></i>会话<span class="ab-tab-count" id="ab-count-chats">0</span></button>
+          <button type="button" class="ab-tab-btn" id="ab-tabbtn-asks" role="tab" aria-selected="false" aria-controls="ab-tab-asks"><i data-lucide="clock-3" aria-hidden="true"></i>待答复<span class="ab-tab-count" id="ab-count-asks">0</span></button>
+        </div>
+        <div id="ab-tab-tasks" role="tabpanel" aria-labelledby="ab-tabbtn-tasks"></div>
+        <div id="ab-tab-chats" role="tabpanel" aria-labelledby="ab-tabbtn-chats" hidden></div>
+        <div id="ab-tab-asks" role="tabpanel" aria-labelledby="ab-tabbtn-asks" hidden></div>
+      </div>
+    </section>
+
+    <!-- 视图：Bot 管理（右侧主区，列出全部 Bot 与群聊，可新建）；Bot 功能总开关在「设置 › Agent 能力 › Bot」 -->
+    <section id="ab-view-manage" class="ab-view" hidden>
+      <div class="ab-header">
+        <span class="ab-avatar" style="background:var(--ab-secondary)"><i data-lucide="sliders-horizontal" aria-hidden="true"></i></span>
+        <div>
+          <div class="ab-header-title">Bot 管理</div>
+          <div class="ab-header-sub">全部 Bot 与群聊</div>
+        </div>
+        <div class="ab-header-actions">
+          <button type="button" class="ab-btn ab-btn-outline" id="ab-manage-newgroup" aria-label="新建群聊" title="新建群聊"><i data-lucide="users" aria-hidden="true"></i><span class="ab-manage-label">新建群聊</span></button>
+          <button type="button" class="ab-btn ab-btn-primary" id="ab-manage-newbot" aria-label="新建 Bot" title="新建 Bot"><i data-lucide="plus" aria-hidden="true"></i><span class="ab-manage-label">新建 Bot</span></button>
+        </div>
+      </div>
+      <div class="ab-content">
+        <div class="ab-section-head"><span>Bot</span><span class="ab-tab-count" id="ab-manage-bot-count">0</span></div>
+        <div class="ab-grid" id="ab-manage-bots"></div>
+        <div class="ab-section-head"><span>群聊</span><span class="ab-tab-count" id="ab-manage-group-count">0</span></div>
+        <div id="ab-manage-groups"></div>
+      </div>
+    </section>
+
+    <!-- 视图 3：单聊 / 群聊会话（与普通会话同一容器） -->
+    <section id="ab-view-chat" class="ab-view" hidden>
+      <div class="ab-tabbar" id="ab-tabbar" hidden></div>
+      <div class="ab-content" style="display:flex;flex-direction:column;padding:0 18px">
+        <div class="ab-chat-msgs" id="ab-chat-msgs" aria-live="polite"></div>
+        <div class="ab-composer-wrap">
+          <div class="ab-mention-picker" id="ab-mention-picker" hidden></div>
+          <div class="ab-mention-picker" id="ab-model-menu" hidden></div>
+          <div class="ab-composer">
+            <textarea id="ab-chat-input" rows="2" placeholder="输入消息…"></textarea>
+            <div class="ab-composer-bar">
+              <span class="ab-composer-chip" id="ab-composer-backend-chip"><i data-lucide="cpu" aria-hidden="true"></i><span id="ab-composer-backend"></span></span>
+              <button type="button" class="ab-composer-chip" id="ab-composer-model-chip" style="cursor:pointer;border:none"><i data-lucide="sparkles" aria-hidden="true"></i><span id="ab-composer-model">GLM-5.4</span></button>
+              <button type="button" class="ab-send" id="ab-chat-send" aria-label="发送"><i data-lucide="arrow-up" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <div class="ab-composer-hint" id="ab-composer-hint">Enter 发送 · Shift+Enter 换行</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 树行 ⋯ 菜单（详情 / 删除） -->
+  <div class="ab-popover" id="ab-botmenu-popover" hidden></div>
+
+  <!-- 弹窗：新建 Bot / Bot 设置（共用表单；工作区可选，后端、模型、思考程度为一组） -->
+  <div class="ab-overlay" id="ab-overlay-create" hidden>
+    <div class="ab-dialog ab-form-dialog" role="dialog" aria-modal="true" aria-labelledby="ab-create-title">
+      <h2 id="ab-create-title"><span id="ab-create-title-text">新建 Bot</span><button type="button" class="ab-dialog-close" data-close="ab-overlay-create" aria-label="关闭"><i data-lucide="x" aria-hidden="true"></i></button></h2>
+      <div class="ab-form-grid">
+        <div class="ab-field">
+          <label class="ab-label" for="ab-create-name">名称</label>
+          <input class="ab-input" id="ab-create-name" placeholder="例如：研发工程师" />
+        </div>
+        <div class="ab-field">
+          <label class="ab-label" for="ab-create-workspace">工作区<span class="ab-label-opt">可选</span></label>
+          <select class="ab-select" id="ab-create-workspace">
+            <option value="">不绑定工作区</option>
+            <option value="D:\workspace\ZCode">D:\workspace\ZCode</option>
+            <option value="D:\workspace\demo-app">D:\workspace\demo-app</option>
+            <option value="C:\Users\LuYi\Documents\docs">C:\Users\LuYi\Documents\docs</option>
+          </select>
+        </div>
+      </div>
+      <div class="ab-field">
+        <label class="ab-label" for="ab-create-purpose">使命</label>
+        <textarea class="ab-textarea" id="ab-create-purpose" rows="3" placeholder="一句话说明它负责什么"></textarea>
+        <div class="ab-field-hint">写入 SOUL.md，可随时修改；未获你授权前 Bot 只读不写。</div>
+      </div>
+      <div class="ab-field">
+        <div class="ab-label">后端与模型</div>
+        <div class="ab-form-group">
+          <label class="ab-form-cell"><span>后端</span>
+            <select class="ab-select" id="ab-create-backend">
+              <option value="cli">ZCode CLI（内置）</option>
+              <option value="qoder">Qoder（ACP）</option>
+              <option value="claude-code">Claude Code（ACP）</option>
+              <option value="codex">Codex（ACP）</option>
+            </select>
+          </label>
+          <label class="ab-form-cell"><span>模型</span>
+            <select class="ab-select" id="ab-create-model">
+              <option>GLM-5.4</option>
+              <option>GLM-4.7</option>
+              <option>跟随后端默认</option>
+            </select>
+          </label>
+          <label class="ab-form-cell"><span>思考程度</span>
+            <select class="ab-select" id="ab-create-thought">
+              <option>低</option><option selected>中</option><option>高</option>
+            </select>
+          </label>
+        </div>
+        <div class="ab-field-hint">后端来自「设置 › 智能体」的受控注册表，并决定可选的模型与思考程度。</div>
+      </div>
+      <div class="ab-field">
+        <div class="ab-label">技能<span class="ab-label-opt">可选</span></div>
+        <div class="ab-chips" id="ab-create-skills"></div>
+        <div class="ab-field-hint">来自仓库与全局技能；Bot 专属技能放在 <code class="ab-mono">&lt;home&gt;/skills/</code>。</div>
+      </div>
+      <div class="ab-field-err" id="ab-create-err" hidden>名称必填。</div>
+      <div class="ab-dialog-foot">
+        <button type="button" class="ab-btn ab-btn-secondary" data-close="ab-overlay-create">取消</button>
+        <button type="button" class="ab-btn ab-btn-primary" id="ab-create-submit">创建 Bot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：新建群聊（Bot 域创建，可关联项目） -->
+  <div class="ab-overlay" id="ab-overlay-group" hidden>
+    <div class="ab-dialog" role="dialog" aria-modal="true" aria-labelledby="ab-group-title">
+      <h2 id="ab-group-title">新建群聊<button type="button" class="ab-dialog-close" data-close="ab-overlay-group" aria-label="关闭"><i data-lucide="x" aria-hidden="true"></i></button></h2>
+      <div class="ab-field">
+        <label class="ab-label" for="ab-group-name">群名称</label>
+        <input class="ab-input" id="ab-group-name" placeholder="例如：干活" />
+      </div>
+      <div class="ab-field">
+        <div class="ab-label">成员 Bot（可多选）</div>
+        <div id="ab-group-members"></div>
+        <div class="ab-field-hint">@提及成员即派活；成员各自保留独立会话上下文，群历史以归属引用注入；成员之间可在群里接龙协作。</div>
+      </div>
+      <div class="ab-field">
+        <label class="ab-label" for="ab-group-project">关联项目</label>
+        <select class="ab-select" id="ab-group-project">
+          <option value="zcode">ZCode（会话出现在其项目树）</option>
+          <option value="demo">demo-app（会话出现在其项目树）</option>
+          <option value="">不关联（仅在 Bot · 全部中可见）</option>
+        </select>
+        <div class="ab-field-hint">群聊在 Bot 域创建和管理；项目树里只是使用它的会话。</div>
+      </div>
+      <div class="ab-field-err" id="ab-group-err" hidden>群名称与至少 1 个成员必填。</div>
+      <div class="ab-dialog-foot">
+        <button type="button" class="ab-btn ab-btn-secondary" data-close="ab-overlay-group">取消</button>
+        <button type="button" class="ab-btn ab-btn-primary" id="ab-group-submit">创建群聊</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：设置。左侧菜单与真实设置同序，「Bot」紧跟「子智能体」且同级；本稿只演示 Bot 页 -->
+  <div class="ab-overlay" id="ab-overlay-bot-settings" hidden>
+    <div class="ab-dialog ab-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ab-bot-settings-title">
+      <h2 id="ab-bot-settings-title">设置<button type="button" class="ab-dialog-close" data-close="ab-overlay-bot-settings" aria-label="关闭"><i data-lucide="x" aria-hidden="true"></i></button></h2>
+      <div class="ab-settings-body">
+        <nav class="ab-settings-nav" id="ab-settings-nav" aria-label="设置导航"></nav>
+        <div class="ab-settings-page">
+          <div class="ab-settings-page-title">Bot</div>
+          <div class="ab-field">
+            <div class="ab-label">Bot 功能</div>
+            <label class="ab-switch-row">
+              <span class="ab-switch"><input type="checkbox" id="ab-global-enabled" checked /><span class="ab-switch-track"></span></span>
+              <span>关闭后所有 Bot 停止响应：不可唤醒、不可新建会话；会话记录保留</span>
+            </label>
+          </div>
+          <div class="ab-field">
+            <label class="ab-label" for="ab-global-backend">新 Bot 默认后端</label>
+            <select class="ab-select" id="ab-global-backend">
+              <option value="cli">ZCode CLI（内置会话运行时）</option>
+              <option value="qoder">Qoder（ACP）</option>
+              <option value="claude-code">Claude Code（ACP）</option>
+              <option value="codex">Codex（ACP）</option>
+            </select>
+            <div class="ab-field-hint">仅作为新建 Bot 的预选值，创建时可改。</div>
+          </div>
+          <div class="ab-field">
+            <div class="ab-label">数据目录</div>
+            <div class="ab-banner ab-banner-info">
+              <i data-lucide="folder" aria-hidden="true"></i>
+              <span>bot home 根目录 <code class="ab-mono" style="font-size:11px">&lt;dataBaseDir&gt;\agent-bots\</code>（只读展示）</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ab-toast" id="ab-toast" hidden></div>
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById("agent-bot-mockup");
+  if (!root) return;
+  function el(id) { return document.getElementById(id); }
+
+  var SKILLS = ["my-dev-standard", "architecture-governance", "agent-browser", "e2e-case-lifecycle", "code-review-ocr", "feishu"];
+  var PROJECT_WS = "D:\\workspace\\ZCode";
+
+  var bots = [
+    {
+      id: "dev", name: "研发工程师", color: "#4f8bff",
+      purpose: "负责 ZCode 仓库的功能开发、bug 修复与代码审查；改动前先更新 spec。",
+      backend: "cli", backendLabel: "ZCode CLI", workspace: "D:\\workspace\\ZCode",
+      status: "run", model: "GLM-5.4", enabled: true, isNew: false,
+      skills: ["my-dev-standard", "architecture-governance", "agent-browser"],
+      chats: [
+        {
+          id: "home", title: "Home Chat", pinned: true, time: "刚刚", unread: 1, ts: 50,
+          msgs: [
+            { role: "mail", meta: "来自 测试 · question", text: "worktree 合并回主分支后，测试基线会不会受影响？要不要整条重跑？" },
+            { role: "assistant", text: "已核对：本次合并只动了 §3.15/§3.16 的编号引用，测试基线不受影响。我会在 PR 描述里补充对齐说明。" },
+            { role: "user", text: "好，修复先停在待确认，等我过一遍再提交。" },
+            { role: "assistant", text: "收到，修复停在待确认，不会自动提交或推送。" }
+          ]
+        },
+        {
+          id: "c2", title: "评审问题修复", time: "1 小时前", unread: 0, ts: 30,
+          msgs: [
+            { role: "mail", meta: "来自 审查中心 · CR 问题", text: "P1：pullRequestService 在远程 workspace 场景漏传 workspaceIdentity。" },
+            { role: "assistant", text: "已定位：remoteResolution 分支少了 identity 透传。修复草稿已就绪，停在待确认。" }
+          ]
+        }
+      ],
+      asks: [
+        { id: "a1", type: "question", from: "你（owner）", subject: "§8.6 会话治理边界要不要并入 CR 设计稿？", state: "待回复", countdown: "剩余约 22 小时" }
+      ],
+      tasks: [
+        { title: "修复 pullRequestService 远程 identity 透传", state: "run", stateLabel: "运行中", source: "审查中心 · CR 问题", chatId: "c2" },
+        { title: "§8.6 会话治理边界并入 CR 设计稿", state: "review", stateLabel: "待确认", source: "你（owner）在 Home Chat", chatId: "home" },
+        { title: "worktree 合并冲突解决", state: "done", stateLabel: "已完成", source: "群聊「干活」@派活", groupId: "g1" }
+      ],
+      replyPool: [
+        "收到。我先复现确认根因，再动手改；产出会停在待确认等你过目。",
+        "明白。我先更新 spec 再改代码，改完跑 typecheck 和 lint。",
+        "好的，我顺着这条调用链查一下，稍后把结论发回这里。"
+      ]
+    },
+    {
+      id: "qa", name: "测试", color: "#46bf72",
+      purpose: "设计与执行测试用例、定位质量问题；失败必须给出可复现路径。",
+      backend: "qoder", backendLabel: "Qoder", workspace: "D:\\workspace\\ZCode",
+      status: "idle", model: "跟随后端默认", enabled: true, isNew: false,
+      skills: ["e2e-case-lifecycle", "agent-browser", "code-review-ocr"],
+      chats: [
+        {
+          id: "home", title: "Home Chat", pinned: true, time: "26 分钟前", unread: 2, ts: 40,
+          msgs: [
+            { role: "mail", meta: "来自 你（owner） · question · 待你答复", text: "merge-back 之后需要重跑整条测试基线吗？还是只跑受影响的包？" }
+          ]
+        }
+      ],
+      asks: [
+        { id: "a1", type: "question", from: "你（owner）", subject: "重跑范围：整条基线还是受影响包？", state: "待回复", countdown: "剩余约 23 小时" }
+      ],
+      tasks: [
+        { title: "夜间回归失败归因与复现", state: "run", stateLabel: "运行中", source: "自动化调度", chatId: "home" }
+      ],
+      replyPool: [
+        "收到，我先确认受影响范围，给出可复现路径。",
+        "明白，我按基线清单逐项跑，失败会附复现脚本。",
+        "好，测完我把结果与风险点汇总到这里。"
+      ]
+    },
+    {
+      id: "docs", name: "文档翻译", color: "#a37de2",
+      purpose: "把英文技术文档翻译成中文并保持术语一致；术语表优先，只改必要处。",
+      backend: "claude-code", backendLabel: "Claude Code", workspace: "C:\\Users\\LuYi\\Documents\\docs",
+      status: "idle", model: "跟随后端默认", enabled: true, isNew: false,
+      skills: [],
+      chats: [
+        {
+          id: "home", title: "Home Chat", pinned: true, time: "昨天", unread: 0, ts: 10,
+          msgs: [
+            { role: "user", text: "把 architecture-governance.md 翻译一下，术语按术语表。" },
+            { role: "assistant", text: "已完成初译，7 处术语待你确认，改动停在待确认。" }
+          ]
+        }
+      ],
+      asks: [],
+      tasks: [],
+      replyPool: ["收到，我先核对术语表再动笔。", "好，译稿只改必要处，停在待确认。"]
+    }
+  ];
+
+  var groups = [
+    {
+      id: "g1", name: "干活", members: ["dev", "qa"], time: "10 分钟前", unread: 1, ts: 45,
+      msgs: [
+        { role: "user", text: "@研发工程师 把 worktree 合并冲突解一下，产出停在待确认。" },
+        { role: "bot", botId: "dev", text: "收到，正在解 ai-merge 的冲突，先保 §3.15 的编号引用对齐。" },
+        { role: "bot", botId: "dev", text: "冲突已解。@测试 合并后建议跑一遍受影响包回归，你来确认范围？" },
+        { role: "bot", botId: "qa", text: "好的，跑 packages/services 和 packages/ui 的受影响用例，基线不整条重跑。" }
+      ]
+    }
+  ];
+
+  // 项目会话树：普通会话与群聊混排；已固定 Bot 的主会话动态派生
+  var projectItems = [
+    { kind: "task", title: "修复 workspaceIdentity 透传" },
+    { kind: "task", title: "升级 oxfmt 基线" },
+    { kind: "group", id: "g1" }
+  ];
+
+  var state = { view: "detail", botId: null, tab: "tasks", chatId: null, groupId: null, hiddenTabs: {}, expanded: {} };
+  var botEnabled = true;
+  function botById(id) { for (var i = 0; i < bots.length; i++) if (bots[i].id === id) return bots[i]; return null; }
+  function groupById(id) { for (var i = 0; i < groups.length; i++) if (groups[i].id === id) return groups[i]; return null; }
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function escMention(s) {
+    return esc(s).replace(/@([^\s@,，。;；！!？?:：]+)/g, '<span class="ab-mention">@$1</span>');
+  }
+  // lucide 图标内联表（lucide-static v0.469.0，settings 取自 lucide-react v1.17.0；均为 ISC License）：file:// 直接打开无需外部库
+  var AB_ICONS = {
+    "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
+    "arrow-up": '<path d="m5 12 7-7 7 7" /> <path d="M12 19V5" />',
+    "bot": '<path d="M12 8V4H8" /> <rect width="16" height="12" x="4" y="8" rx="2" /> <path d="M2 14h2" /> <path d="M20 14h2" /> <path d="M15 13v2" /> <path d="M9 13v2" />',
+    "calendar-clock": '<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5" /> <path d="M16 2v4" /> <path d="M8 2v4" /> <path d="M3 10h5" /> <path d="M17.5 17.5 16 16.3V14" /> <circle cx="16" cy="16" r="6" />',
+    "chevron-down": '<path d="m6 9 6 6 6-6" />',
+    "chevron-right": '<path d="m9 18 6-6-6-6" />',
+    "circle": '<circle cx="12" cy="12" r="10" />',
+    "circle-alert": '<circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" />',
+    "circle-check": '<circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" />',
+    "clock-3": '<circle cx="12" cy="12" r="10" /> <polyline points="12 6 12 12 16.5 12" />',
+    "cpu": '<rect width="16" height="16" x="4" y="4" rx="2" /> <rect width="6" height="6" x="9" y="9" rx="1" /> <path d="M15 2v2" /> <path d="M15 20v2" /> <path d="M2 15h2" /> <path d="M2 9h2" /> <path d="M20 15h2" /> <path d="M20 9h2" /> <path d="M9 2v2" /> <path d="M9 20v2" />',
+    "file-search": '<path d="M14 2v4a2 2 0 0 0 2 2h4" /> <path d="M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3" /> <path d="m9 18-1.5-1.5" /> <circle cx="5" cy="14" r="3" />',
+    "folder": '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />',
+    "home": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
+    "info": '<circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" />',
+    "list-checks": '<path d="m3 17 2 2 4-4" /> <path d="m3 7 2 2 4-4" /> <path d="M13 6h8" /> <path d="M13 12h8" /> <path d="M13 18h8" />',
+    "mail": '<rect width="20" height="16" x="2" y="4" rx="2" /> <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />',
+    "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />',
+    "more-horizontal": '<circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" />',
+    "pin": '<path d="M12 17v5" /> <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',
+    "plus": '<path d="M5 12h14" /> <path d="M12 5v14" />',
+    "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" />',
+    "sliders-horizontal": '<line x1="21" x2="14" y1="4" y2="4" /> <line x1="10" x2="3" y1="4" y2="4" /> <line x1="21" x2="12" y1="12" y2="12" /> <line x1="8" x2="3" y1="12" y2="12" /> <line x1="21" x2="16" y1="20" y2="20" /> <line x1="12" x2="3" y1="20" y2="20" /> <line x1="14" x2="14" y1="2" y2="6" /> <line x1="8" x2="8" y1="10" y2="14" /> <line x1="16" x2="16" y1="18" y2="22" />',
+    "sparkles": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /> <path d="M20 3v4" /> <path d="M22 5h-4" /> <path d="M4 17v2" /> <path d="M5 18H3" />',
+    "store": '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" /> <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /> <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" /> <path d="M2 7h20" /> <path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7" />',
+    "trash-2": '<path d="M3 6h18" /> <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /> <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /> <line x1="10" x2="10" y1="11" y2="17" /> <line x1="14" x2="14" y1="11" y2="17" />',
+    "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
+    "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <path d="M16 3.13a4 4 0 0 1 0 7.75" />',
+    "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />',
+    "x": '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />',
+  };
+  function icons() {
+    var nodes = root.querySelectorAll("i[data-lucide]");
+    Array.prototype.forEach.call(nodes, function (node) {
+      var inner = AB_ICONS[node.getAttribute("data-lucide")];
+      if (!inner) return;
+      node.outerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
+    });
+  }
+  var toastTimer = null;
+  function toast(kind, text) {
+    var t = el("ab-toast");
+    var iconName = kind === "err" ? "circle-alert" : kind === "warn" ? "triangle-alert" : "circle-check";
+    t.className = "ab-toast";
+    t.innerHTML = '<i data-lucide="' + iconName + '" class="ab-toast-' + kind + '" aria-hidden="true"></i><span>' + esc(text) + "</span>";
+    t.hidden = false;
+    icons();
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 4600);
+  }
+  function saveState() {
+    try {
+      if (window.zcode && typeof window.zcode.setWidgetState === "function") {
+        window.zcode.setWidgetState({ privateContent: JSON.stringify({ view: state.view, botId: state.botId, tab: state.tab }) }).catch(function () {});
+      }
+    } catch (e) { /* 状态保存失败可忽略 */ }
+  }
+  function avatarHtml(b, size) {
+    var cls = size === "xs" ? "ab-avatar ab-avatar-xs" : "ab-avatar";
+    return '<span class="' + cls + '" style="background:' + b.color + '"><i data-lucide="bot" aria-hidden="true"></i></span>';
+  }
+  function avatarStack(memberIds) {
+    return '<span class="ab-avatar-stack">' + memberIds.map(function (id) {
+      var b = botById(id);
+      return b ? avatarHtml(b, "xs") : "";
+    }).join("") + "</span>";
+  }
+  function backendChip(b) {
+    return b.backend === "cli"
+      ? '<span class="ab-chip"><i data-lucide="cpu" aria-hidden="true"></i>ZCode CLI</span>'
+      : '<span class="ab-chip"><i data-lucide="cpu" aria-hidden="true"></i>' + esc(b.backendLabel) + ' · ACP</span>';
+  }
+  function workspaceChip(b) {
+    // 工作区是可选项，未绑定时明确显示出来，而不是留一个空标签
+    var label = b.workspace || "未绑定工作区";
+    return '<span class="ab-chip ab-chip-mono"><i data-lucide="folder" aria-hidden="true"></i>' + esc(label) + "</span>";
+  }
+  function skillChips(skills) {
+    return skills.map(function (s) {
+      return '<span class="ab-chip"><i data-lucide="wrench" aria-hidden="true"></i>' + esc(s) + "</span>";
+    }).join("");
+  }
+  function unreadChats(b) { var n = 0; b.chats.forEach(function (c) { if (c.unread) n++; }); return n; }
+  function totalUnread() {
+    var n = 0;
+    bots.forEach(function (b) { n += unreadChats(b); });
+    groups.forEach(function (g) { if (g.unread) n++; });
+    return n;
+  }
+
+  function setView(name) {
+    state.view = name;
+    el("ab-view-detail").hidden = name !== "detail";
+    el("ab-view-chat").hidden = name !== "chat";
+    el("ab-view-manage").hidden = name !== "manage";
+    el("ab-side-manage").classList.toggle("is-active", name === "manage");
+    saveState();
+  }
+  function setTab(tab) {
+    state.tab = tab;
+    var map = { tasks: "ab-tab-tasks", chats: "ab-tab-chats", asks: "ab-tab-asks" };
+    ["tasks", "chats", "asks"].forEach(function (k) {
+      el("ab-tabbtn-" + k).classList.toggle("is-active", k === tab);
+      el("ab-tabbtn-" + k).setAttribute("aria-selected", k === tab ? "true" : "false");
+      el(map[k]).hidden = k !== tab;
+    });
+  }
+
+  // ---- 项目会话树（混排：普通 / 已固定 Bot 的主会话 / 群聊） ----
+  function renderProjectItems() {
+    var html = "";
+    projectItems.forEach(function (it) {
+      if (it.kind !== "task") return;
+      html += '<div class="ab-side-task" data-demo-task role="button" tabindex="0"><i data-lucide="message-square" aria-hidden="true"></i><span>' + esc(it.title) + "</span></div>";
+    });
+    projectItems.forEach(function (it) {
+      if (it.kind !== "group") return;
+      var g = groupById(it.id);
+      if (!g) return;
+      var gActive = state.view === "chat" && state.groupId === g.id;
+      html += '<div class="ab-side-task' + (gActive ? " is-active" : "") + '" data-treegroup="' + g.id + '" role="button" tabindex="0">' +
+        '<i data-lucide="users" aria-hidden="true"></i><span>' + esc(g.name) + " · 群聊</span>" +
+        (g.unread ? '<span class="ab-side-unread"></span>' : "") + "</div>";
+    });
+    el("ab-project-items").innerHTML = html;
+  }
+
+  // ---- 侧栏「Bot 会话」：先是 BOT（展开是它自己的会话），群聊独立分组不挂 bot 下 ----
+  function renderSideItems() {
+    var html = bots.map(function (b) {
+      var open = !!state.expanded[b.id];
+      var rows = "";
+      if (open) {
+        b.chats.forEach(function (c) {
+          var active = state.view === "chat" && !state.groupId && state.botId === b.id && state.chatId === c.id;
+          rows += '<div class="ab-side-task' + (active ? " is-active" : "") + '" data-sidechat-bot="' + b.id + '" data-sidechat="' + c.id + '" role="button" tabindex="0">' +
+            '<i data-lucide="' + (c.pinned ? "home" : "message-square") + '" aria-hidden="true"></i><span>' + esc(c.title) + "</span>" +
+            (c.unread ? '<span class="ab-side-unread"></span>' : "") + "</div>";
+        });
+      }
+      var collapsedUnread = !open && (unreadChats(b) > 0 || b.chats[0].unread);
+      return '<div class="ab-side-bot' + (open ? " is-open" : "") + '" data-sidebot="' + b.id + '" role="button" tabindex="0">' +
+        '<i data-lucide="' + (open ? "chevron-down" : "chevron-right") + '" aria-hidden="true" class="ab-chev"></i>' +
+        '<span class="ab-side-dot" style="background:' + b.color + '"></span><span>' + esc(b.name) + "</span>" +
+        '<button type="button" class="ab-side-btn ab-side-newchat" data-newchat="' + b.id + '" aria-label="新建会话"><i data-lucide="plus" aria-hidden="true"></i></button>' +
+        '<button type="button" class="ab-side-btn ab-side-extra" data-botmenu="' + b.id + '" aria-label="更多操作"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>' +
+        (collapsedUnread ? '<span class="ab-side-unread"></span>' : "") + "</div>" + rows;
+    }).join("");
+    // 群聊独立分组：组头可展开/收起，组头「+」新建群聊；子条目 = 所有群聊
+    var gOpen = state.expanded.__groups !== false;
+    var gRows = "";
+    if (gOpen) {
+      gRows = groups.map(function (g) {
+        var active = state.view === "chat" && state.groupId === g.id;
+        return '<div class="ab-side-task' + (active ? " is-active" : "") + '" data-sidegroup="' + g.id + '" role="button" tabindex="0">' +
+          '<i data-lucide="users" aria-hidden="true"></i><span>' + esc(g.name) + "</span>" +
+          (g.unread ? '<span class="ab-side-unread"></span>' : "") + "</div>";
+      }).join("");
+    }
+    var gUnread = groups.some(function (g) { return g.unread > 0; });
+    html += '<div class="ab-side-bot' + (gOpen ? " is-open" : "") + '" data-sidegroups-toggle="1" role="button" tabindex="0">' +
+      '<i data-lucide="' + (gOpen ? "chevron-down" : "chevron-right") + '" aria-hidden="true" class="ab-chev"></i>' +
+      '<i data-lucide="users" aria-hidden="true"></i><span>群聊</span>' +
+      '<button type="button" class="ab-side-btn ab-side-newchat" data-newgroup="1" aria-label="新建群聊"><i data-lucide="plus" aria-hidden="true"></i></button>' +
+      (!gOpen && gUnread ? '<span class="ab-side-unread"></span>' : "") + "</div>" + gRows;
+    el("ab-side-bots").innerHTML = html;
+    el("ab-side-bots").classList.toggle("is-disabled", !botEnabled);
+    icons();
+  }
+  // ---- 会话 tab 条（钉住的会话固定在最前） ----
+  function renderTabbar(b, activeChatId) {
+    var bar = el("ab-tabbar");
+    var hidden = state.hiddenTabs[b.id] || [];
+    var tabs = b.chats.filter(function (c) { return hidden.indexOf(c.id) < 0; });
+    var pinnedTabs = tabs.filter(function (c) { return c.pinned; });
+    tabs = pinnedTabs.concat(tabs.filter(function (c) { return !c.pinned; }));
+    bar.innerHTML = tabs.map(function (c) {
+      var active = c.id === activeChatId;
+      return '<div class="ab-tabbar-item' + (active ? " is-active" : "") + '" data-tabchat="' + c.id + '" role="button" tabindex="0">' +
+        '<button type="button" class="ab-tabbar-pin' + (c.pinned ? " is-pinned" : "") + '" data-tabpin="' + c.id + '" aria-label="' + (c.pinned ? "取消固定" : "固定会话") + '"><i data-lucide="pin" aria-hidden="true"></i></button>' +
+        '<span>' + esc(c.title) + "</span>" +
+        '<button type="button" class="ab-tabbar-close" data-tabclose="' + c.id + '" aria-label="关闭标签"><i data-lucide="x" aria-hidden="true"></i></button></div>';
+    }).join("") +
+    '<button type="button" class="ab-tabbar-add" data-tabnew="1" aria-label="新建会话"><i data-lucide="plus" aria-hidden="true"></i></button>';
+    bar.hidden = tabs.length === 0;
+    icons();
+  }
+  function toggleTabPin(chatId) {
+    var b = botById(state.botId);
+    if (!b) return;
+    var c = findChat(b, chatId);
+    if (!c) return;
+    c.pinned = !c.pinned;
+    renderTabbar(b, state.chatId);
+    renderSideItems();
+    toast("ok", c.pinned ? "已固定「" + c.title + "」：始终保持在 tab 条最前。" : "已取消固定「" + c.title + "」。");
+  }
+  function closeTab(b, chatId) {
+    if (!state.hiddenTabs[b.id]) state.hiddenTabs[b.id] = [];
+    if (state.hiddenTabs[b.id].indexOf(chatId) < 0) state.hiddenTabs[b.id].push(chatId);
+    var rest = b.chats.filter(function (c) { return state.hiddenTabs[b.id].indexOf(c.id) < 0; });
+    if (state.chatId === chatId && state.view === "chat") {
+      if (rest.length) { openChat(rest[0].id); return; }
+      openDetail(b.id);
+      return;
+    }
+    renderTabbar(b, state.chatId);
+  }
+
+  function renderList() {
+    renderProjectItems();
+    renderSideItems();
+    if (state.view === "manage") renderManageLists();
+    icons();
+  }
+
+  function openDetail(botId) {
+    var b = botById(botId);
+    if (!b) return;
+    state.botId = botId;
+    el("ab-tabbar").hidden = true;
+    el("ab-detail-name").textContent = b.name;
+    el("ab-detail-purpose").textContent = b.purpose;
+    el("ab-detail-avatar-slot").innerHTML = avatarHtml(b);
+    el("ab-detail-chips").innerHTML =
+      backendChip(b) + workspaceChip(b) +
+      '<span class="ab-chip"><i data-lucide="sparkles" aria-hidden="true"></i>' + esc(b.model) + "</span>" +
+      skillChips(b.skills);
+    el("ab-count-tasks").textContent = String(b.tasks.filter(function (t) { return t.state !== "done"; }).length);
+    el("ab-count-chats").textContent = String(b.chats.length + groups.filter(function (g) { return g.members.indexOf(b.id) >= 0; }).length);
+    el("ab-count-asks").textContent = String(b.asks.filter(function (a) { return a.state === "待回复"; }).length);
+    renderTasks(b); renderBotChats(b); renderAsks(b);
+    setTab(["tasks", "chats", "asks"].indexOf(state.tab) >= 0 ? state.tab : "tasks");
+    setView("detail");
+    renderList();
+    icons();
+    saveState();
+  }
+  function renderBotChats(b) {
+    var myGroups = groups.filter(function (g) { return g.members.indexOf(b.id) >= 0; });
+    el("ab-tab-chats").innerHTML =
+      '<div style="margin-bottom:8px;display:flex;align-items:center;gap:10px">' +
+      '<button type="button" class="ab-btn ab-btn-outline" data-newchat="' + b.id + '"><i data-lucide="plus" aria-hidden="true"></i>新建会话</button>' +
+      '<span style="font-size:12px;color:var(--ab-fg3)">新会话默认不关联项目；主会话自动归属绑定工作区的项目树</span></div>' +
+      b.chats.map(function (c) {
+        return '<div class="ab-row' + (c.unread ? " ab-row-unread" : "") + '" data-chat="' + c.id + '" role="button" tabindex="0">' +
+          (c.unread ? '<span class="ab-unread-dot"></span>' : "") +
+          '<div class="ab-row-main"><div class="ab-row-title">' + esc(c.title) +
+          (c.pinned ? '<span class="ab-home-pin">单聊 · 默认入口</span>' : "") +
+          (c.unread ? '<span class="ab-chip ab-chip-blue">' + c.unread + " 条未读</span>" : "") + "</div>" +
+          '<div class="ab-row-snippet">' + esc(c.msgs.length ? c.msgs[c.msgs.length - 1].text : "（空会话）") + "</div></div>" +
+          '<div class="ab-row-side">' + esc(c.time) + "</div></div>";
+      }).join("") +
+      myGroups.map(function (g) {
+        var last = g.msgs.length ? g.msgs[g.msgs.length - 1] : null;
+        return '<div class="ab-row' + (g.unread ? " ab-row-unread" : "") + '" data-group="' + g.id + '" role="button" tabindex="0">' +
+          (g.unread ? '<span class="ab-unread-dot"></span>' : "") +
+          avatarStack(g.members) +
+          '<div class="ab-row-main"><div class="ab-row-title">' + esc(g.name) + '<span class="ab-chip">群聊</span>' +
+          (g.unread ? '<span class="ab-chip ab-chip-blue">未读</span>' : "") + "</div>" +
+          '<div class="ab-row-snippet">' + (last ? escMention((last.role === "user" ? "你：" : botById(last.botId).name + "：") + last.text) : "（空群聊）") + "</div></div>" +
+          '<div class="ab-row-side">' + esc(g.time) + "</div></div>";
+      }).join("");
+  }
+  function renderTasks(b) {
+    el("ab-tab-tasks").innerHTML = b.tasks.map(function (t) {
+      var stateCls = t.state === "run" ? "ab-chip-green" : t.state === "review" ? "ab-chip-yellow" : "";
+      var dotHtml = t.state === "review"
+        ? '<span class="ab-dot" style="background:var(--ab-yellow)"></span>'
+        : '<span class="ab-dot ' + (t.state === "run" ? "ab-dot-run" : "ab-dot-idle") + '"></span>';
+      var target = t.groupId ? ' data-task-group="' + t.groupId + '"' : ' data-task-chat="' + t.chatId + '"';
+      return '<div class="ab-row" ' + target + ' role="button" tabindex="0">' +
+        dotHtml +
+        '<div class="ab-row-main"><div class="ab-row-title"><span>' + esc(t.title) + "</span>" +
+        '<span class="ab-chip ' + stateCls + '">' + esc(t.stateLabel) + "</span></div>" +
+        '<div class="ab-row-snippet">来源：' + esc(t.source) + " · 点击进入所属会话</div></div></div>";
+    }).join("") || '<div class="ab-row" style="cursor:default;color:var(--ab-fg3)">这个 Bot 当前没有任务。</div>';
+  }
+  function typeBadge(t) {
+    if (t === "question") return '<span class="ab-chip ab-chip-blue">question</span>';
+    return '<span class="ab-chip ab-chip-yellow">handoff</span>';
+  }
+  function renderAsks(b) {
+    el("ab-tab-asks").innerHTML = b.asks.map(function (a) {
+      return '<div class="ab-row" style="cursor:default">' +
+        '<div class="ab-row-main"><div class="ab-row-title">' + typeBadge(a.type) + "<span>" + esc(a.subject) + "</span>" +
+        (a.state === "待回复" ? '<span class="ab-chip ab-chip-yellow">待回复</span>' : '<span class="ab-chip ab-chip-green">' + esc(a.state) + "</span>") + "</div>" +
+        '<div class="ab-row-snippet">来自 ' + esc(a.from) + "</div></div>" +
+        '<div class="ab-row-side">' + (a.countdown ? esc(a.countdown) : "") + "</div></div>";
+    }).join("") || '<div class="ab-row" style="cursor:default;color:var(--ab-fg3)">没有待答复的请求。</div>';
+  }
+
+  function openChat(chatId) {
+    var b = botById(state.botId);
+    if (!b) return;
+    var c = null;
+    b.chats.forEach(function (x) { if (x.id === chatId) c = x; });
+    if (!c) return;
+    state.chatId = chatId;
+    state.groupId = null;
+    c.unread = 0;
+    el("ab-composer-model-chip").hidden = false;
+    el("ab-composer-backend-chip").hidden = false;
+    el("ab-composer-model").textContent = c.model || b.model;
+    el("ab-model-menu").hidden = true;
+    el("ab-composer-backend").textContent = b.backend === "cli" ? "ZCode CLI" : b.backendLabel + "（ACP）";
+    el("ab-chat-input").placeholder = "输入消息，发给 " + b.name + "…";
+    el("ab-composer-hint").textContent = "Enter 发送 · Shift+Enter 换行 · " + (b.workspace ? "会话运行在 " + b.workspace + " 上" : "会话未绑定工作区");
+    renderTabbar(b, c.id);
+    renderMsgs(c.msgs, false);
+    setView("chat");
+    icons();
+    renderList();
+  }
+  function renderGroupTabbar(g) {
+    var bar = el("ab-tabbar");
+    bar.innerHTML = '<div class="ab-tabbar-item is-active" role="button" tabindex="0"><i data-lucide="users" aria-hidden="true"></i><span>' + esc(g.name) + "</span></div>";
+    bar.hidden = false;
+    icons();
+  }
+  function openGroup(groupId) {
+    var g = groupById(groupId);
+    if (!g) return;
+    state.groupId = groupId;
+    state.chatId = null;
+    g.unread = 0;
+    renderGroupTabbar(g);
+    el("ab-composer-model-chip").hidden = true;
+    el("ab-composer-backend-chip").hidden = true;
+    el("ab-chat-input").placeholder = "输入消息，@ 成员即派活…";
+    el("ab-composer-hint").textContent = "Enter 发送 · @成员触发接活，成员在群里接龙协作";
+    renderMsgs(g.msgs, true);
+    setView("chat");
+    icons();
+    renderList();
+  }
+  function msgHtml(m, isGroup) {
+    if (m.role === "user") {
+      return '<div class="ab-msg-user-wrap"><div class="ab-msg-user">' + escMention(m.text) + "</div></div>";
+    }
+    if (m.role === "mail") {
+      return '<div class="ab-msg-mail"><div class="ab-msg-meta"><i data-lucide="mail" aria-hidden="true"></i>' +
+        esc(m.meta) + '</div><div>' + esc(m.text) + "</div></div>";
+    }
+    if (m.role === "bot") {
+      var b = botById(m.botId);
+      return '<div class="ab-msg-bot">' + avatarHtml(b, "xs") +
+        '<div class="ab-msg-bot-body"><div class="ab-msg-bot-name"><span style="color:' + b.color + '">●</span>' + esc(b.name) + "</div>" +
+        '<div class="ab-msg-bot-text">' + escMention(m.text) + "</div></div></div>";
+    }
+    return '<div class="ab-msg-assistant">' + esc(m.text) + "</div>";
+  }
+  function renderMsgs(msgs, isGroup) {
+    var box = el("ab-chat-msgs");
+    box.innerHTML = msgs.map(function (m) { return msgHtml(m, isGroup); }).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+  function isViewingSingle(b, c) { return state.view === "chat" && !state.groupId && state.botId === b.id && state.chatId === c.id; }
+  function isViewingGroup(g) { return state.view === "chat" && state.groupId === g.id; }
+
+  function sendSingle() {
+    var b = botById(state.botId);
+    if (!b) return;
+    if (!b.enabled) { toast("warn", "「" + b.name + "」已停用：启用后再派活。"); return; }
+    var c = null;
+    b.chats.forEach(function (x) { if (x.id === state.chatId) c = x; });
+    if (!c) return;
+    var input = el("ab-chat-input");
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    hideMentionPicker();
+    c.msgs.push({ role: "user", text: text });
+    renderMsgs(c.msgs, false);
+    var typing = document.createElement("div");
+    typing.className = "ab-typing";
+    typing.textContent = b.name + " 正在输入…";
+    el("ab-chat-msgs").appendChild(typing);
+    el("ab-chat-msgs").scrollTop = el("ab-chat-msgs").scrollHeight;
+    setTimeout(function () {
+      typing.remove();
+      c.msgs.push({ role: "assistant", text: b.replyPool[Math.floor(Math.random() * b.replyPool.length)] });
+      if (isViewingSingle(b, c)) { renderMsgs(c.msgs, false); icons(); }
+      renderList();
+    }, 900);
+  }
+
+  function enqueueGroupReplies(g, mentioned) {
+    var i = 0;
+    (function step() {
+      if (i >= mentioned.length) { renderList(); return; }
+      var b = mentioned[i++];
+      var typing = isViewingGroup(g) ? appendTyping(b.name) : null;
+      setTimeout(function () {
+        if (typing) typing.remove();
+        g.msgs.push({ role: "bot", botId: b.id, text: b.replyPool[Math.floor(Math.random() * b.replyPool.length)] });
+        if (isViewingGroup(g)) { renderMsgs(g.msgs, true); icons(); }
+        step();
+      }, 950);
+    })();
+  }
+  function appendTyping(label) {
+    var typing = document.createElement("div");
+    typing.className = "ab-typing";
+    typing.textContent = label + " 正在输入…";
+    el("ab-chat-msgs").appendChild(typing);
+    el("ab-chat-msgs").scrollTop = el("ab-chat-msgs").scrollHeight;
+    return typing;
+  }
+  function sendGroup() {
+    var g = groupById(state.groupId);
+    if (!g) return;
+    var input = el("ab-chat-input");
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    hideMentionPicker();
+    g.msgs.push({ role: "user", text: text });
+    renderMsgs(g.msgs, true);
+    var mentioned = g.members
+      .map(function (id) { return botById(id); })
+      .filter(function (b) { return text.indexOf("@" + b.name) >= 0; });
+    if (!mentioned.length) { renderList(); return; }
+    if (botEnabled) enqueueGroupReplies(g, mentioned);
+    renderList();
+  }
+
+  // ---- 新建群聊（Bot 域创建，可关联项目树） ----
+  function openGroupCreate() {
+    el("ab-group-name").value = "";
+    el("ab-group-err").hidden = true;
+    el("ab-group-members").innerHTML = bots.map(function (b) {
+      return '<div class="ab-member-row" data-member="' + b.id + '" role="checkbox" aria-checked="false" tabindex="0">' +
+        '<input type="checkbox" style="accent-color:var(--ab-blue)" />' + avatarHtml(b, "xs") +
+        "<span>" + esc(b.name) + "</span>" +
+        '<span class="ab-chip" style="margin-left:auto">' + esc(b.backendLabel) + "</span></div>";
+    }).join("");
+    el("ab-group-project").value = "zcode";
+    openOverlay("ab-overlay-group");
+  }
+  function createGroup() {
+    var name = el("ab-group-name").value.trim();
+    var members = [];
+    el("ab-group-members").querySelectorAll(".ab-member-row").forEach(function (row) {
+      if (row.querySelector("input").checked) members.push(row.dataset.member);
+    });
+    if (!name || !members.length) { el("ab-group-err").hidden = false; return; }
+    el("ab-group-err").hidden = true;
+    var project = el("ab-group-project").value;
+    var g = { id: "g" + Date.now(), name: name, members: members, time: "刚刚", unread: 0, msgs: [], ts: Date.now() };
+    groups.unshift(g);
+    if (project === "zcode") projectItems.unshift({ kind: "group", id: g.id });
+    closeOverlay("ab-overlay-group");
+    renderList();
+    toast("ok", "已创建群聊「" + name + "」：" + members.length + " 位成员" +
+      (project === "zcode" ? "，已关联 ZCode 项目树" : project === "demo" ? "，已关联 demo-app" : "，未关联项目（仅在 Bot · 全部可见）") + "。");
+  }
+  // 项目 + 号：双图标 —— 普通任务直接建；Bot 会话经选择器使用已有 Bot
+  function createNormalSession() {
+    projectItems.unshift({ kind: "task", title: "新会话" });
+    renderList();
+    toast("ok", "已新建普通任务。");
+  }
+
+  // ---- @提及选择器 ----
+  function hideMentionPicker() { el("ab-mention-picker").hidden = true; }
+  function currentGroupMembers() {
+    var g = state.groupId ? groupById(state.groupId) : null;
+    return g ? g.members.map(function (id) { return botById(id); }) : [];
+  }
+  function onComposerInput() {
+    var picker = el("ab-mention-picker");
+    var members = currentGroupMembers();
+    var input = el("ab-chat-input");
+    if (!members.length) { hideMentionPicker(); return; }
+    var caret = input.selectionStart == null ? input.value.length : input.selectionStart;
+    var before = input.value.slice(0, caret);
+    var m = before.match(/@([^\s@]*)$/);
+    if (!m) { hideMentionPicker(); return; }
+    var q = m[1];
+    var hits = members.filter(function (b) { return b.name.indexOf(q) === 0; });
+    if (!hits.length) { hideMentionPicker(); return; }
+    picker.innerHTML = hits.map(function (b) {
+      return '<div class="ab-mention-item" data-mention="' + esc(b.name) + '" role="button" tabindex="0">' +
+        avatarHtml(b, "xs") + "<span>" + esc(b.name) + "</span></div>";
+    }).join("");
+    picker.hidden = false;
+    icons();
+  }
+  function pickMention(name) {
+    var input = el("ab-chat-input");
+    var caret = input.selectionStart == null ? input.value.length : input.selectionStart;
+    var before = input.value.slice(0, caret).replace(/@([^\s@]*)$/, "@" + name + " ");
+    input.value = before + input.value.slice(caret);
+    input.focus();
+    hideMentionPicker();
+  }
+
+  // ---- 弹窗 ----
+  function openOverlay(id) { el(id).hidden = false; }
+  function closeOverlay(id) { el(id).hidden = true; }
+  function renderSkillChips(containerId, selected) {
+    el(containerId).innerHTML = SKILLS.map(function (s) {
+      var on = selected.indexOf(s) >= 0;
+      return '<button type="button" class="ab-chip-btn' + (on ? " is-on" : "") + '" data-skill="' + s + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(s) + "</button>";
+    }).join("");
+  }
+  function selectedSkills(containerId) {
+    var out = [];
+    el(containerId).querySelectorAll(".ab-chip-btn.is-on").forEach(function (btn) { out.push(btn.dataset.skill); });
+    return out;
+  }
+  // 「新建 Bot」和卡片右上角的设置共用同一个表单；botId 为空表示新建
+  var editingBotId = null;
+  function openBotForm(botId) {
+    var b = botById(botId);
+    editingBotId = botId || null;
+    el("ab-create-title-text").textContent = b ? "Bot 设置" : "新建 Bot";
+    el("ab-create-submit").textContent = b ? "保存" : "创建 Bot";
+    el("ab-create-name").value = b ? b.name : "";
+    el("ab-create-backend").value = b ? b.backend : el("ab-global-backend").value;
+    el("ab-create-workspace").value = b ? b.workspace : "";
+    el("ab-create-purpose").value = b ? b.purpose : "";
+    el("ab-create-model").value = b ? b.model : el("ab-create-model").options[0].value;
+    el("ab-create-thought").value = b ? b.thought || "中" : "中";
+    el("ab-create-err").hidden = true;
+    renderSkillChips("ab-create-skills", b ? b.skills : []);
+    openOverlay("ab-overlay-create");
+  }
+  function submitBotForm() {
+    var name = el("ab-create-name").value.trim();
+    var err = el("ab-create-err");
+    if (!name) { err.hidden = false; return; }
+    err.hidden = true;
+    var backendVal = el("ab-create-backend").value;
+    var backendLabel = backendVal === "cli" ? "ZCode CLI" : ({ qoder: "Qoder", "claude-code": "Claude Code", codex: "Codex" })[backendVal];
+    var editing = botById(editingBotId);
+    if (editing) {
+      // 改的是 Bot 的默认值：后端、模型、思考程度只影响之后新建的会话，存量会话不迁移
+      editing.name = name;
+      editing.backend = backendVal;
+      editing.backendLabel = backendLabel;
+      editing.workspace = el("ab-create-workspace").value;
+      editing.purpose = el("ab-create-purpose").value.trim() || "（使命待补充）";
+      editing.model = el("ab-create-model").value;
+      editing.thought = el("ab-create-thought").value;
+      editing.skills = selectedSkills("ab-create-skills");
+      closeOverlay("ab-overlay-create");
+      renderList();
+      toast("ok", "已保存「" + name + "」的设置；后端、模型和思考程度的修改只影响之后新建的会话。");
+      return;
+    }
+    var colors = ["#4f8bff", "#46bf72", "#a37de2", "#ff8a30"];
+    var b = {
+      id: "b" + Date.now(), name: name, color: colors[bots.length % colors.length],
+      purpose: el("ab-create-purpose").value.trim() || "（使命待补充）",
+      backend: backendVal,
+      backendLabel: backendLabel,
+      workspace: el("ab-create-workspace").value,
+      status: "idle", model: el("ab-create-model").value, thought: el("ab-create-thought").value, enabled: true, isNew: true,
+      skills: selectedSkills("ab-create-skills"),
+      chats: [{ id: "home", title: "Home Chat", pinned: true, time: "刚刚", unread: 0, msgs: [] }],
+      asks: [],
+      replyPool: ["收到，我先按使命拆解一下这件事。", "好的，我先看相关上下文再动手。"]
+    };
+    bots.unshift(b);
+    closeOverlay("ab-overlay-create");
+    el("ab-create-name").value = "";
+    el("ab-create-purpose").value = "";
+    renderList();
+    toast("ok", "已创建「" + name + "」：bot home（SOUL.md / MEMORY.md / skills/）已初始化，主聊天已固定在 tab 条。");
+    setTimeout(function () { b.isNew = false; renderList(); }, 2600);
+  }
+
+  function findChat(b, chatId) {
+    var c = null;
+    b.chats.forEach(function (x) { if (x.id === chatId) c = x; });
+    return c;
+  }
+  // Bot 内直接新建会话（不关联项目）
+  function createBotSession(botId) {
+    if (!botEnabled) { toast("warn", "Bot 功能已关闭：请先在「Bot 管理」中开启。"); return; }
+    var b = botById(botId);
+    if (!b) return;
+    var c = { id: "c" + Date.now(), title: "会话 " + (b.chats.length + 1), time: "刚刚", unread: 0, msgs: [], ts: Date.now() };
+    b.chats.push(c);
+    state.expanded[botId] = true;
+    state.botId = botId;
+    openChat(c.id);
+    toast("ok", "已为「" + b.name + "」新建会话；未关联任何项目，在「Bot · 全部」展开即可看到。");
+  }
+  // 会话级模型覆盖（Bot 设置仅为默认值）
+  function toggleModelMenu() {
+    var menu = el("ab-model-menu");
+    if (!menu.hidden) { menu.hidden = true; return; }
+    var b = botById(state.botId);
+    if (!b) return;
+    var c = findChat(b, state.chatId);
+    if (!c) return;
+    var current = c.model || "follow";
+    menu.innerHTML = [["follow", "跟随 Bot 默认（" + b.model + "）"], ["GLM-5.4", "GLM-5.4"], ["GLM-4.7", "GLM-4.7"]].map(function (m) {
+      return '<div class="ab-mention-item" data-model-pick="' + m[0] + '" role="button" tabindex="0">' +
+        '<i data-lucide="' + (current === m[0] ? "circle-check" : "circle") + '" aria-hidden="true"></i><span>' + esc(m[1]) + "</span></div>";
+    }).join("");
+    menu.hidden = false;
+    icons();
+  }
+  function pickSessionModel(pick) {
+    var b = botById(state.botId);
+    if (!b) return;
+    var c = findChat(b, state.chatId);
+    if (!c) return;
+    c.model = pick === "follow" ? undefined : pick;
+    el("ab-composer-model").textContent = c.model || b.model;
+    el("ab-model-menu").hidden = true;
+    toast("ok", pick === "follow" ? "本会话已恢复跟随 Bot 默认模型。" : "本会话模型已改为 " + pick + "；Bot 默认不变。");
+  }
+  // ---- Bot 管理（全局配置）：sliders 打开；Bot 功能总开关在「设置 › Agent 能力 › Bot」 ----
+  var SETTINGS_NAV = [
+    ["基础设置", ["常规", "外观", "模型设置", "浏览器控制", "电脑控制", "远程设备", "键盘快捷键", "工作区搜索范围"]],
+    ["Agent 能力", ["个性化", "行为与工具", "记忆", "子智能体", "Bot", "插件市场", "插件", "MCP 服务器", "智能体", "技能", "命令", "自动化", "钩子"]],
+    ["数据与统计", ["数据同步", "使用统计", "项目管理", "归档管理", "分享管理"]]
+  ];
+  function openBotManage() {
+    setView("manage");
+    renderList();
+  }
+  // Bot 管理视图里的两份清单：全部 Bot、全部群聊
+  function renderManageLists() {
+    el("ab-manage-bot-count").textContent = String(bots.length);
+    el("ab-manage-bots").innerHTML = bots.map(function (b) {
+      var running = b.status === "run";
+      var asks = b.asks.filter(function (a) { return a.state === "待回复"; }).length;
+      var status;
+      if (!b.enabled) status = '<span class="ab-chip ab-chip-yellow">已停用</span>';
+      else if (running) status = '<span class="ab-chip ab-chip-green"><span class="ab-dot ab-dot-run"></span>运行中</span>';
+      else status = '<span class="ab-chip"><span class="ab-dot ab-dot-idle"></span>空闲</span>';
+      return '<div class="ab-bot-card" data-manage-bot="' + b.id + '" role="button" tabindex="0" title="点击查看详情">' +
+        '<div class="ab-card-head">' + avatarHtml(b) + '<span class="ab-card-name">' + esc(b.name) + "</span>" + status +
+        '<button type="button" class="ab-side-btn ab-card-settings" data-bot-settings="' + b.id + '" aria-label="设置" title="设置"><i data-lucide="settings" aria-hidden="true"></i></button></div>' +
+        '<div class="ab-card-purpose" title="' + esc(b.purpose) + '">' + esc(b.purpose) + "</div>" +
+        '<div class="ab-card-side">' + b.chats.length + " 个会话" + (asks ? " · " + asks + " 个待答复" : "") + "</div></div>";
+    }).join("") || '<div class="ab-manage-empty">还没有 Bot，点右上角「新建 Bot」创建。</div>';
+    el("ab-manage-group-count").textContent = String(groups.length);
+    el("ab-manage-groups").innerHTML = groups.map(function (g) {
+      var names = g.members.map(function (id) { var b = botById(id); return b ? b.name : ""; });
+      var linked = projectItems.some(function (it) { return it.kind === "group" && it.id === g.id; });
+      return '<div class="ab-row" data-manage-group="' + g.id + '" role="button" tabindex="0" title="点击打开群聊">' +
+        avatarStack(g.members) +
+        '<div class="ab-row-main"><div class="ab-row-title">' + esc(g.name) + '<span class="ab-chip">群聊</span>' +
+        (g.unread ? '<span class="ab-chip ab-chip-blue">未读</span>' : "") + "</div>" +
+        '<div class="ab-row-snippet">' + g.members.length + " 位成员：" + esc(names.join("、")) +
+        (linked ? " · 已关联项目树" : "") + "</div></div>" +
+        '<div class="ab-row-side">' + esc(g.time) + "</div></div>";
+    }).join("") || '<div class="ab-manage-empty">还没有群聊，点右上角「新建群聊」创建。</div>';
+    icons();
+  }
+  // 设置左侧菜单与真实设置同序，「Bot」紧跟「子智能体」
+  function renderSettingsNav() {
+    el("ab-settings-nav").innerHTML = SETTINGS_NAV.map(function (group) {
+      return '<div class="ab-side-head"><span>' + esc(group[0]) + "</span></div>" + group[1].map(function (label) {
+        var isBot = label === "Bot";
+        return '<button type="button" class="ab-nav-item' + (isBot ? " is-active" : "") + '" data-settings-nav="' + esc(label) + '"' +
+          (isBot ? ' aria-current="page"' : "") + "><span>" + esc(label) + "</span></button>";
+      }).join("");
+    }).join("");
+  }
+  function openBotSettings() {
+    renderSettingsNav();
+    openOverlay("ab-overlay-bot-settings");
+  }
+  function toggleBotGlobal(on) {
+    botEnabled = on;
+    renderList();
+    toast(on ? "ok" : "warn", on ? "已开启 Bot 功能。" : "已关闭 Bot 功能：所有 Bot 停止响应，会话记录保留。");
+  }
+  // ---- 树行 ⋯ 菜单：固定 / 详情 / 删除 ----
+  var botMenuBot = null;
+  var botMenuAnchor = null;
+  var deleteArmed = null;
+  function openBotMenu(botId, anchor) {
+    var b = botById(botId);
+    if (!b) return;
+    if (deleteArmed !== botId) deleteArmed = null;
+    botMenuBot = botId;
+    botMenuAnchor = anchor;
+    var pop = el("ab-botmenu-popover");
+    pop.innerHTML =
+      '<div class="ab-popover-item" data-botmenu-act="detail" role="button" tabindex="0"><i data-lucide="info" aria-hidden="true"></i><span>打开详情（任务 / 会话）</span></div>' +
+      '<div class="ab-popover-item' + (deleteArmed === botId ? " is-armed" : "") + '" data-botmenu-act="del" role="button" tabindex="0"><i data-lucide="trash-2" aria-hidden="true"></i><span>' + (deleteArmed === botId ? "再点一次确认删除" : "删除") + "</span></div>";
+    var appRect = root.getBoundingClientRect();
+    var rowRect = anchor.getBoundingClientRect();
+    pop.style.top = Math.max(8, rowRect.top - appRect.top - 4) + "px";
+    pop.style.left = (rowRect.right - appRect.left + 8) + "px";
+    pop.hidden = false;
+    icons();
+  }
+  function botMenuAction(act) {
+    var pop = el("ab-botmenu-popover");
+    var b = botById(botMenuBot);
+    if (!b) { pop.hidden = true; return; }
+    if (act === "detail") {
+      pop.hidden = true;
+      openDetail(b.id);
+      return;
+    }
+    if (act === "del") {
+      if (deleteArmed !== b.id) {
+        deleteArmed = b.id;
+        openBotMenu(b.id, botMenuAnchor);
+        return;
+      }
+      deleteArmed = null;
+      botMenuBot = null;
+      botMenuAnchor = null;
+      pop.hidden = true;
+      bots = bots.filter(function (x) { return x !== b; });
+      groups.forEach(function (g) { g.members = g.members.filter(function (id) { return id !== b.id; }); });
+      groups = groups.filter(function (g) { return g.members.length > 0; });
+      delete state.expanded[b.id];
+      delete state.hiddenTabs[b.id];
+      // Bot 管理视图不依附于某个 Bot，删除后停留在该视图
+      if (state.view !== "manage" && state.botId === b.id) {
+        var fallback = bots.length && bots[0].chats.length ? { botId: bots[0].id, chatId: bots[0].chats[0].id } : null;
+        if (fallback) { state.botId = fallback.botId; openChat(fallback.chatId); }
+        else {
+          state.botId = null; state.chatId = null; state.groupId = null;
+          el("ab-view-chat").hidden = true;
+          el("ab-view-detail").hidden = true;
+          state.view = "detail";
+        }
+      }
+      renderList();
+      toast("warn", "已删除「" + b.name + "」；其 task 会话未删除。");
+    }
+  }
+
+  // ---- 事件绑定 ----
+  root.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (!(t instanceof Element)) return;
+    var mm = el("ab-model-menu");
+    if (!mm.hidden && !t.closest("#ab-model-menu") && !t.closest("#ab-composer-model-chip")) { mm.hidden = true; }
+    var bm = el("ab-botmenu-popover");
+    if (!bm.hidden && !t.closest("#ab-botmenu-popover") && !t.closest("[data-botmenu]")) { bm.hidden = true; }
+    var nav = t.closest("[data-nav]");
+    if (nav) {
+      toast("warn", "本交互稿只演示「Bot」域；" + nav.textContent.trim() + " 为现有功能。");
+      return;
+    }
+    if (t.closest("#ab-open-settings")) { openBotSettings(); return; }
+    var cardSettings = t.closest("[data-bot-settings]");
+    // 卡片右上角的设置是独立控件，点它打开该 Bot 的设置，不进入详情
+    if (cardSettings) { openBotForm(cardSettings.dataset.botSettings); return; }
+    var manageBot = t.closest("[data-manage-bot]");
+    if (manageBot) { openDetail(manageBot.dataset.manageBot); return; }
+    var manageGroup = t.closest("[data-manage-group]");
+    if (manageGroup) { openGroup(manageGroup.dataset.manageGroup); return; }
+    var settingsNav = t.closest("[data-settings-nav]");
+    if (settingsNav && settingsNav.dataset.settingsNav !== "Bot") {
+      toast("warn", "本交互稿只演示「Bot」设置页；「" + settingsNav.dataset.settingsNav + "」为现有设置页。");
+      return;
+    }
+    if (t.id === "ab-add-task") { createNormalSession(); return; }
+    if (t.id === "ab-side-manage" || t.closest("#ab-side-manage")) { openBotManage(); return; }
+    var closer = t.closest("[data-close]");
+    if (closer) { closeOverlay(closer.dataset.close); return; }
+    if (t.closest("[data-demo-task]")) {
+      toast("warn", "普通会话与 Bot 会话同属任务体系（task）：同一棵项目树、同一任务状态页；本稿不展开普通会话。");
+      return;
+    }
+    var mention = t.closest("[data-mention]");
+    if (mention) { pickMention(mention.dataset.mention); return; }
+    if (t.closest("#ab-composer-model-chip")) { toggleModelMenu(); return; }
+    var modelPick = t.closest("[data-model-pick]");
+    if (modelPick) { pickSessionModel(modelPick.dataset.modelPick); return; }
+    var newchat = t.closest("[data-newchat]");
+    if (newchat) { createBotSession(newchat.dataset.newchat); return; }
+    var newgroup = t.closest("[data-newgroup]");
+    if (newgroup) { openGroupCreate(); return; }
+    var sideGroupsToggle = t.closest("[data-sidegroups-toggle]");
+    if (sideGroupsToggle) {
+      state.expanded.__groups = state.expanded.__groups === false;
+      renderList();
+      return;
+    }
+    var skillBtn = t.closest("[data-skill]");
+    if (skillBtn) {
+      skillBtn.classList.toggle("is-on");
+      skillBtn.setAttribute("aria-pressed", skillBtn.classList.contains("is-on") ? "true" : "false");
+      return;
+    }
+    var memberRow = t.closest("[data-member]");
+    if (memberRow && memberRow.contains(t)) {
+      var mbox = memberRow.querySelector("input");
+      if (t !== mbox) mbox.checked = !mbox.checked;
+      memberRow.classList.toggle("is-on", mbox.checked);
+      memberRow.setAttribute("aria-checked", mbox.checked ? "true" : "false");
+      return;
+    }
+    var treeGroup = t.closest("[data-treegroup]");
+    if (treeGroup) { openGroup(treeGroup.dataset.treegroup); return; }
+    var sideChat = t.closest("[data-sidechat]");
+    if (sideChat) {
+      state.botId = sideChat.dataset.sidechatBot;
+      openChat(sideChat.dataset.sidechat);
+      return;
+    }
+    var sideGroup = t.closest("[data-sidegroup]");
+    if (sideGroup) { openGroup(sideGroup.dataset.sidegroup); return; }
+    var botmenuBtn = t.closest("[data-botmenu]");
+    if (botmenuBtn) { openBotMenu(botmenuBtn.dataset.botmenu, botmenuBtn); return; }
+    var menuAct = t.closest("[data-botmenu-act]");
+    if (menuAct) { botMenuAction(menuAct.dataset.botmenuAct); return; }
+    var sideBot = t.closest("[data-sidebot]");
+    if (sideBot) {
+      var sbId = sideBot.dataset.sidebot;
+      state.expanded[sbId] = !state.expanded[sbId];
+      renderList();
+      return;
+    }
+    var tabPin = t.closest("[data-tabpin]");
+    if (tabPin) { toggleTabPin(tabPin.dataset.tabpin); return; }
+    var tabClose = t.closest("[data-tabclose]");
+    if (tabClose) {
+      var tb = botById(state.botId);
+      if (tb) closeTab(tb, tabClose.dataset.tabclose);
+      return;
+    }
+    var tabChat = t.closest("[data-tabchat]");
+    if (tabChat) { openChat(tabChat.dataset.tabchat); return; }
+    if (t.closest("[data-tabnew]")) { createBotSession(state.botId); return; }
+    if (t.id === "ab-btn-newchat") { createBotSession(state.botId); return; }
+    var groupRow = t.closest("[data-group]");
+    if (groupRow) { openGroup(groupRow.dataset.group); return; }
+    var chatRow = t.closest("[data-chat]");
+    if (chatRow) { openChat(chatRow.dataset.chat); return; }
+    var taskChat = t.closest("[data-task-chat]");
+    if (taskChat) { openChat(taskChat.dataset.taskChat); return; }
+    var taskGroup = t.closest("[data-task-group]");
+    if (taskGroup) { openGroup(taskGroup.dataset.taskGroup); return; }
+    if (t.closest("#ab-manage-newbot")) {
+      openBotForm(null);
+      return;
+    }
+    if (t.closest("#ab-manage-newgroup")) { openGroupCreate(); return; }
+    if (t.id === "ab-chat-send") { if (state.groupId) sendGroup(); else sendSingle(); return; }
+    if (t.id === "ab-create-submit") { submitBotForm(); return; }
+    if (t.id === "ab-group-submit") { createGroup(); return; }
+  });
+  root.addEventListener("keydown", function (ev) {
+    var target = ev.target;
+    if (ev.key === "Enter" && !ev.shiftKey && target && target.id === "ab-chat-input") {
+      ev.preventDefault();
+      if (state.groupId) sendGroup(); else sendSingle();
+    }
+    if (ev.key === "Enter" && target && target.getAttribute && target.getAttribute("role") === "button") {
+      target.click();
+    }
+    if (ev.key === "Escape") {
+      hideMentionPicker();
+      el("ab-botmenu-popover").hidden = true;
+      el("ab-model-menu").hidden = true;
+      ["ab-overlay-create", "ab-overlay-group", "ab-overlay-bot-settings"].forEach(function (id) { closeOverlay(id); });
+    }
+  });
+  el("ab-chat-input").addEventListener("input", onComposerInput);
+  // 全局总开关（Bot 管理）
+  root.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t instanceof Element && t.id === "ab-global-enabled") { toggleBotGlobal(t.checked); }
+  });
+
+  try {
+    var saved = window.zcode && window.zcode.widgetState && window.zcode.widgetState.privateContent;
+    if (saved) {
+      var s = JSON.parse(saved);
+      if (s && (s.view === "list" || s.view === "detail") && bots.some(function (b) { return b.id === s.botId; })) {
+        state.tab = s.tab === "asks" ? "asks" : "chats";
+        renderList();
+        openDetail(s.botId);
+        return;
+      }
+    }
+  } catch (e) { /* 状态损坏则走默认 */ }
+  openDetail("dev");
+})();
+</script>
+</div>

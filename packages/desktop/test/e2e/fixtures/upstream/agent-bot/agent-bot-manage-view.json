@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "caseName": "agent-bot-manage-view",
+  "spec": "./test/e2e/agent-bot/agent-bot-manage-view.test.ts",
+  "fixtures": []
+}

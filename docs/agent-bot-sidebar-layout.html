@@ -1,0 +1,1354 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>侧栏 · Bot 与项目同级</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* 应用深色主题的真实取值（packages/ui/src/styles.css 的 theme-zai-dark） */
+    --bg: #161616;
+    --sidebar: #111111;
+    --surface: rgba(255, 255, 255, 0.05);
+    --hover: rgba(255, 255, 255, 0.05);
+    --selected: rgba(255, 255, 255, 0.1);
+    --card: #2b2b2b;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --ring: rgba(255, 255, 255, 0.4);
+    --fg: #f5f5f5;
+    --fg-subtle: rgba(212, 212, 212, 0.64);
+    --primary: #ffffff;
+    --on-primary: #161616;
+    --icon-blue: #80beff;
+    --bubble-user: rgba(255, 255, 255, 0.08);
+    /* 以下三项只属于原型页，用来衬出应用界面的边界 */
+    --page: #0d0d0d;
+    --bar-fg: #a3a3a3;
+    --bar-on: #f5f5f5;
+    --bar-active: #2b2b2b;
+
+    --app-width: 1168px;
+    --side-width: 260px;
+    --col: 768px;
+    --gap-group: 16px;
+    --radius-bubble: 12px;
+    --radius-notch: 4px;
+    --radius-row: 6px;
+    --fs-body: 14px;
+    --fs-name: 13px;
+    --fs-caption: 12px;
+    --lh-body: 1.6;
+    --row-h: 28px;
+    --sub-row-h: 24px;
+    --avatar-size: 32px;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8f8f8;
+    --sidebar: #f0f0f0;
+    --surface: rgba(13, 13, 13, 0.04);
+    --hover: rgba(13, 13, 13, 0.05);
+    --selected: rgba(13, 13, 13, 0.08);
+    --card: #ffffff;
+    --border: rgba(13, 13, 13, 0.1);
+    --border-strong: rgba(13, 13, 13, 0.26);
+    --ring: rgba(13, 13, 13, 0.45);
+    --fg: #171717;
+    --fg-subtle: rgba(23, 23, 23, 0.62);
+    --primary: #000000;
+    --on-primary: #ffffff;
+    --icon-blue: #0066dd;
+    --bubble-user: rgba(13, 13, 13, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    margin: 0;
+    background: var(--page);
+    color: var(--fg);
+    font: var(--fs-body)/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  button { font: inherit; }
+
+  /* ---------- 原型页的工具条（不属于应用界面） ---------- */
+
+  .bar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 24px;
+    color: var(--bar-fg);
+    font-size: var(--fs-caption);
+    letter-spacing: 0.01em;
+  }
+
+  .bar h1 {
+    margin: 0;
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .seg button {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bar-fg);
+    cursor: pointer;
+  }
+
+  .seg button[aria-pressed="true"] {
+    background: var(--bar-active);
+    color: var(--bar-on);
+  }
+
+  .note { margin: 0 0 0 auto; }
+
+  .stage {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    place-items: start center;
+    padding: 0 24px 24px;
+  }
+
+  .caption {
+    width: min(100%, var(--app-width));
+    margin: 12px 0 0;
+    color: var(--bar-fg);
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+  }
+
+  /* ---------- 应用界面示意：左侧栏 + 右侧会话区 ---------- */
+
+  .app {
+    display: flex;
+    width: min(100%, var(--app-width));
+    min-width: 720px;
+    height: min(760px, calc(100vh - 112px));
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: var(--side-width);
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+  }
+
+  /* 顶部「常用」：与下面任务列表之间有一条分隔线 */
+  .quick {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 8px;
+  }
+
+  .quick-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .quick-item svg { flex: none; width: 16px; height: 16px; }
+  .quick-item:hover { background: var(--hover); }
+
+  .list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  .list-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px 8px;
+  }
+
+  .list-title {
+    flex: 1;
+    min-width: 0;
+    padding: 0 10px;
+    overflow: hidden;
+    color: var(--fg-subtle);
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .list-scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 0 8px 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .peer-area {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .peer-area > [draggable="true"] { cursor: grab; }
+  .peer-area > .is-dragging { opacity: 0.4; }
+  .peer-area > .drop-before { box-shadow: inset 0 2px 0 var(--fg-subtle); }
+  .peer-area > .drop-after { box-shadow: inset 0 -2px 0 var(--fg-subtle); }
+
+  /* 平铺的几种看法里，Bot 与群聊行下面直接接任务行，留一点间隔把它们分开 */
+  .peer-area + :not(.sec-head) { margin-top: 8px; }
+
+  .sec-head {
+    display: flex;
+    align-items: center;
+    height: var(--row-h);
+    margin-top: 8px;
+    padding: 0 4px;
+  }
+
+  .sec-title {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    color: var(--fg-subtle);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .group-label {
+    padding: 6px 4px 2px 10px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .row {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: var(--row-h);
+    padding: 0 4px;
+    border-radius: var(--radius-row);
+  }
+
+  .row:not(.is-static):hover { background: var(--hover); }
+
+  .row-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    min-width: 0;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row-main:focus-visible { outline-offset: -2px; }
+
+  .row.is-active .row-main { background: var(--selected); }
+
+  .row-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--fg-subtle);
+  }
+
+  .row .avatar {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--fs-name);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .time {
+    flex: none;
+    margin-left: auto;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    font-weight: 400;
+  }
+
+  .dot-unread {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--icon-blue);
+  }
+
+  .dot-unread + .time { margin-left: 6px; }
+
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: var(--fg-subtle);
+  }
+
+  .icon svg { width: 14px; height: 14px; }
+
+  button.icon { cursor: pointer; }
+  button.icon:hover { background: var(--selected); color: var(--fg); }
+
+  .row-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding-right: 4px;
+  }
+
+  /* 次要操作鼠标移到这一行时才出现，平时不占位置，免得把名字挤没；展开箭头一直在 */
+  .row .hover-only { display: none; }
+  .row:hover .hover-only,
+  .row:focus-within .hover-only { display: grid; }
+
+  /* 项目下面挂的任务：浅缩进 */
+  .row.sub { height: var(--sub-row-h); }
+
+  .row.sub .row-main {
+    gap: 8px;
+    padding-left: 26px;
+    color: var(--fg-subtle);
+  }
+
+  /* Bot 与群聊行：大头像 + 两行文字（名称和时间 / 最新一句话），行尾箭头展开会话 */
+  .row.rich { height: auto; padding: 0; gap: 0; }
+
+  .row.rich .row-main {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 4px 8px 8px;
+  }
+
+  .row.rich .avatar {
+    width: var(--avatar-size);
+    height: var(--avatar-size);
+    margin-top: 1px;
+  }
+
+  .row.rich.is-active { background: var(--selected); }
+  .row.rich.is-active .row-main { background: none; }
+
+  .row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .line1 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .line1 .name { font-weight: 500; }
+
+  .snippet {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* 未读点挂在头像右上角，不占名称那一行的宽度 */
+  .avatar-wrap { position: relative; display: inline-flex; flex: none; }
+
+  .unread {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--icon-blue);
+    box-shadow: 0 0 0 2px var(--sidebar);
+  }
+
+  .hint {
+    margin: 0;
+    padding: 4px 10px 8px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  /* ---------- 右侧会话区 ---------- */
+
+  .main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .main-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .main-head .avatar { flex: none; width: 20px; height: 20px; }
+
+  .main-title {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--fs-name);
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .main-sub {
+    margin-left: 2px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .tabbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    padding: 0 8px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 24px;
+    padding: 0 2px 0 6px;
+    border-radius: var(--radius-row);
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .tab:hover { background: var(--hover); color: var(--fg); }
+  .tab.is-active { background: var(--selected); color: var(--fg); }
+
+  .tab-main {
+    height: 100%;
+    min-width: 0;
+    max-width: 208px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: inherit;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .tab-new {
+    display: grid;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-left: 4px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: var(--fg-subtle);
+    cursor: pointer;
+  }
+
+  .tab-new svg { width: 14px; height: 14px; }
+  .tab-new:hover { background: var(--hover); color: var(--fg); }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+  }
+
+  .col {
+    width: 100%;
+    max-width: var(--col);
+    margin-inline: auto;
+  }
+
+  .m-user {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--gap-group);
+  }
+
+  .m-user:first-child,
+  .m-bot:first-child,
+  .placeholder:first-child { margin-top: 0; }
+
+  .u-bubble {
+    max-width: 78%;
+    padding: 8px 12px;
+    border-radius: var(--radius-bubble);
+    border-top-right-radius: var(--radius-notch);
+    background: var(--bubble-user);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .m-bot {
+    display: flex;
+    gap: 10px;
+    margin-top: var(--gap-group);
+  }
+
+  .m-bot .avatar {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+  }
+
+  .b-main { min-width: 0; max-width: 632px; }
+
+  .b-name {
+    margin-bottom: 4px;
+    font-size: var(--fs-name);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .b-bubble {
+    padding: 8px 12px;
+    border-radius: var(--radius-bubble);
+    border-top-left-radius: var(--radius-notch);
+    background: var(--surface);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .placeholder {
+    margin-top: var(--gap-group);
+    padding: 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 8px;
+    color: var(--fg-subtle);
+    line-height: var(--lh-body);
+  }
+
+  .composer {
+    flex: none;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .composer textarea {
+    display: block;
+    width: 100%;
+    min-height: 64px;
+    padding: 8px;
+    resize: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-row);
+    background: var(--card);
+    color: var(--fg);
+    font: inherit;
+    line-height: 1.625;
+  }
+
+  .composer textarea::placeholder { color: var(--fg-subtle); }
+
+  /* ---------- 视图菜单与提示 ---------- */
+
+  .menu {
+    position: fixed;
+    z-index: 10;
+    min-width: 168px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .menu button:hover { background: var(--hover); }
+  .menu svg { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
+  .menu .check { margin-left: auto; visibility: hidden; }
+  .menu button[aria-checked="true"] .check { visibility: visible; }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    z-index: 20;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--fg);
+    font-size: var(--fs-caption);
+    transform: translateX(-50%);
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevrons-up-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+    <symbol id="i-message-square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-list-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M11 18h4"/></symbol>
+    <symbol id="i-pull-request" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></symbol>
+    <symbol id="i-list-checks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  </defs>
+</svg>
+
+<header class="bar">
+  <h1>侧栏 · Bot 与项目同级</h1>
+  <div class="seg" role="group" aria-label="方案">
+    <button type="button" data-act="mode" data-value="now" aria-pressed="true">现在</button>
+    <button type="button" data-act="mode" data-value="peer" aria-pressed="false">改后</button>
+  </div>
+  <div class="seg" role="group" aria-label="示例数据">
+    <button type="button" data-act="bots" data-value="some" aria-pressed="true">有 Bot</button>
+    <button type="button" data-act="bots" data-value="none" aria-pressed="false">没有 Bot</button>
+  </div>
+  <div class="seg" role="group" aria-label="主题">
+    <button type="button" data-act="theme" data-value="dark" aria-pressed="true">深色</button>
+    <button type="button" data-act="theme" data-value="light" aria-pressed="false">浅色</button>
+  </div>
+  <p class="note">内容为示例；项目与任务行做了简化</p>
+</header>
+
+<main class="stage">
+  <section class="app" id="pane" aria-label="应用界面示意">
+    <aside class="side" aria-label="侧栏">
+      <nav class="quick" id="quick" aria-label="常用"></nav>
+      <div class="list">
+        <div class="list-head">
+          <span class="list-title">任务列表</span>
+          <button type="button" class="icon" data-act="search" aria-label="搜索">
+            <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-search"/></svg>
+          </button>
+          <button type="button" class="icon" id="view-button" data-act="view-menu" aria-label="切换列表看法" aria-haspopup="menu">
+            <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-list-filter"/></svg>
+          </button>
+        </div>
+        <div class="list-scroll" id="list-scroll"></div>
+      </div>
+    </aside>
+
+    <section class="main" aria-label="会话区">
+      <div class="main-head" id="main-head"></div>
+      <div class="tabbar" id="tabbar" role="tablist" aria-label="会话页签" hidden></div>
+      <div class="scroll">
+        <div class="col" id="msgs"></div>
+      </div>
+      <form class="composer" onsubmit="return false">
+        <div class="col">
+          <textarea id="draft" rows="2" aria-label="输入消息" placeholder="输入消息…"></textarea>
+        </div>
+      </form>
+    </section>
+  </section>
+  <p class="caption" id="caption"></p>
+</main>
+
+<div class="menu" id="view-menu" role="menu" aria-label="列表看法" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- 头像：与应用相同的「瓦片脸」形象与九色底色 ---------- */
+
+  var COLORS = [
+    ["#54B9A6"], ["#F19D38"], ["#6464EF"],
+    ["#885CF5"], ["#3C82F6"], ["#ED712E"],
+    ["#EB4699"], ["#5BC67A"], ["#EA4045"]
+  ];
+  var EYES = {
+    happy: ["M0 11 V8 A2 2 0 0 1 4 8 V11 Z", "M0 11 V8 A2 2 0 0 1 4 8 V11 Z"],
+    focused: ["M0 6 L4 8 V10 A2 2 0 0 1 0 10 Z", "M0 8 L4 6 V10 A2 2 0 0 1 0 10 Z"]
+  };
+  var BOT_GLYPH = '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>';
+  var USERS_GLYPH = '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>';
+
+  function el(id) { return document.getElementById(id); }
+
+  function esc(text) {
+    return String(text).replace(/[&<>"]/g, function (char) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char];
+    });
+  }
+
+  function icon(name, cls) {
+    return '<svg class="' + (cls || "") + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+  }
+
+  // 与应用相同的名字散列取色：没选过头像的 Bot 用它决定默认颜色。
+  function autoColor(name) {
+    var hash = 0;
+    Array.from(name).forEach(function (char) {
+      hash = (hash * 31 + char.codePointAt(0)) % 360;
+    });
+    return COLORS[hash % COLORS.length][0];
+  }
+
+  function eyes(face) {
+    var out = "";
+    [7, 13].forEach(function (x, index) {
+      out += '<path transform="translate(' + x + ' 0)" d="' + EYES[face][index] + '"/>';
+    });
+    return out;
+  }
+
+  function avatarMarkup(face, color, name) {
+    var inner = face
+      ? '<g fill="#ffffff">' + eyes(face) + "</g>"
+      : '<g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.5 3.5) scale(0.5417)">' + BOT_GLYPH + "</g>";
+    return '<svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="' + (face ? 7 : 5) + '" fill="' + (color || autoColor(name)) + '"/>' + inner + "</svg>";
+  }
+
+  // 群头像是按群名自动配色的色块 + 白色「多人」图标。
+  function groupAvatarMarkup(name) {
+    return '<svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="7" fill="' + autoColor(name) + '"/><g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(4.2 4.2) scale(0.4833)">' + USERS_GLYPH + "</g></svg>";
+  }
+
+  /* ---------- 示例数据 ---------- */
+
+  var bots = [
+    { id: "b1", name: "测试", avatar: { face: "happy", color: null }, time: "30分钟",
+      snippet: "整理好了，今天一共 3 条报错，都是登录接口超时。",
+      chats: [{ id: "home", title: "主聊天", time: "30分钟" }, { id: "c2", title: "新会话", time: "昨天" }] },
+    { id: "b2", name: "HROD运维工程师", avatar: { face: null, color: null }, time: "16分钟", unread: true,
+      snippet: "有什么需要我协助的吗？比如线上报错排查、工单处理等。",
+      chats: [{ id: "home", title: "主聊天", time: "16分钟" }, { id: "c2", title: "新会话", time: "3天" }] },
+    { id: "b3", name: "研发工程师", avatar: { face: "focused", color: "#3C82F6" }, time: "1小时",
+      snippet: "已定位：提交接口返回 500 时页面没有兜底。修复已提交。",
+      chats: [{ id: "home", title: "主聊天", time: "1小时" }] }
+  ];
+  var group = { id: "g1", name: "前端群", members: "研发工程师、测试", time: "2小时" };
+  var projects = [
+    { id: "p1", name: "payworks-budget", pinned: true, tasks: [
+      { id: "t1", title: "修复预算导出空值", time: "2小时", sort: 3, group: "后端" },
+      { id: "t2", title: "压测脚本参数化", time: "昨天", sort: 6, group: "后端", unread: true } ] },
+    { id: "p2", name: "mi-hrod-api", pinned: false, tasks: [
+      { id: "t3", title: "接口超时排查", time: "3天", sort: 8, group: "后端" } ] },
+    { id: "p3", name: "ZCode", pinned: false, tasks: [
+      { id: "t4", title: "侧栏里 Bot 与项目同级", time: "5分钟", sort: 1, group: "前端" },
+      { id: "t5", title: "创建 MR 入口", time: "上周", sort: 9, group: "前端" } ] }
+  ];
+  var pinnedTasks = [
+    { id: "s1", title: "整理本周报错", time: "1小时", sort: 2, group: "前端", project: "未归入项目" }
+  ];
+  var messages = {
+    "b1:home": [{ role: "user", text: "帮我把今天的报错整理一下" }, { role: "bot", botId: "b1", text: "整理好了，今天一共 3 条报错，都是登录接口超时。" }],
+    "b2:home": [{ role: "user", text: "你好" }, { role: "bot", botId: "b2", text: "有什么需要我协助的吗？比如线上报错排查、工单处理等，直接说就行。" }],
+    "b3:home": [{ role: "user", text: "登录页提交后白屏，先排查原因" }, { role: "bot", botId: "b3", text: "已定位：提交接口返回 500 时页面没有兜底。修复已提交。" }]
+  };
+  var VIEWS = [
+    { id: "projects", label: "按项目", icon: "folder" },
+    { id: "grouped", label: "按分组", icon: "hash" },
+    { id: "timeline", label: "最近更新", icon: "clock" },
+    { id: "unread", label: "按未读", icon: "bell" }
+  ];
+
+  var state = {
+    mode: "now",          // now = 现在的实现；peer = Bot 与项目同级
+    hasBots: true,
+    theme: "dark",
+    view: "projects",
+    open: { kind: "task", taskId: "t1" },
+    openProjects: { p1: true },
+    expanded: {},         // Bot / 群聊行展开着它的会话
+    sectionOpen: true,    // 「现在」里「Bot 会话」分组是否展开
+    // 「改后」里排在上面的内容：Bot、群聊、置顶项目、置顶任务共用一个顺序。
+    order: ["bot:b1", "bot:b2", "bot:b3", "group:g1", "project:p1", "task:s1"],
+    seq: 0
+  };
+
+  /* ---------- 查找 ---------- */
+
+  function botById(botId) {
+    for (var index = 0; index < bots.length; index += 1) {
+      if (bots[index].id === botId) return bots[index];
+    }
+    return null;
+  }
+
+  function projectById(projectId) {
+    for (var index = 0; index < projects.length; index += 1) {
+      if (projects[index].id === projectId) return projects[index];
+    }
+    return null;
+  }
+
+  function allTasks() {
+    var items = pinnedTasks.map(function (task) {
+      return { task: task, project: task.project };
+    });
+    projects.forEach(function (project) {
+      project.tasks.forEach(function (task) {
+        items.push({ task: task, project: project.name });
+      });
+    });
+    return items;
+  }
+
+  function taskById(taskId) {
+    var found = allTasks().filter(function (item) { return item.task.id === taskId; })[0];
+    return found ? found.task : null;
+  }
+
+  /* ---------- 顶部「常用」 ---------- */
+
+  function renderQuick() {
+    var items = [
+      { id: "review", label: "代码审查", icon: "pull-request" },
+      { id: "taskStatus", label: "任务状态", icon: "list-checks" }
+    ];
+    // 现在「Agent Bot」在常用里默认不显示；改后它默认显示，是「Bot 管理」的入口。
+    if (state.mode === "peer") items.push({ id: "agentBot", label: "Agent Bot", icon: "bot" });
+    el("quick").innerHTML = items.map(function (item) {
+      return '<button type="button" class="quick-item" data-act="quick" data-item="' + item.id + '">' + icon(item.icon) + esc(item.label) + "</button>";
+    }).join("");
+  }
+
+  /* ---------- 列表里的各种行 ---------- */
+
+  function peerDraggable(entryId) {
+    return state.mode === "peer" && state.view === "projects" && state.order.indexOf(entryId) !== -1
+      ? ' draggable="true"'
+      : "";
+  }
+
+  function taskRowHtml(task, variant) {
+    var active = state.open.kind === "task" && state.open.taskId === task.id;
+    return '<div class="row task' + (variant === "sub" ? " sub" : "") + (active ? " is-active" : "") + '" data-entry="task:' + task.id + '"' + peerDraggable("task:" + task.id) + ">" +
+      '<button type="button" class="row-main" data-act="open-task" data-task="' + task.id + '"' + (active ? ' aria-current="page"' : "") + ">" +
+      icon("message-square", "row-icon") + '<span class="name">' + esc(task.title) + "</span>" +
+      (task.unread ? '<span class="dot-unread" role="img" aria-label="未读"></span>' : "") +
+      '<span class="time">' + esc(task.time) + "</span></button></div>";
+  }
+
+  function projectRowHtml(project) {
+    var open = Boolean(state.openProjects[project.id]);
+    var entryId = "project:" + project.id;
+    var toggle = 'data-act="toggle-project" data-project="' + project.id + '" aria-expanded="' + open + '"';
+    return '<div class="row project" data-entry="' + entryId + '"' + peerDraggable(entryId) + ">" +
+      '<button type="button" class="row-main" ' + toggle + ">" + icon("folder", "row-icon") + '<span class="name">' + esc(project.name) + "</span></button>" +
+      '<span class="row-actions">' +
+      '<button type="button" class="icon hover-only" data-act="project-more" data-project="' + project.id + '" aria-label="' + esc(project.name) + ' 的操作">' + icon("more") + "</button>" +
+      '<button type="button" class="icon" ' + toggle + ' aria-label="' + (open ? "收起 " : "展开 ") + esc(project.name) + '">' + icon(open ? "chevron-down" : "chevron-right") + "</button>" +
+      "</span></div>" +
+      (open ? project.tasks.map(function (task) { return taskRowHtml(task, "sub"); }).join("") : "");
+  }
+
+  function botRowHtml(bot) {
+    var open = Boolean(state.expanded[bot.id]);
+    var active = state.open.kind === "chat" && state.open.botId === bot.id && !open;
+    var entryId = "bot:" + bot.id;
+    return '<div class="row bot rich' + (active ? " is-active" : "") + '" data-entry="' + entryId + '"' + peerDraggable(entryId) + ">" +
+      '<button type="button" class="row-main" data-act="open-bot" data-bot="' + bot.id + '"' + (active ? ' aria-current="page"' : "") + ' title="' + esc(bot.name) + '">' +
+      '<span class="avatar-wrap">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) +
+      (bot.unread ? '<span class="unread" role="img" aria-label="未读"></span>' : "") + "</span>" +
+      '<span class="row-text"><span class="line1"><span class="name">' + esc(bot.name) + "</span>" +
+      '<span class="time">' + esc(bot.time) + "</span></span>" +
+      '<span class="snippet" title="' + esc(bot.snippet) + '">' + esc(bot.snippet) + "</span></span></button>" +
+      '<span class="row-actions">' +
+      '<button type="button" class="icon hover-only" data-act="new-chat" data-bot="' + bot.id + '" aria-label="新建会话">' + icon("plus") + "</button>" +
+      '<button type="button" class="icon" data-act="fold" data-bot="' + bot.id + '" aria-expanded="' + open + '" aria-label="' + (open ? "收起 " : "展开 ") + esc(bot.name) + ' 的会话">' + icon(open ? "chevron-down" : "chevron-right") + "</button>" +
+      "</span></div>" +
+      (open ? bot.chats.map(function (chat) {
+        var chatActive = state.open.kind === "chat" && state.open.botId === bot.id && state.open.chatId === chat.id;
+        return '<div class="row sub' + (chatActive ? " is-active" : "") + '"><button type="button" class="row-main" data-act="open-chat" data-bot="' + bot.id + '" data-chat="' + chat.id + '"' + (chatActive ? ' aria-current="page"' : "") + ">" + icon(chat.id === "home" ? "home" : "message-square", "row-icon") + '<span class="name">' + esc(chat.title) + '</span><span class="time">' + esc(chat.time || "") + "</span></button></div>";
+      }).join("") : "");
+  }
+
+  function groupRowHtml(item) {
+    return '<div class="row group rich" data-entry="group:' + item.id + '"' + peerDraggable("group:" + item.id) + ">" +
+      '<button type="button" class="row-main" data-act="open-group" data-group="' + item.id + '">' +
+      '<span class="avatar-wrap">' + groupAvatarMarkup(item.name) + "</span>" +
+      '<span class="row-text"><span class="line1"><span class="name">' + esc(item.name) + '</span><span class="time">' + esc(item.time) + "</span></span>" +
+      '<span class="snippet">' + esc(item.members) + "</span></span></button>" +
+      '<span class="row-actions">' +
+      '<button type="button" class="icon hover-only" data-act="new-topic" data-group="' + item.id + '" aria-label="新建话题">' + icon("plus") + "</button>" +
+      '<button type="button" class="icon" data-act="group-more" data-group="' + item.id + '" aria-label="展开 ' + esc(item.name) + ' 的话题">' + icon("chevron-right") + "</button>" +
+      "</span></div>";
+  }
+
+  function sectionHeadHtml() {
+    return '<div class="sec-head"><button type="button" class="sec-title" data-act="noop">项目</button>' +
+      '<button type="button" class="icon" data-act="noop" aria-label="全部展开或收起">' + icon("chevrons-up-down") + "</button>" +
+      '<button type="button" class="icon" data-act="project-new" aria-label="新建项目">' + icon("plus") + "</button></div>";
+  }
+
+  // 「现在」：Bot 会话是列表底部的一个独立分组，组头右侧的滑杆图标是 Bot 管理入口。
+  function botSectionHtml() {
+    var rows = (state.hasBots ? bots : []).map(botRowHtml).join("") +
+      (state.hasBots ? groupRowHtml(group) : "");
+    var open = state.sectionOpen;
+    return '<div class="bot-section"><div class="sec-head">' +
+      '<button type="button" class="sec-title" data-act="toggle-section" aria-expanded="' + open + '">' +
+      icon(open ? "chevron-down" : "chevron-right", "row-icon") + "Bot 会话</button>" +
+      '<button type="button" class="icon" data-act="manage" aria-label="Bot 管理">' + icon("sliders") + "</button></div>" +
+      (open ? rows : "") + "</div>";
+  }
+
+  // 「改后」里排在上面、可以拖动排序的条目。
+  function entryHtml(entryId) {
+    var parts = entryId.split(":");
+    if (parts[0] === "bot") {
+      var bot = botById(parts[1]);
+      return state.hasBots && bot ? botRowHtml(bot) : "";
+    }
+    if (parts[0] === "group") return state.hasBots ? groupRowHtml(group) : "";
+    if (parts[0] === "project") {
+      var project = projectById(parts[1]);
+      return project && project.pinned ? projectRowHtml(project) : "";
+    }
+    var task = taskById(parts[1]);
+    return task ? taskRowHtml(task, "flat") : "";
+  }
+
+  // 不按项目看的几种看法：平铺的任务行。
+  function flatRowsHtml() {
+    var items = allTasks();
+    if (state.view === "unread") {
+      items = items.filter(function (item) { return item.task.unread; });
+    }
+    if (state.view === "grouped") {
+      return ["前端", "后端"].map(function (name) {
+        return '<div class="group-label">' + name + "</div>" + items.filter(function (item) {
+          return item.task.group === name;
+        }).map(function (item) { return taskRowHtml(item.task, "flat"); }).join("");
+      }).join("");
+    }
+    if (state.view === "timeline") {
+      items = items.slice().sort(function (left, right) { return left.task.sort - right.task.sort; });
+    }
+    return items.map(function (item) { return taskRowHtml(item.task, "flat"); }).join("");
+  }
+
+  function renderList() {
+    var html = "";
+    if (state.view === "projects") {
+      if (state.mode === "now") {
+        html += pinnedTasks.map(function (task) { return taskRowHtml(task, "flat"); }).join("");
+        html += projects.filter(function (project) { return project.pinned; }).map(projectRowHtml).join("");
+        html += sectionHeadHtml();
+        html += projects.filter(function (project) { return !project.pinned; }).map(projectRowHtml).join("");
+        html += botSectionHtml();
+      } else {
+        html += '<div class="peer-area" id="peer-area">' + state.order.map(entryHtml).join("") + "</div>";
+        html += sectionHeadHtml();
+        html += projects.filter(function (project) { return !project.pinned; }).map(projectRowHtml).join("");
+      }
+    } else if (state.mode === "now") {
+      html += flatRowsHtml() + botSectionHtml();
+    } else {
+      // 这几种看法里没有项目行可以并列，Bot 与群聊行照旧排在最上面，只是不再有分组。
+      html += '<div class="peer-area" id="peer-area">' + state.order.filter(function (entryId) {
+        return entryId.indexOf("bot:") === 0 || entryId.indexOf("group:") === 0;
+      }).map(entryHtml).join("") + "</div>";
+      html += flatRowsHtml();
+    }
+    el("list-scroll").innerHTML = html;
+  }
+
+  /* ---------- 右侧会话区 ---------- */
+
+  function messageHtml(message) {
+    if (message.role === "user") {
+      return '<div class="m-user"><div class="u-bubble">' + esc(message.text) + "</div></div>";
+    }
+    var bot = botById(message.botId);
+    return '<div class="m-bot">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) + '<div class="b-main"><div class="b-name">' + esc(bot.name) + '</div><div class="b-bubble">' + esc(message.text) + "</div></div></div>";
+  }
+
+  function renderMain() {
+    var open = state.open;
+    var tabbar = el("tabbar");
+    var draft = el("draft");
+    tabbar.hidden = true;
+    if (open.kind === "task") {
+      var task = taskById(open.taskId);
+      var item = allTasks().filter(function (entry) { return entry.task.id === open.taskId; })[0];
+      el("main-head").innerHTML = '<span class="main-title">' + esc(task ? task.title : "") + '</span><span class="main-sub">' + esc(item ? item.project : "") + "</span>";
+      el("msgs").innerHTML = '<div class="placeholder">这里是「' + esc(task ? task.title : "") + '」的会话内容。原型里只看侧栏，这一块是示意。</div>';
+      draft.placeholder = "输入消息…";
+      return;
+    }
+    if (open.kind === "group") {
+      el("main-head").innerHTML = '<span class="main-title">' + esc(group.name) + '</span><span class="main-sub">' + esc(group.members) + "</span>";
+      el("msgs").innerHTML = '<div class="placeholder">这里是群聊「' + esc(group.name) + '」的话题。原型里只看侧栏，这一块是示意。</div>';
+      draft.placeholder = "输入消息，@ 成员让它回答…";
+      return;
+    }
+    var bot = botById(open.botId);
+    if (!bot) {
+      el("main-head").innerHTML = "";
+      el("msgs").innerHTML = "";
+      return;
+    }
+    el("main-head").innerHTML = avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) + '<span class="main-title">' + esc(bot.name) + "</span>";
+    tabbar.hidden = false;
+    tabbar.innerHTML = bot.chats.map(function (chat) {
+      var active = chat.id === open.chatId;
+      return '<div class="tab' + (active ? " is-active" : "") + '"><button type="button" role="tab" class="tab-main" aria-selected="' + active + '" data-act="open-chat" data-bot="' + bot.id + '" data-chat="' + chat.id + '">' + esc(chat.title) + "</button></div>";
+    }).join("") + '<button type="button" class="tab-new" data-act="new-chat" data-bot="' + bot.id + '" aria-label="新建会话">' + icon("plus") + "</button>";
+    var list = messages[bot.id + ":" + open.chatId];
+    el("msgs").innerHTML = list
+      ? list.map(messageHtml).join("")
+      : '<div class="placeholder">这是一个新会话，还没有消息。给「' + esc(bot.name) + '」发第一条消息开始。</div>';
+    draft.placeholder = "输入消息…";
+  }
+
+  /* ---------- 整体渲染 ---------- */
+
+  function renderBar() {
+    Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (button) {
+      var pressed;
+      if (button.getAttribute("data-act") === "mode") pressed = button.getAttribute("data-value") === state.mode;
+      else if (button.getAttribute("data-act") === "bots") pressed = (button.getAttribute("data-value") === "none") !== state.hasBots;
+      else pressed = button.getAttribute("data-value") === state.theme;
+      button.setAttribute("aria-pressed", String(pressed));
+    });
+    el("caption").textContent = state.mode === "now"
+      ? "现在：「Bot 会话」是任务列表底部的一个分组，Bot 管理的入口是分组右侧的滑杆图标。"
+      : "改后：没有「Bot 会话」分组。Bot、群聊和置顶的项目、任务排在同一个区域，可以互相拖动换位置；Bot 管理的入口在顶部「常用」的 Agent Bot。";
+  }
+
+  function renderAll() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    renderBar();
+    renderQuick();
+    renderList();
+    renderMain();
+  }
+
+  /* ---------- 打开会话 ---------- */
+
+  function openTask(taskId) {
+    state.open = { kind: "task", taskId: taskId };
+    renderAll();
+  }
+
+  function openChat(botId, chatId) {
+    state.open = { kind: "chat", botId: botId, chatId: chatId };
+    // 打开即视为已读。
+    var bot = botById(botId);
+    if (bot) bot.unread = false;
+    renderAll();
+  }
+
+  function newChat(botId) {
+    var bot = botById(botId);
+    if (!bot) return;
+    var chat = null;
+    bot.chats.forEach(function (item) {
+      if (item.title === "新会话") chat = item;
+    });
+    if (!chat) {
+      state.seq += 1;
+      chat = { id: "n" + state.seq, title: "新会话" };
+      bot.chats.push(chat);
+    }
+    // 侧栏里展开着的时候，让新会话出现在列表里。
+    state.expanded[botId] = true;
+    openChat(botId, chat.id);
+  }
+
+  /* ---------- 拖动排序（只在「改后」的「按项目」看法里） ---------- */
+
+  var listScroll = el("list-scroll");
+  var dragEntry = null;
+
+  function clearMarks() {
+    Array.prototype.forEach.call(listScroll.querySelectorAll(".drop-before, .drop-after"), function (node) {
+      node.classList.remove("drop-before", "drop-after");
+    });
+  }
+
+  function clearDrag() {
+    dragEntry = null;
+    clearMarks();
+    Array.prototype.forEach.call(listScroll.querySelectorAll(".is-dragging"), function (node) {
+      node.classList.remove("is-dragging");
+    });
+  }
+
+  function moveEntry(entryId, targetId, after) {
+    var order = state.order.filter(function (id) { return id !== entryId; });
+    order.splice(order.indexOf(targetId) + (after ? 1 : 0), 0, entryId);
+    state.order = order;
+    renderList();
+  }
+
+  listScroll.addEventListener("dragstart", function (event) {
+    var row = event.target.closest("[data-entry]");
+    if (!row || !row.draggable) return;
+    dragEntry = row.getAttribute("data-entry");
+    row.classList.add("is-dragging");
+    event.dataTransfer.effectAllowed = "move";
+    try { event.dataTransfer.setData("text/plain", dragEntry); } catch (error) { /* 忽略：个别浏览器不允许自定义数据类型 */ }
+  });
+  listScroll.addEventListener("dragend", clearDrag);
+  listScroll.addEventListener("dragover", function (event) {
+    if (!dragEntry) return;
+    var row = event.target.closest("[data-entry]");
+    clearMarks();
+    if (!row || row.getAttribute("data-entry") === dragEntry) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    var rect = row.getBoundingClientRect();
+    row.classList.add(event.clientY < rect.top + rect.height / 2 ? "drop-before" : "drop-after");
+  });
+  listScroll.addEventListener("drop", function (event) {
+    if (!dragEntry) return;
+    var row = event.target.closest("[data-entry]");
+    if (row) {
+      event.preventDefault();
+      var target = row.getAttribute("data-entry");
+      if (target !== dragEntry) moveEntry(dragEntry, target, row.classList.contains("drop-after"));
+    }
+    clearDrag();
+  });
+
+  /* ---------- 视图菜单与提示 ---------- */
+
+  var toastTimer = null;
+
+  function toast(text) {
+    var element = el("toast");
+    element.textContent = text;
+    element.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { element.hidden = true; }, 2400);
+  }
+
+  function hideMenu() { el("view-menu").hidden = true; }
+
+  function showMenu() {
+    var menu = el("view-menu");
+    var rect = el("view-button").getBoundingClientRect();
+    menu.innerHTML = VIEWS.map(function (view) {
+      return '<button type="button" role="menuitemradio" data-act="view" data-view="' + view.id + '" aria-checked="' + (view.id === state.view) + '">' +
+        icon(view.icon) + esc(view.label) + '<span class="check">' + icon("check") + "</span></button>";
+    }).join("");
+    menu.style.top = rect.bottom + 4 + "px";
+    menu.style.left = Math.max(8, rect.right - 168) + "px";
+    menu.hidden = false;
+  }
+
+  /* ---------- 点击 ---------- */
+
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest("[data-act]");
+    if (!target) {
+      if (!event.target.closest("#view-menu")) hideMenu();
+      return;
+    }
+    var act = target.getAttribute("data-act");
+    var value = target.getAttribute("data-value");
+    hideMenu();
+    if (act === "mode") state.mode = value;
+    else if (act === "theme") state.theme = value;
+    else if (act === "bots") state.hasBots = value !== "none";
+    else if (act === "view") state.view = target.getAttribute("data-view");
+    else if (act === "view-menu") { showMenu(); return; }
+    else if (act === "open-task") { openTask(target.getAttribute("data-task")); return; }
+    else if (act === "open-chat") { openChat(target.getAttribute("data-bot"), target.getAttribute("data-chat")); return; }
+    else if (act === "open-bot") {
+      var bot = botById(target.getAttribute("data-bot"));
+      if (bot) openChat(bot.id, bot.chats[0].id);
+      return;
+    } else if (act === "fold") {
+      var foldBot = target.getAttribute("data-bot");
+      state.expanded[foldBot] = !state.expanded[foldBot];
+    } else if (act === "toggle-project") {
+      var projectId = target.getAttribute("data-project");
+      state.openProjects[projectId] = !state.openProjects[projectId];
+    } else if (act === "toggle-section") state.sectionOpen = !state.sectionOpen;
+    else if (act === "new-chat") { newChat(target.getAttribute("data-bot")); return; }
+    else if (act === "open-group") {
+      state.open = { kind: "group", groupId: target.getAttribute("data-group") };
+    } else if (act === "quick") {
+      var label = target.textContent;
+      toast(target.getAttribute("data-item") === "agentBot" ? "示意：打开「Bot 管理」页面" : "示意：打开「" + label + "」页面");
+      return;
+    } else if (act === "manage") { toast("示意：打开「Bot 管理」页面"); return; }
+    else if (act === "search") { toast("示意：打开搜索"); return; }
+    else if (act === "project-new") { toast("示意：新建项目"); return; }
+    else if (act === "project-more" || act === "group-more" || act === "new-topic" || act === "noop") {
+      if (act === "new-topic") toast("示意：在这个群里新建话题");
+      return;
+    }
+    renderAll();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") hideMenu();
+  });
+
+  // Bot 行的右键菜单在另一个原型里，这里只提示。
+  document.addEventListener("contextmenu", function (event) {
+    if (!event.target.closest(".row.bot")) return;
+    event.preventDefault();
+    toast("示意：Bot 的右键菜单（重命名、设置、停用等）");
+  });
+
+  /* ---------- 地址栏参数：方便逐个状态截图 ---------- */
+
+  function readHash() {
+    var params = {};
+    location.hash.replace(/^#/, "").split("&").forEach(function (pair) {
+      var parts = pair.split("=");
+      if (parts[0]) params[parts[0]] = parts[1];
+    });
+    if (params.mode === "now" || params.mode === "peer") state.mode = params.mode;
+    if (params.bots === "none") state.hasBots = false;
+    if (params.theme === "light" || params.theme === "dark") state.theme = params.theme;
+    var known = VIEWS.filter(function (view) { return view.id === params.view; })[0];
+    if (known) state.view = known.id;
+    if (params.open === "bot") {
+      var second = bots[1];
+      state.expanded[second.id] = true;
+      state.open = { kind: "chat", botId: second.id, chatId: "home" };
+    }
+  }
+
+  readHash();
+  renderAll();
+
+  // 供自动检查调用：按 id 模拟一次拖动，返回拖动后上面区域的顺序。
+  window.__sidebarLayout = {
+    move: function (entryId, targetId, after) {
+      moveEntry(entryId, targetId, after);
+      return Array.prototype.map.call(listScroll.querySelectorAll("#peer-area > [data-entry]"), function (node) {
+        return node.getAttribute("data-entry");
+      });
+    },
+    order: function () { return state.order.slice(); }
+  };
+})();
+</script>
+</body>
+</html>

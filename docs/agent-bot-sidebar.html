@@ -1,0 +1,1657 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot 列表 · 改版效果</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* 应用深色主题的真实取值（packages/ui/src/styles.css 的 theme-zai-dark） */
+    --bg: #161616;
+    --sidebar: #111111;
+    --surface: rgba(255, 255, 255, 0.05);
+    --hover: rgba(255, 255, 255, 0.05);
+    --selected: rgba(255, 255, 255, 0.1);
+    --card: #2b2b2b;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --ring: rgba(255, 255, 255, 0.4);
+    --fg: #f5f5f5;
+    --fg-subtle: rgba(212, 212, 212, 0.64);
+    --primary: #ffffff;
+    --on-primary: #161616;
+    --icon-blue: #80beff;
+    --danger: #ff5c5c;
+    --bubble-user: rgba(255, 255, 255, 0.08);
+    /* 以下三项只属于原型页，用来衬出应用界面的边界 */
+    --page: #0d0d0d;
+    --bar-fg: #a3a3a3;
+    --bar-on: #f5f5f5;
+    --bar-active: #2b2b2b;
+
+    --app-width: 1168px;
+    --side-width: 260px;
+    --col: 768px;
+    --gap-group: 16px;
+    --radius-bubble: 12px;
+    --radius-notch: 4px;
+    --fs-body: 14px;
+    --fs-name: 13px;
+    --fs-caption: 12px;
+    --lh-body: 1.6;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8f8f8;
+    --sidebar: #f0f0f0;
+    --surface: rgba(13, 13, 13, 0.04);
+    --hover: rgba(13, 13, 13, 0.05);
+    --selected: rgba(13, 13, 13, 0.08);
+    --card: #ffffff;
+    --border: rgba(13, 13, 13, 0.1);
+    --border-strong: rgba(13, 13, 13, 0.26);
+    --ring: rgba(13, 13, 13, 0.45);
+    --fg: #171717;
+    --fg-subtle: rgba(23, 23, 23, 0.62);
+    --primary: #000000;
+    --on-primary: #ffffff;
+    --icon-blue: #0066dd;
+    --danger: #c81e1e;
+    --bubble-user: rgba(13, 13, 13, 0.05);
+    --page: #e4e4e4;
+    --bar-fg: #525252;
+    --bar-on: #171717;
+    --bar-active: #ffffff;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    background: var(--page);
+    color: var(--fg);
+    font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    font-size: var(--fs-body);
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  button { font: inherit; }
+
+  /* ---------- 原型页的工具条（不属于应用界面） ---------- */
+
+  .bar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 24px;
+    color: var(--bar-fg);
+    font-size: var(--fs-caption);
+    letter-spacing: 0.01em;
+  }
+
+  .bar h1 {
+    margin: 0;
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .seg button,
+  .tool {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bar-fg);
+    cursor: pointer;
+  }
+
+  .seg button[aria-pressed="true"] {
+    background: var(--bar-active);
+    color: var(--bar-on);
+  }
+
+  .seg button:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  .tool { border: 1px solid var(--border); border-radius: 8px; }
+  .tool:hover { background: var(--bar-active); color: var(--bar-on); }
+
+  .note { margin: 0 0 0 auto; }
+
+  .stage {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    place-items: start center;
+    padding: 0 24px 24px;
+  }
+
+  /* ---------- 应用界面示意：左侧 Bot 会话 + 右侧会话区 ---------- */
+
+  .app {
+    display: flex;
+    width: min(100%, var(--app-width));
+    min-width: 720px;
+    height: min(740px, calc(100vh - 64px));
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    width: var(--side-width);
+    padding: 8px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 4px;
+    margin-bottom: 2px;
+  }
+
+  .side-title {
+    flex: 1;
+    padding-left: 10px;
+    color: var(--fg-subtle);
+    font-weight: 500;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 28px;
+    padding: 0 4px;
+    border-radius: 6px;
+  }
+
+  .row:not(.is-static):hover { background: var(--hover); }
+
+  .row-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    min-width: 0;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row-main:focus-visible { outline-offset: -2px; }
+
+  .row.is-active .row-main { background: var(--selected); }
+
+  .row-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--fg-subtle);
+  }
+
+  .row .avatar {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  /* 「现状」里的身份色点 */
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--fg-subtle);
+  }
+
+  .icon svg { width: 14px; height: 14px; }
+
+  button.icon { cursor: pointer; }
+  button.icon:hover { background: var(--selected); color: var(--fg); }
+
+  /* 「更多」与现有应用一致：鼠标移到这一行时才出现 */
+  .row .more { visibility: hidden; }
+  .row:hover .more,
+  .row:focus-within .more { visibility: visible; }
+
+  .is-static { cursor: default; }
+
+  /* Bot 下面挂的会话 */
+  .row.sub { height: 24px; }
+
+  .row.sub .row-main {
+    gap: 8px;
+    color: var(--fg-subtle);
+    cursor: pointer;
+  }
+
+  .pane[data-indent="dot"] .row.sub .row-main { padding-left: 20px; }
+  .pane[data-indent="avatar"] .row.sub .row-main { padding-left: 8px; }
+
+  /* 改后的 Bot 行：大头像 + 两行文字（名称和时间 / 最新一句话），行尾箭头展开会话 */
+  .row.rich { height: auto; padding: 0; gap: 0; }
+
+  .row.rich .row-main {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 4px 8px 8px;
+  }
+
+  .row.rich .avatar { width: 32px; height: 32px; margin-top: 1px; }
+
+  .row.rich.is-active { background: var(--selected); }
+  .row.rich.is-active .row-main { background: none; }
+
+  .row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .line1 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .line1 .name { font-weight: 500; }
+
+  .time {
+    flex: none;
+    margin-left: auto;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    font-weight: 400;
+  }
+
+  .snippet {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .flag { flex: none; width: 12px; height: 12px; color: var(--fg-subtle); }
+
+  /* 未读点挂在头像右上角，不占名称那一行的宽度 */
+  .avatar-wrap { position: relative; display: inline-flex; flex: none; }
+
+  .unread {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--icon-blue);
+    box-shadow: 0 0 0 2px var(--sidebar);
+  }
+
+  .row-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding-right: 4px;
+  }
+
+  /* 「新建会话」「更多」鼠标移到这一行时才出现，平时不占位置，免得把名字挤没；展开箭头一直在 */
+  .row .hover-only { display: none; }
+  .row:hover .hover-only,
+  .row:focus-within .hover-only { display: grid; }
+
+  .row.is-disabled .row-main { opacity: 0.45; }
+
+  .rename {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 4px;
+    border: 1px solid var(--ring);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+
+  .row.sub .name { font-size: var(--fs-name); }
+
+  /* 详情页（原型里只画了头部和会话列表） */
+  .detail { padding: 8px 0; }
+
+  .detail-head { display: flex; align-items: center; gap: 12px; }
+  .detail-head .avatar { flex: none; width: 48px; height: 48px; }
+  .detail-name { font-size: 16px; font-weight: 600; }
+  .detail-purpose { margin-top: 2px; color: var(--fg-subtle); font-size: var(--fs-caption); }
+
+  .detail-body { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
+
+  .detail-chats { display: flex; flex-direction: column; gap: 2px; }
+
+  .detail-chat {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .detail-chat:hover { background: var(--hover); }
+
+  /* 轻提示 */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    z-index: 40;
+    max-width: min(480px, 90vw);
+    padding: 8px 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--fg);
+    font-size: var(--fs-caption);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+
+  .main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* ---------- 会话上方的页签条 ---------- */
+
+  .tabbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    padding: 0 8px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 24px;
+    padding: 0 2px 0 6px;
+    border-radius: 6px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .tab:hover { background: var(--hover); color: var(--fg); }
+  .tab.is-active { background: var(--selected); color: var(--fg); }
+
+  .tab-main {
+    height: 100%;
+    min-width: 0;
+    max-width: 208px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: inherit;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .tab-main:focus-visible,
+  .tab-x:focus-visible { outline-offset: -2px; }
+
+  .tab-x {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--fg-subtle);
+    cursor: pointer;
+  }
+
+  .tab-x svg { width: 12px; height: 12px; }
+  .tab-x:hover { background: var(--selected); color: var(--fg); }
+
+  .tab-new {
+    display: grid;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-left: 4px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--fg-subtle);
+    cursor: pointer;
+  }
+
+  .tab-new svg { width: 14px; height: 14px; }
+  .tab-new:hover { background: var(--hover); color: var(--fg); }
+
+  /* ---------- 消息与输入框（与群聊改版效果图为同一套样式） ---------- */
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+  }
+
+  /* 消息和输入框共用这一列，左右边缘对齐 */
+  .col {
+    width: 100%;
+    max-width: var(--col);
+    margin-inline: auto;
+  }
+
+  .col > :first-child { margin-top: 0; }
+
+  .m-user {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--gap-group);
+  }
+
+  .u-bubble {
+    max-width: 78%;
+    padding: 8px 12px;
+    border-radius: var(--radius-bubble);
+    border-top-right-radius: var(--radius-notch);
+    background: var(--bubble-user);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .m-bot {
+    display: flex;
+    gap: 10px;
+    margin-top: var(--gap-group);
+  }
+
+  .m-bot .avatar {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+  }
+
+  .b-main { min-width: 0; max-width: 632px; }
+
+  .b-name {
+    margin-bottom: 4px;
+    font-size: var(--fs-name);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .b-bubble {
+    padding: 8px 12px;
+    border-radius: var(--radius-bubble);
+    border-top-left-radius: var(--radius-notch);
+    background: var(--surface);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .composer {
+    flex: none;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .composer textarea {
+    display: block;
+    width: 100%;
+    min-height: 64px;
+    padding: 8px;
+    resize: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--fg);
+    font: inherit;
+    line-height: 1.625;
+  }
+
+  .composer textarea::placeholder { color: var(--fg-subtle); }
+
+  .c-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .c-hint {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .chip svg { width: 12px; height: 12px; }
+
+  .send {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--on-primary);
+    cursor: pointer;
+  }
+
+  .send svg { width: 16px; height: 16px; }
+  .send:disabled { cursor: default; opacity: 0.5; }
+
+  /* ---------- 行尾「更多」里弹出的菜单 ---------- */
+
+  .menu {
+    position: fixed;
+    z-index: 20;
+    min-width: 168px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .menu button:hover,
+  .menu button:focus-visible { background: var(--hover); outline: none; }
+  .menu svg { width: 14px; height: 14px; color: var(--fg-subtle); }
+
+  .menu .sep { height: 1px; margin: 4px 6px; background: var(--border); }
+
+  .menu button.danger { color: var(--danger); }
+  .menu button.danger svg { color: var(--danger); }
+
+  .menu .confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 8px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .menu .confirm-row { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .menu .confirm-row button { width: auto; min-height: 24px; }
+
+  /* ---------- 「Bot 设置」窗口 ---------- */
+
+  .dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    padding: 0;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--fg);
+  }
+
+  .dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+
+  .dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding: 8px 8px 8px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--fs-body);
+    font-weight: 600;
+  }
+
+  .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .label {
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+  }
+
+  .opt {
+    margin-left: 4px;
+    color: var(--fg-subtle);
+    font-weight: 400;
+  }
+
+  .input,
+  .select,
+  .textarea {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--fg);
+    font: inherit;
+  }
+
+  .textarea { line-height: 1.6; resize: vertical; }
+
+  .trio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .trio label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .chips .chip { height: 22px; }
+
+  /* 头像：左边看效果，右边选形象和底色 */
+  .picker {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--hover);
+  }
+
+  .preview {
+    flex: none;
+    width: 56px;
+    height: 56px;
+  }
+
+  .preview svg { width: 100%; height: 100%; }
+
+  .options {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .option-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .option-label {
+    flex: none;
+    width: 28px;
+    color: var(--fg-subtle);
+    font-size: var(--fs-caption);
+  }
+
+  .faces,
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .face {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    cursor: pointer;
+  }
+
+  .face svg { display: block; width: 100%; height: 100%; }
+
+  .face[aria-checked="true"],
+  .swatch[aria-checked="true"] {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  .swatch {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .link {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--icon-blue);
+    font: inherit;
+    font-size: var(--fs-caption);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .dialog-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  .btn.primary {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-users" viewBox="0 0 24 24">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+    <circle cx="9" cy="7" r="4"/>
+    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  </symbol>
+  <symbol id="i-up" viewBox="0 0 24 24">
+    <path d="m5 12 7-7 7 7"/>
+    <path d="M12 19V5"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24">
+    <path d="M5 12h14"/>
+    <path d="M12 5v14"/>
+  </symbol>
+  <symbol id="i-more" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="1"/>
+    <circle cx="19" cy="12" r="1"/>
+    <circle cx="5" cy="12" r="1"/>
+  </symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24">
+    <line x1="21" x2="14" y1="4" y2="4"/>
+    <line x1="10" x2="3" y1="4" y2="4"/>
+    <line x1="21" x2="12" y1="12" y2="12"/>
+    <line x1="8" x2="3" y1="12" y2="12"/>
+    <line x1="21" x2="16" y1="20" y2="20"/>
+    <line x1="12" x2="3" y1="20" y2="20"/>
+    <line x1="14" x2="14" y1="2" y2="6"/>
+    <line x1="8" x2="8" y1="10" y2="14"/>
+    <line x1="16" x2="16" y1="18" y2="22"/>
+  </symbol>
+  <symbol id="i-home" viewBox="0 0 24 24">
+    <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/>
+    <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+  </symbol>
+  <symbol id="i-message-square" viewBox="0 0 24 24">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+  </symbol>
+  <symbol id="i-x" viewBox="0 0 24 24">
+    <path d="M18 6 6 18"/>
+    <path d="m6 6 12 12"/>
+  </symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24">
+    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+    <path d="m15 5 4 4"/>
+  </symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24">
+    <rect width="4" height="16" x="6" y="4" rx="1"/>
+    <rect width="4" height="16" x="14" y="4" rx="1"/>
+  </symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24">
+    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+  </symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24">
+    <rect width="20" height="16" x="2" y="4" rx="2"/>
+    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+  </symbol>
+  <symbol id="i-bell-off" viewBox="0 0 24 24">
+    <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/>
+    <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/>
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+    <path d="m2 2 20 20"/>
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <path d="M3 6h18"/>
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+    <line x1="10" x2="10" y1="11" y2="17"/>
+    <line x1="14" x2="14" y1="11" y2="17"/>
+  </symbol>
+  <symbol id="i-info" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10"/>
+    <path d="M12 16v-4"/>
+    <path d="M12 8h.01"/>
+  </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24">
+    <rect width="16" height="16" x="4" y="4" rx="2"/>
+    <rect width="6" height="6" x="9" y="9" rx="1"/>
+    <path d="M15 2v2"/>
+    <path d="M15 20v2"/>
+    <path d="M2 15h2"/>
+    <path d="M2 9h2"/>
+    <path d="M20 15h2"/>
+    <path d="M20 9h2"/>
+    <path d="M9 2v2"/>
+    <path d="M9 20v2"/>
+  </symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24">
+    <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
+    <path d="M20 3v4"/>
+    <path d="M22 5h-4"/>
+    <path d="M4 17v2"/>
+    <path d="M5 18H3"/>
+  </symbol>
+</svg>
+
+<header class="bar">
+  <h1>Bot 列表 · 改版效果</h1>
+  <div class="seg" role="group" aria-label="效果">
+    <button type="button" data-act="seg" data-seg="mode" data-value="after" aria-pressed="true">改后</button>
+    <button type="button" data-act="seg" data-seg="mode" data-value="before" aria-pressed="false">现状</button>
+  </div>
+  <div class="seg" role="group" aria-label="主题">
+    <button type="button" data-act="seg" data-seg="theme" data-value="dark" aria-pressed="true">深色</button>
+    <button type="button" data-act="seg" data-seg="theme" data-value="light" aria-pressed="false">浅色</button>
+  </div>
+  <button type="button" class="tool" data-act="open-settings">给当前 Bot 选头像</button>
+  <p class="note">内容为示例；右键点 Bot 行有功能菜单；「群聊」这一组本次没有改动</p>
+</header>
+
+<main class="stage">
+  <section class="app pane" id="pane" aria-label="应用界面示意">
+    <aside class="side" aria-label="Bot 会话">
+      <div class="side-head">
+        <span class="side-title">Bot 会话</span>
+        <span class="icon" aria-hidden="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-sliders"/></svg></span>
+      </div>
+      <div id="bot-rows"></div>
+      <div class="row is-static" aria-hidden="true">
+        <span class="row-main">
+          <svg class="row-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-right"/></svg>
+          <svg class="row-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-users"/></svg>
+          <span class="name">群聊</span>
+        </span>
+        <span class="icon"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></span>
+      </div>
+    </aside>
+
+    <section class="main" aria-label="会话区">
+      <div class="tabbar" id="tabbar" role="tablist" aria-label="会话页签"></div>
+      <div class="scroll" id="scroll">
+        <div class="col" id="msgs"></div>
+      </div>
+      <form class="composer" id="composer">
+        <div class="col">
+          <textarea id="draft" rows="2" aria-label="输入消息" placeholder="输入消息…"></textarea>
+          <div class="c-row">
+            <p class="c-hint">Enter 发送 · Shift+Enter 换行</p>
+            <span class="chip"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-cpu"/></svg>ZCode CLI</span>
+            <span class="chip"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-sparkles"/></svg>GLM-5.4</span>
+            <button class="send" type="submit" aria-label="发送" disabled><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </section>
+</main>
+
+<div class="menu" id="menu" role="menu" aria-label="Bot 操作" hidden></div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog class="dialog" id="settings" aria-labelledby="settings-title">
+  <h2 class="dialog-head" id="settings-title">
+    Bot 设置
+    <button type="button" class="icon" id="settings-close" aria-label="关闭"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </h2>
+  <div class="dialog-body">
+    <div class="two">
+      <div class="field">
+        <label class="label" for="f-name">名称</label>
+        <input class="input" id="f-name" autocomplete="off">
+      </div>
+      <div class="field">
+        <label class="label" for="f-workspace">工作区<span class="opt">可选</span></label>
+        <select class="select" id="f-workspace">
+          <option>不绑定工作区</option>
+          <option>D:\workspace\ZCode</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="label" id="avatar-label">头像</span>
+      <div class="picker" id="picker" role="group" aria-labelledby="avatar-label">
+        <span class="preview" id="preview"></span>
+        <div class="options">
+          <div class="option-row">
+            <span class="option-label" id="face-label">形象</span>
+            <div class="faces" id="faces" role="radiogroup" aria-labelledby="face-label"></div>
+          </div>
+          <div class="option-row">
+            <span class="option-label" id="color-label">底色</span>
+            <div class="swatches" id="swatches" role="radiogroup" aria-labelledby="color-label"></div>
+            <button type="button" class="link" id="avatar-reset">恢复默认</button>
+          </div>
+          <p class="hint">不选时按名称自动配色。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="label" for="f-purpose">使命</label>
+      <textarea class="textarea" id="f-purpose" rows="3"></textarea>
+    </div>
+
+    <div class="field">
+      <span class="label" id="model-label">后端与模型</span>
+      <div class="trio" role="group" aria-labelledby="model-label">
+        <label>后端
+          <select class="select"><option>ZCode CLI（内置）</option><option>Claude Code（ACP）</option></select>
+        </label>
+        <label>模型
+          <select class="select"><option>GLM-5.4</option><option>跟随后端默认</option></select>
+        </label>
+        <label>思考程度
+          <select class="select"><option>低</option><option selected>中</option><option>高</option></select>
+        </label>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="label">技能<span class="opt">可选</span></span>
+      <div class="chips">
+        <span class="chip">code-review</span>
+        <span class="chip">dep-refs</span>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-foot">
+    <button type="button" class="btn" id="settings-cancel">取消</button>
+    <button type="button" class="btn primary" id="settings-save">保存</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+
+  // 形象沿用应用里子智能体「瓦片脸」的六种表情；底色是同一套九色。
+  var FACES = ["pill", "happy", "sleepy", "focused", "sad", "confused"];
+  var FACE_NAMES = { pill: "平静", happy: "开心", sleepy: "困倦", focused: "专注", sad: "难过", confused: "疑惑" };
+  var COLORS = [
+    ["#54B9A6", "青绿"], ["#F19D38", "琥珀"], ["#6464EF", "靛蓝"],
+    ["#885CF5", "紫色"], ["#3C82F6", "蓝色"], ["#ED712E", "橘色"],
+    ["#EB4699", "玫红"], ["#5BC67A", "绿色"], ["#EA4045", "红色"]
+  ];
+  var EYES = {
+    happy: ["M0 11 V8 A2 2 0 0 1 4 8 V11 Z", "M0 11 V8 A2 2 0 0 1 4 8 V11 Z"],
+    sleepy: ["M0 8 L4 7 V9 A2 2 0 0 1 0 9 Z", "M0 7 L4 8 V9 A2 2 0 0 1 0 9 Z"],
+    focused: ["M0 6 L4 8 V10 A2 2 0 0 1 0 10 Z", "M0 8 L4 6 V10 A2 2 0 0 1 0 10 Z"],
+    sad: ["M0 8 L4 6 V10 A2 2 0 0 1 0 10 Z", "M0 6 L4 8 V10 A2 2 0 0 1 0 10 Z"]
+  };
+  var BOT_GLYPH = '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>';
+
+  function el(id) { return document.getElementById(id); }
+
+  function esc(text) {
+    return String(text).replace(/[&<>"]/g, function (char) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char];
+    });
+  }
+
+  function icon(name, cls) {
+    return '<svg class="' + (cls || "") + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+  }
+
+  // 与应用相同的名字散列取色：没选过头像的 Bot 用它决定默认颜色。
+  function autoColor(name) {
+    var hash = 0;
+    Array.from(name).forEach(function (char) {
+      hash = (hash * 31 + char.codePointAt(0)) % 360;
+    });
+    return COLORS[hash % COLORS.length][0];
+  }
+
+  function eyes(face) {
+    var out = "";
+    [7, 13].forEach(function (x, index) {
+      if (face === "pill" || face === "confused") {
+        var short = face === "confused" && index === 1;
+        out += '<rect x="' + x + '" y="' + (short ? 8 : 6) + '" width="4" height="' + (short ? 4 : 6) + '" rx="2"/>';
+      } else {
+        out += '<path transform="translate(' + x + ' 0)" d="' + EYES[face][index] + '"/>';
+      }
+    });
+    return out;
+  }
+
+  // 头像是一个圆角方块：底色用选中的，没选就按名称自动配色；选了形象画脸，没选画机器人图标（和现在一样）。
+  function avatarMarkup(face, color, name) {
+    var body = color || autoColor(name);
+    var inner = face
+      ? '<g fill="#ffffff">' + eyes(face) + "</g>"
+      : '<g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.5 3.5) scale(0.5417)">' + BOT_GLYPH + "</g>";
+    return '<svg class="avatar" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="' + (face ? 7 : 5) + '" fill="' + body + '"/>' + inner + "</svg>";
+  }
+
+  var bots = [
+    { id: "b1", name: "测试", purpose: "帮我试用各种 Bot 功能。", avatar: { face: "happy", color: null },
+      time: "30分钟", snippet: "整理好了，今天一共 3 条报错，都是登录接口超时。", path: "D:\\zcode-data\\agent-bots\\b1",
+      disabled: false, muted: false, unread: false,
+      chats: [{ id: "home", title: "主聊天", time: "30分钟" }, { id: "c2", title: "新会话", time: "昨天" }] },
+    { id: "b2", name: "HROD运维工程师", purpose: "负责线上报错排查、工单处理等运维事务。", avatar: { face: null, color: null },
+      time: "16分钟", snippet: "有什么需要我协助的吗？比如线上报错排查、工单处理等。", path: "D:\\zcode-data\\agent-bots\\b2",
+      disabled: false, muted: false, unread: true,
+      chats: [{ id: "home", title: "主聊天", time: "16分钟" }, { id: "c2", title: "新会话", time: "3天" }] },
+    { id: "b3", name: "研发工程师", purpose: "负责代码问题的排查与修复。", avatar: { face: "focused", color: "#3C82F6" },
+      time: "1小时", snippet: "已定位：提交接口返回 500 时页面没有兜底。修复已提交。", path: "D:\\zcode-data\\agent-bots\\b3",
+      disabled: false, muted: false, unread: false,
+      chats: [{ id: "home", title: "主聊天", time: "1小时" }] }
+  ];
+  var messages = {
+    "b1:home": [{ role: "user", text: "帮我把今天的报错整理一下" }, { role: "bot", botId: "b1", text: "整理好了，今天一共 3 条报错，都是登录接口超时。" }],
+    "b2:home": [{ role: "user", text: "你好" }, { role: "bot", botId: "b2", text: "有什么需要我协助的吗？比如线上报错排查、工单处理等，直接说就行。" }],
+    "b3:home": [{ role: "user", text: "登录页提交后白屏，先排查原因" }, { role: "bot", botId: "b3", text: "已定位：提交接口返回 500 时页面没有兜底。修复已提交。" }]
+  };
+  var state = {
+    mode: "after",
+    view: "chat",
+    openBot: "b2",
+    openChat: "home",
+    expanded: {},
+    folded: {},
+    hidden: {},
+    dialogBot: null,
+    draft: null,
+    renaming: null,
+    seq: 0
+  };
+
+  function botById(botId) {
+    for (var index = 0; index < bots.length; index += 1) {
+      if (bots[index].id === botId) return bots[index];
+    }
+    return null;
+  }
+
+  function actionButtons(bot) {
+    return '<button type="button" class="icon" data-act="new-chat" data-bot="' + bot.id + '" aria-label="新建会话">' + icon("plus") + "</button>" +
+      '<button type="button" class="icon more" data-act="more" data-bot="' + bot.id + '" aria-label="更多操作">' + icon("more") + "</button>";
+  }
+
+  function subRows(bot) {
+    return bot.chats.map(function (chat) {
+      var active = state.view === "chat" && state.openBot === bot.id && state.openChat === chat.id;
+      return '<div class="row sub' + (active ? " is-active" : "") + '"><button type="button" class="row-main" data-act="open-chat" data-bot="' + bot.id + '" data-chat="' + chat.id + '"' + (active ? ' aria-current="page"' : "") + ">" + icon(chat.id === "home" ? "home" : "message-square", "row-icon") + '<span class="name">' + esc(chat.title) + '</span><span class="time">' + esc(chat.time || "") + "</span></button></div>";
+    }).join("");
+  }
+
+  function renderSidebar() {
+    if (bots.length === 0) {
+      el("bot-rows").innerHTML = '<p class="hint" style="padding:8px">还没有 Bot。</p>';
+      return;
+    }
+    el("bot-rows").innerHTML = bots.map(function (bot) {
+      var active = state.openBot === bot.id;
+      if (state.mode === "before") {
+        // 现状：箭头 + 色点，点这一行是展开/收起它下面的会话。
+        var openBefore = Boolean(state.expanded[bot.id]);
+        return '<div class="row bot"><button type="button" class="row-main" data-act="toggle" data-bot="' + bot.id + '" aria-expanded="' + openBefore + '" title="' + esc(bot.name) + '">' + icon(openBefore ? "chevron-down" : "chevron-right", "row-icon") + '<span class="dot" style="background:' + autoColor(bot.name) + '"></span><span class="name">' + esc(bot.name) + "</span></button>" + actionButtons(bot) + "</div>" + (openBefore ? subRows(bot) : "");
+      }
+      // 改后：大头像 + 名称和时间 + 最新一句话。点这一行打开它的会话，点行尾箭头才展开会话列表。
+      var open = Boolean(state.folded[bot.id]);
+      if (state.renaming === bot.id) {
+        return '<div class="row bot rich" data-botrow="' + bot.id + '"><div class="row-main">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) + '<span class="row-text"><span class="line1"><input class="rename" id="rename-input" value="' + esc(bot.name) + '" aria-label="重命名 ' + esc(bot.name) + '"></span><span class="snippet">Enter 确认 · Esc 取消</span></span></div></div>';
+      }
+      return '<div class="row bot rich' + (active ? " is-active" : "") + (bot.disabled ? " is-disabled" : "") + '" data-botrow="' + bot.id + '">' +
+        '<button type="button" class="row-main" data-act="open" data-bot="' + bot.id + '"' + (active ? ' aria-current="page"' : "") + ' title="' + esc(bot.name) + '">' +
+        '<span class="avatar-wrap">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) +
+        (bot.unread ? '<span class="unread" role="img" aria-label="未读"></span>' : "") + "</span>" +
+        '<span class="row-text"><span class="line1"><span class="name">' + esc(bot.name) + "</span>" +
+        (bot.muted ? icon("bell-off", "flag") : "") +
+        '<span class="time">' + esc(bot.time) + '</span></span>' +
+        '<span class="snippet" title="' + esc(bot.snippet) + '">' + esc(bot.snippet) + "</span></span></button>" +
+        '<span class="row-actions">' +
+        '<button type="button" class="icon hover-only" data-act="new-chat" data-bot="' + bot.id + '" aria-label="新建会话">' + icon("plus") + "</button>" +
+        '<button type="button" class="icon hover-only" data-act="more" data-bot="' + bot.id + '" aria-label="更多操作">' + icon("more") + "</button>" +
+        '<button type="button" class="icon chev" data-act="fold" data-bot="' + bot.id + '" aria-expanded="' + open + '" aria-label="' + (open ? "收起" : "展开") + esc(bot.name) + ' 的会话">' + icon(open ? "chevron-down" : "chevron-right") + "</button>" +
+        "</span></div>" + (open ? subRows(bot) : "");
+    }).join("");
+    if (state.renaming) {
+      var input = el("rename-input");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }
+  }
+
+  function messageHtml(message) {
+    if (message.role === "user") {
+      return '<div class="m-user"><div class="u-bubble">' + esc(message.text) + "</div></div>";
+    }
+    var bot = botById(message.botId);
+    return '<div class="m-bot">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) + '<div class="b-main"><div class="b-name">' + esc(bot.name) + '</div><div class="b-bubble">' + esc(message.text) + "</div></div></div>";
+  }
+
+  function detailHtml(bot) {
+    // 详情页在正式设计里还有「任务 / 待答复」页签，这里只画头部和会话列表。
+    return '<div class="detail"><div class="detail-head">' + avatarMarkup(bot.avatar.face, bot.avatar.color, bot.name) +
+      '<div><div class="detail-name">' + esc(bot.name) + '</div><div class="detail-purpose">' + esc(bot.purpose) + '</div></div>' +
+      '<button type="button" class="btn primary" style="margin-left:auto" data-act="new-chat" data-bot="' + bot.id + '">新建会话</button></div>' +
+      '<div class="detail-body"><div class="chips"><span class="chip">ZCode CLI</span><span class="chip">GLM-5.4</span>' +
+      (bot.disabled ? '<span class="chip">已停用</span>' : "") + (bot.muted ? '<span class="chip">已静音通知</span>' : "") + '</div>' +
+      '<div class="detail-chats">' + bot.chats.map(function (chat) {
+        return '<button type="button" class="detail-chat" data-act="open-chat" data-bot="' + bot.id + '" data-chat="' + chat.id + '">' + icon(chat.id === "home" ? "home" : "message-square", "row-icon") + '<span class="name">' + esc(chat.title) + '</span><span class="time">' + esc(chat.time || "") + "</span></button>";
+      }).join("") + "</div></div></div>";
+  }
+
+  function renderMain() {
+    var bot = botById(state.openBot);
+    var detail = state.view === "detail" && bot;
+    el("tabbar").hidden = Boolean(detail);
+    el("composer").hidden = Boolean(detail);
+    if (!bot) {
+      el("msgs").innerHTML = "";
+      return;
+    }
+    if (detail) {
+      el("msgs").innerHTML = detailHtml(bot);
+      return;
+    }
+    var visible = bot.chats.filter(function (chat) {
+      return !state.hidden[bot.id + ":" + chat.id];
+    });
+    el("tabbar").innerHTML = visible.map(function (chat) {
+      var active = chat.id === state.openChat;
+      return '<div class="tab' + (active ? " is-active" : "") + '"><button type="button" role="tab" class="tab-main" aria-selected="' + active + '" data-act="tab" data-chat="' + chat.id + '" title="' + esc(chat.title) + '">' + esc(chat.title) + "</button>" +
+        (chat.id === "home" ? "" : '<button type="button" class="tab-x" data-act="tab-close" data-chat="' + chat.id + '" aria-label="关闭 ' + esc(chat.title) + '">' + icon("x") + "</button>") + "</div>";
+    }).join("") + '<button type="button" class="tab-new" data-act="new-chat" data-bot="' + bot.id + '" aria-label="新建会话">' + icon("plus") + "</button>";
+    el("msgs").innerHTML = (messages[bot.id + ":" + state.openChat] || []).map(messageHtml).join("");
+  }
+
+  function renderAll() {
+    el("pane").setAttribute("data-indent", state.mode === "before" ? "dot" : "avatar");
+    renderSidebar();
+    renderMain();
+  }
+
+  function openChat(botId, chatId) {
+    state.openBot = botId;
+    state.openChat = chatId;
+    state.view = "chat";
+    // 打开即视为已读。
+    var bot = botById(botId);
+    if (bot) bot.unread = false;
+    renderAll();
+  }
+
+  function openDetail(botId) {
+    state.openBot = botId;
+    state.view = "detail";
+    renderAll();
+  }
+
+  function newChat(botId) {
+    var bot = botById(botId);
+    var chat = null;
+    bot.chats.forEach(function (item) {
+      if (item.title === "新会话") chat = item;
+    });
+    if (!chat) {
+      state.seq += 1;
+      chat = { id: "n" + state.seq, title: "新会话" };
+      bot.chats.push(chat);
+    }
+    state.hidden[botId + ":" + chat.id] = false;
+    // 左侧列表展开着的时候，让新会话出现在列表里。
+    if (state.mode === "before") state.expanded[botId] = true;
+    else state.folded[botId] = true;
+    openChat(botId, chat.id);
+  }
+
+  var toastTimer = null;
+  function toast(text) {
+    var element = el("toast");
+    element.textContent = text;
+    element.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { element.hidden = true; }, 2600);
+  }
+
+  function closeMenu() { el("menu").hidden = true; }
+
+  // 右键（或行尾「更多」）弹出的功能菜单，条目对齐 Orca。
+  function openMenu(botId, x, y) {
+    var bot = botById(botId);
+    if (!bot) return;
+    var menu = el("menu");
+    var items = [
+      ["pencil", "重命名", "menu-rename"],
+      ["settings", "Bot 设置…", "menu-settings"],
+      ["info", "打开详情", "menu-detail"],
+      [bot.disabled ? "play" : "pause", bot.disabled ? "启用 Bot" : "停用 Bot", "menu-enabled"],
+      ["copy", "复制路径", "menu-copy"],
+      ["mail", bot.unread ? "标记为已读" : "标记为未读", "menu-unread"],
+      ["bell-off", bot.muted ? "取消静音通知" : "静音通知", "menu-mute"]
+    ];
+    menu.innerHTML = items.map(function (item) {
+      return '<button type="button" role="menuitem" data-act="' + item[2] + '" data-bot="' + bot.id + '">' + icon(item[0]) + item[1] + "</button>";
+    }).join("") +
+      '<div class="sep"></div>' +
+      '<button type="button" role="menuitem" class="danger" data-act="menu-delete" data-bot="' + bot.id + '">' + icon("trash") + "删除 Bot</button>";
+    menu.hidden = false;
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + "px";
+    var first = menu.querySelector("button");
+    if (first) first.focus();
+  }
+
+  function confirmDelete(botId) {
+    var bot = botById(botId);
+    var menu = el("menu");
+    // 上一步的菜单已被关闭，这里换成确认内容后要重新显示。
+    menu.hidden = false;
+    menu.innerHTML = '<div class="confirm"><span>确定删除「' + esc(bot.name) + '」？</span><span class="confirm-row">' +
+      '<button type="button" class="btn" data-act="menu-open" data-bot="' + bot.id + '">取消</button>' +
+      '<button type="button" class="btn" data-act="menu-delete-yes" data-bot="' + bot.id + '">删除</button></span></div>';
+    menu.style.left = Math.max(8, Math.min(parseFloat(menu.style.left), window.innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(parseFloat(menu.style.top), window.innerHeight - menu.offsetHeight - 8)) + "px";
+  }
+
+  function syncToolbar() {
+    var buttons = document.querySelectorAll("[data-seg]");
+    for (var index = 0; index < buttons.length; index += 1) {
+      var button = buttons[index];
+      var name = button.getAttribute("data-seg");
+      var current = name === "mode" ? state.mode : document.documentElement.getAttribute("data-theme");
+      button.setAttribute("aria-pressed", String(current === button.getAttribute("data-value")));
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest ? event.target.closest("[data-act]") : null;
+    if (!target) {
+      closeMenu();
+      return;
+    }
+    var act = target.getAttribute("data-act");
+    var botId = target.getAttribute("data-bot");
+    var chatId = target.getAttribute("data-chat");
+    if (act !== "more") closeMenu();
+    if (act === "toggle") state.expanded[botId] = !state.expanded[botId];
+    else if (act === "fold") state.folded[botId] = !state.folded[botId];
+    else if (act === "open") openChat(botId, "home");
+    else if (act === "open-chat") openChat(botId, chatId);
+    else if (act === "tab") openChat(state.openBot, chatId);
+    else if (act === "tab-close") {
+      state.hidden[state.openBot + ":" + chatId] = true;
+      openChat(state.openBot, state.openChat === chatId ? "home" : state.openChat);
+    } else if (act === "new-chat") newChat(botId);
+    else if (act === "more") {
+      var rect = target.getBoundingClientRect();
+      openMenu(botId, rect.right - 190, rect.bottom + 4);
+      return;
+    } else if (act === "menu-open") {
+      openMenu(botId, parseFloat(el("menu").style.left), parseFloat(el("menu").style.top));
+      return;
+    } else if (act === "menu-settings") {
+      openSettings(botId);
+      return;
+    } else if (act === "menu-detail") {
+      openDetail(botId);
+      return;
+    } else if (act === "menu-rename") {
+      state.renaming = botId;
+    } else if (act === "menu-enabled") {
+      var bot = botById(botId);
+      bot.disabled = !bot.disabled;
+      toast(bot.name + (bot.disabled ? " 已停用，不会再响应消息" : " 已启用"));
+    } else if (act === "menu-copy") {
+      var source = botById(botId);
+      if (navigator.clipboard) navigator.clipboard.writeText(source.path).catch(function () {});
+      toast("已复制：" + source.path);
+    } else if (act === "menu-unread") {
+      botById(botId).unread = !botById(botId).unread;
+    } else if (act === "menu-mute") {
+      var target2 = botById(botId);
+      target2.muted = !target2.muted;
+      toast(target2.name + (target2.muted ? " 的通知已静音" : " 的通知已恢复"));
+    } else if (act === "menu-delete") {
+      confirmDelete(botId);
+      return;
+    } else if (act === "menu-delete-yes") {
+      var removed = botById(botId);
+      bots = bots.filter(function (item) { return item.id !== botId; });
+      if (state.openBot === botId) {
+        state.openBot = bots.length ? bots[0].id : null;
+        state.openChat = "home";
+        state.view = "chat";
+      }
+      toast("已删除 " + removed.name);
+    } else if (act === "open-settings") {
+      openSettings(state.openBot);
+      return;
+    } else if (act === "seg") {
+      var name = target.getAttribute("data-seg");
+      var value = target.getAttribute("data-value");
+      if (name === "mode") state.mode = value;
+      else document.documentElement.setAttribute("data-theme", value);
+      syncToolbar();
+    }
+    renderAll();
+  });
+
+  // 右键点 Bot 行：和 Orca 一样弹出功能菜单。
+  document.addEventListener("contextmenu", function (event) {
+    var row = event.target.closest ? event.target.closest("[data-botrow]") : null;
+    if (!row) return;
+    event.preventDefault();
+    openMenu(row.getAttribute("data-botrow"), event.clientX, event.clientY);
+  });
+
+  // 行内重命名：Enter 或点别处确认，Esc 取消。
+  document.addEventListener("keydown", function (event) {
+    if (!state.renaming || event.target.id !== "rename-input") return;
+    if (event.key === "Enter") {
+      var bot = botById(state.renaming);
+      var next = event.target.value.trim();
+      if (next) bot.name = next;
+      state.renaming = null;
+      renderAll();
+    } else if (event.key === "Escape") {
+      state.renaming = null;
+      renderAll();
+    }
+  });
+
+  document.addEventListener("focusout", function (event) {
+    if (!state.renaming || event.target.id !== "rename-input") return;
+    var bot = botById(state.renaming);
+    var next = event.target.value.trim();
+    if (next) bot.name = next;
+    state.renaming = null;
+    renderAll();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") closeMenu();
+  });
+
+  // ---------- 「Bot 设置」里的头像选择 ----------
+
+  function renderPicker() {
+    var bot = botById(state.dialogBot);
+    var draft = state.draft;
+    var color = draft.color || autoColor(bot.name);
+    el("preview").innerHTML = avatarMarkup(draft.face, draft.color, bot.name);
+    el("faces").innerHTML = FACES.map(function (face) {
+      return '<button type="button" role="radio" class="face" aria-checked="' + (draft.face === face) + '" data-face="' + face + '" aria-label="' + FACE_NAMES[face] + '" title="' + FACE_NAMES[face] + '">' + avatarMarkup(face, color, bot.name) + "</button>";
+    }).join("");
+    el("swatches").innerHTML = COLORS.map(function (item) {
+      return '<button type="button" role="radio" class="swatch" style="background:' + item[0] + '" aria-checked="' + (draft.color === item[0]) + '" data-color="' + item[0] + '" aria-label="' + item[1] + '" title="' + item[1] + '"></button>';
+    }).join("");
+  }
+
+  function openSettings(botId) {
+    var bot = botById(botId);
+    state.dialogBot = botId;
+    // 先改草稿，点「保存」才生效；直接关掉不变。
+    state.draft = { face: bot.avatar.face, color: bot.avatar.color };
+    el("f-name").value = bot.name;
+    el("f-purpose").value = bot.purpose;
+    renderPicker();
+    var dialog = el("settings");
+    if (!dialog.open) dialog.showModal();
+    el("f-name").select();
+  }
+
+  el("picker").addEventListener("click", function (event) {
+    var face = event.target.closest("[data-face]");
+    var swatch = event.target.closest("[data-color]");
+    if (face) state.draft.face = face.getAttribute("data-face");
+    else if (swatch) state.draft.color = swatch.getAttribute("data-color");
+    else if (event.target.closest("#avatar-reset")) state.draft = { face: null, color: null };
+    else return;
+    renderPicker();
+  });
+
+  el("settings").addEventListener("close", function () {
+    state.dialogBot = null;
+  });
+  el("settings-close").addEventListener("click", function () { el("settings").close(); });
+  el("settings-cancel").addEventListener("click", function () { el("settings").close(); });
+  el("settings-save").addEventListener("click", function () {
+    var bot = botById(state.dialogBot);
+    bot.avatar = { face: state.draft.face, color: state.draft.color };
+    var name = el("f-name").value.trim();
+    if (name) bot.name = name;
+    el("settings").close();
+    renderAll();
+  });
+
+  // ---------- 输入框 ----------
+
+  var draftInput = el("draft");
+  var sendButton = el("composer").querySelector(".send");
+
+  function syncSend() {
+    sendButton.disabled = draftInput.value.trim() === "";
+  }
+
+  draftInput.addEventListener("input", syncSend);
+  draftInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      el("composer").requestSubmit();
+    }
+  });
+
+  el("composer").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var text = draftInput.value.trim();
+    if (!text) return;
+    var key = state.openBot + ":" + state.openChat;
+    if (!messages[key]) messages[key] = [];
+    messages[key].push({ role: "user", text: text });
+    draftInput.value = "";
+    syncSend();
+    renderMain();
+    el("scroll").scrollTop = el("scroll").scrollHeight;
+  });
+
+  // 地址栏的 #参数 可以直接打开某个状态，方便逐个状态核对。
+  var params = location.hash.slice(1).split("&");
+  params.forEach(function (param) {
+    var pair = param.split("=");
+    if (pair[0] === "mode") state.mode = pair[1];
+    else if (pair[0] === "theme") document.documentElement.setAttribute("data-theme", pair[1]);
+    else if (pair[0] === "bot") state.openBot = pair[1];
+    else if (pair[0] === "expand") state.expanded[state.openBot] = true;
+    else if (pair[0] === "fold") state.folded[state.openBot] = true;
+    else if (pair[0] === "view") state.view = pair[1];
+  });
+
+  syncToolbar();
+  renderAll();
+  params.forEach(function (param) {
+    var pair = param.split("=");
+    if (pair[0] === "dialog") openSettings(pair[1] || state.openBot);
+    else if (pair[0] === "menu") {
+      var row = document.querySelector('[data-botrow="' + pair[1] + '"]');
+      if (row) {
+        var rect = row.getBoundingClientRect();
+        openMenu(pair[1], rect.right - 60, rect.top + 12);
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>
