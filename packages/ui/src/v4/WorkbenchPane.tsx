@@ -427,6 +427,7 @@ export function WorkbenchLeafPane({
           focused={focused}
           allowEscapeStopOutsidePane={shell.allowEscapeStopOutsidePane}
           onClosePane={isPrimary ? undefined : handleClosePane}
+          paneTitleOverride={isPrimary ? undefined : binding?.title}
           workspaceBadge={!isPrimary && !isShellWorkspace ? workspaceBadgeFor(scope) : undefined}
           draftComposerHeader={isPrimary && !primaryBinding ? shell.draftComposerHeader : undefined}
           // 草稿页头才需要上行拖拽控制器。普通会话上传它会把 Composer 的闭包送回壳层，

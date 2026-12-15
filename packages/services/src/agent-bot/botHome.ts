@@ -1,5 +1,5 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { atomicWritePrivateTextFile } from "@zcode/shared/node";
 
 /**
@@ -10,12 +10,17 @@ const NEVER_SECTION = "## Never\n未经所有者授权，不修改工作区里�
 const MEMORY_FILE = [
   "# 记忆",
   "",
-  "<!-- 一行一条，带日期，最新在前。细节写在 memory/<topic>.md。 -->",
+  "<!-- 一行一条，带日期（MM-DD），最新在前；同主题改原行，不要重复加。长话题写在同目录的 <话题>.md。 -->",
   "",
 ].join("\n");
 
 export function soulPath(homeDir: string): string {
   return join(homeDir, "SOUL.md");
+}
+
+/** 记忆索引放在 memory\ 子目录里（2026-12-15 起；更早的 Bot 在 home 顶层，见 ensureMemoryLayout）。 */
+export function memoryIndexPath(homeDir: string): string {
+  return join(homeDir, "memory", "MEMORY.md");
 }
 
 export function buildSoul(purpose: string | undefined): string {
@@ -44,8 +49,32 @@ export async function initBotHome(
     writeBotIdentity(homeDir, bot),
     atomicWritePrivateTextFile(soulPath(homeDir), soul),
     atomicWritePrivateTextFile(join(homeDir, "AGENTS.md"), buildAgents(bot.name, soul, bot)),
-    atomicWritePrivateTextFile(join(homeDir, "MEMORY.md"), MEMORY_FILE),
+    atomicWritePrivateTextFile(memoryIndexPath(homeDir), MEMORY_FILE),
   ]);
+}
+
+/**
+ * 旧 Bot 的记忆索引在 home 顶层；进化第一次触到它时搬进 memory\MEMORY.md，内容原样保留。
+ * 新索引已存在时不覆盖它（宿主可能已经写下新记忆），只把旧文件的行接到后面，交给下次整理去重。
+ */
+export async function ensureMemoryLayout(homeDir: string): Promise<string> {
+  const current = memoryIndexPath(homeDir);
+  const legacyPath = join(homeDir, "MEMORY.md");
+  const legacy = await readFile(legacyPath, "utf8").catch(() => null);
+  if (legacy === null) return current;
+  const existing = await readFile(current, "utf8").catch(() => null);
+  await mkdir(dirname(current), { recursive: true });
+  if (existing === null) {
+    await rename(legacyPath, current);
+    return current;
+  }
+  const legacyLines = legacy
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.trim().startsWith("#") && !line.startsWith("<!--"));
+  const merged = `${existing.replace(/\s*$/, "\n")}${legacyLines.join("\n")}\n`;
+  await atomicWritePrivateTextFile(current, merged);
+  await rm(legacyPath);
+  return current;
 }
 
 /**
@@ -113,8 +142,8 @@ function buildAgents(
     "",
     "## 记忆",
     "",
-    "- `MEMORY.md` 是你的记忆：一行一条，带日期，最新在前。",
-    "- 细节写在 `memory/<topic>.md`。",
+    "- 你的记忆由 ZCode 替你维护，写在 `memory/MEMORY.md`：一行一条，带日期（MM-DD），最新在前。",
+    "- 长话题在 `memory/<话题>.md`，索引行尾提一句文件名。需要用记忆时，自己读这些文件。",
     "",
     "## 规则",
     "",

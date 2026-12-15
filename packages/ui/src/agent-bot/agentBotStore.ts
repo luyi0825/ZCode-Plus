@@ -23,10 +23,23 @@ export interface AgentBotSnapshot {
   settings: (AgentBotSettings & { dataDir: string }) | null;
 }
 
+/** 应用内全屏页：把单个 Bot 会话铺满聊天区；退出即回到原视图，不写服务端。 */
+export interface AgentBotFullscreenChat {
+  botId: string;
+  chatId: string;
+  taskId: string;
+  title: string;
+  workspacePath: string;
+  workspaceIdentity: string | null;
+}
+
 const EMPTY_SNAPSHOT: AgentBotSnapshot = { bots: [], chats: [], groups: [], settings: null };
 
 /** 侧栏整组收起状态存本地存储（与「项目」分区同一口径），跨重启保留。 */
 const SECTION_COLLAPSED_KEY = "zcode-agent-bot-sidebar-collapsed";
+/** 会话与群话题的收起名单存本地存储：关掉的 tab 跨重启不再自动出现（§8.5）。 */
+const HIDDEN_TAB_CHATS_KEY = "zcode-agent-bot-hidden-tab-chats";
+const HIDDEN_GROUP_THREADS_KEY = "zcode-agent-bot-hidden-group-threads";
 
 function readSectionCollapsed(): boolean {
   try {
@@ -39,6 +52,33 @@ function readSectionCollapsed(): boolean {
 function writeSectionCollapsed(collapsed: boolean): void {
   try {
     getSafeLocalStorage()?.setItem(SECTION_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    /* 浏览器禁用存储时仍保持当前窗口的收起状态，不影响 Host 命令。 */
+  }
+}
+
+/** 收起名单的本地存储格式：id → 子项 id 数组；解析失败按空名单处理。 */
+function readHiddenMap(key: string): Record<string, string[]> {
+  try {
+    const raw = getSafeLocalStorage()?.getItem(key);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const result: Record<string, string[]> = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+        result[id] = value as string[];
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeHiddenMap(key: string, value: Record<string, string[]>): void {
+  try {
+    getSafeLocalStorage()?.setItem(key, JSON.stringify(value));
   } catch {
     /* 浏览器禁用存储时仍保持当前窗口的收起状态，不影响 Host 命令。 */
   }
@@ -57,6 +97,8 @@ interface AgentBotUiState extends AgentBotSnapshot {
   expandedGroupThreads: Record<string, boolean>;
   /** 每个群最近打开的话题；缺省主聊天。 */
   lastGroupThreads: Record<string, string>;
+  /** 应用内全屏页当前展示的会话；null 表示未全屏。 */
+  fullscreenChat: AgentBotFullscreenChat | null;
   /** 侧栏「Bot 会话」整组是否收起；存本地存储，跨重启保留。 */
   sectionCollapsed: boolean;
   /** 被「×」收起的会话：botId → chatId。tab 条与侧栏展开列表共用这一份，会话本身不删。 */
@@ -69,6 +111,7 @@ interface AgentBotUiState extends AgentBotSnapshot {
   setSectionCollapsed(collapsed: boolean): void;
   setGroupThreadsExpanded(groupId: string, expanded: boolean): void;
   setLastGroupThread(groupId: string, threadId: string): void;
+  setFullscreenChat(chat: AgentBotFullscreenChat | null): void;
   hideTab(botId: string, chatId: string): void;
   /** 打开被收起的会话时移出收起名单，tab 条与侧栏同步恢复。 */
   unhideTab(botId: string, chatId: string): void;
@@ -85,9 +128,10 @@ export const useAgentBotStore = create<AgentBotUiState>((set) => ({
   expandedBots: {},
   expandedGroupThreads: {},
   lastGroupThreads: {},
+  fullscreenChat: null,
   sectionCollapsed: readSectionCollapsed(),
-  hiddenTabChatIds: {},
-  hiddenGroupThreadIds: {},
+  hiddenTabChatIds: readHiddenMap(HIDDEN_TAB_CHATS_KEY),
+  hiddenGroupThreadIds: readHiddenMap(HIDDEN_GROUP_THREADS_KEY),
   applySnapshot: (snapshot) =>
     set((state) => ({
       ...snapshot,
@@ -108,34 +152,43 @@ export const useAgentBotStore = create<AgentBotUiState>((set) => ({
     })),
   setLastGroupThread: (groupId, threadId) =>
     set((state) => ({ lastGroupThreads: { ...state.lastGroupThreads, [groupId]: threadId } })),
+  setFullscreenChat: (chat) => set({ fullscreenChat: chat }),
   hideTab: (botId, chatId) =>
-    set((state) => ({
-      hiddenTabChatIds: {
+    set((state) => {
+      const next = {
         ...state.hiddenTabChatIds,
         [botId]: [...(state.hiddenTabChatIds[botId] ?? []), chatId],
-      },
-    })),
+      };
+      writeHiddenMap(HIDDEN_TAB_CHATS_KEY, next);
+      return { hiddenTabChatIds: next };
+    }),
   unhideTab: (botId, chatId) =>
-    set((state) => ({
-      hiddenTabChatIds: {
+    set((state) => {
+      const next = {
         ...state.hiddenTabChatIds,
         [botId]: (state.hiddenTabChatIds[botId] ?? []).filter((id) => id !== chatId),
-      },
-    })),
+      };
+      writeHiddenMap(HIDDEN_TAB_CHATS_KEY, next);
+      return { hiddenTabChatIds: next };
+    }),
   hideGroupThread: (groupId, threadId) =>
-    set((state) => ({
-      hiddenGroupThreadIds: {
+    set((state) => {
+      const next = {
         ...state.hiddenGroupThreadIds,
         [groupId]: [...(state.hiddenGroupThreadIds[groupId] ?? []), threadId],
-      },
-    })),
+      };
+      writeHiddenMap(HIDDEN_GROUP_THREADS_KEY, next);
+      return { hiddenGroupThreadIds: next };
+    }),
   unhideGroupThread: (groupId, threadId) =>
-    set((state) => ({
-      hiddenGroupThreadIds: {
+    set((state) => {
+      const next = {
         ...state.hiddenGroupThreadIds,
         [groupId]: (state.hiddenGroupThreadIds[groupId] ?? []).filter((id) => id !== threadId),
-      },
-    })),
+      };
+      writeHiddenMap(HIDDEN_GROUP_THREADS_KEY, next);
+      return { hiddenGroupThreadIds: next };
+    }),
 }));
 
 /**

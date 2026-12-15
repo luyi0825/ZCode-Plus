@@ -34,53 +34,58 @@ export interface ConversationHeaderProps {
  */
 function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: ConversationHeaderProps) {
   const { intl } = useZCodeIntl();
-  const hasFloatingActions = Boolean(workspaceBadge) || Boolean(onClosePane);
+
+  // primary pane 的标题由壳层头部负责；分屏 pane 恢复一条常驻标题栏（会话名 + 关闭），
+  // 不再只悬浮一个关闭按钮——分屏布局必须能看出每一栏是哪个会话。
+  if (!onClosePane) {
+    return <span data-testid={TID_V4_SESSION_TITLE} data-title={title} className="sr-only" />;
+  }
 
   return (
-    <>
-      <span data-testid={TID_V4_SESSION_TITLE} data-title={title} className="sr-only" />
-      {hasFloatingActions ? (
-        <div
-          data-v4-pane-actions="floating"
-          className="pointer-events-none absolute left-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1"
+    <div
+      data-v4-pane-actions="header"
+      className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-background px-2.5"
+    >
+      <span
+        data-testid={TID_V4_SESSION_TITLE}
+        data-title={title}
+        className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground"
+      >
+        {title}
+      </span>
+      {workspaceBadge ? (
+        <span
+          data-testid={TID_V4_PANE_WORKSPACE_BADGE}
+          data-remote={workspaceBadge.remote ? "true" : "false"}
+          title={workspaceBadge.workspacePath}
+          className="flex h-5 max-w-[10rem] shrink-0 items-center gap-1 rounded-md border border-border bg-[var(--color-popover)] px-1.5 font-mono text-ui-xs text-foreground-subtle"
         >
-          {workspaceBadge ? (
-            <span
-              data-testid={TID_V4_PANE_WORKSPACE_BADGE}
-              data-remote={workspaceBadge.remote ? "true" : "false"}
-              title={workspaceBadge.workspacePath}
-              className="pointer-events-auto flex h-7 max-w-[10rem] shrink items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-popover)] px-2 font-mono text-ui-base text-[var(--color-foreground-subtle)] shadow-md"
-            >
-              <span className="truncate">{workspaceBadge.label}</span>
-              {workspaceBadge.remote ? (
-                <span className="shrink-0">{intl.formatMessage({ id: "v4Pane.remote" })}</span>
-              ) : null}
-            </span>
+          <span className="truncate">{workspaceBadge.label}</span>
+          {workspaceBadge.remote ? (
+            <span className="shrink-0">{intl.formatMessage({ id: "v4Pane.remote" })}</span>
           ) : null}
-          {onClosePane ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-md"
-              data-testid={TID_V4_SPLIT_CLOSE}
-              onClick={() =>
-                runUserAction({
-                  input: { featureId: "task.layout", action: "close_pane", trigger: "button" },
-                  operation: onClosePane,
-                  completed: { resultSource: "local_commit" },
-                  failureStage: "pane_close",
-                })
-              }
-              title={intl.formatMessage({ id: "v4Pane.closePaneTitle" })}
-              aria-label={intl.formatMessage({ id: "v4Pane.closePane" })}
-              className="pointer-events-auto bg-[var(--color-popover)] shadow-md"
-            >
-              <XIcon className="size-4" />
-            </Button>
-          ) : null}
-        </div>
+        </span>
       ) : null}
-    </>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        data-testid={TID_V4_SPLIT_CLOSE}
+        onClick={() =>
+          runUserAction({
+            input: { featureId: "task.layout", action: "close_pane", trigger: "button" },
+            operation: onClosePane,
+            completed: { resultSource: "local_commit" },
+            failureStage: "pane_close",
+          })
+        }
+        title={intl.formatMessage({ id: "v4Pane.closePaneTitle" })}
+        aria-label={intl.formatMessage({ id: "v4Pane.closePane" })}
+        className="size-6 shrink-0 text-foreground-subtlest hover:text-foreground"
+      >
+        <XIcon className="size-3.5" />
+      </Button>
+    </div>
   );
 }
 

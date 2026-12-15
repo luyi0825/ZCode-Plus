@@ -1235,6 +1235,16 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
           {intl.formatMessage({ id: "genUi.from" }, { name: row.source.title || "Gen UI" })}
         </div>
       )}
+      {row.source?.kind === "acpClient" && (
+        // 外部 ACP 客户端经 `zcode acp` 入口代发（docs/acp-agent-entry.md §3.3）；来源同样来自 CLI 持久化的 intent.source。
+        <div
+          data-v4-user-input-source="acpClient"
+          data-v4-user-input-source-kind="acpClient"
+          className="mt-1 text-right text-ui-sm text-foreground-subtlest"
+        >
+          {intl.formatMessage({ id: "acpClient.from" })}
+        </div>
+      )}
       {row.source?.kind === "pluginUi" || row.source?.kind === "extension" ? (
         // 插件 UI 或扩展（docs/plugins/extension-host.md §17.8）代发：来源标记来自 CLI 持久化的 intent.source，
         // 不由 renderer 推断。两者同一句文案；名字取插件 id 的名字部分，手机没有扩展静态表，桌面与手机一致。

@@ -1,6 +1,8 @@
 export type V4VisibleSlashCommand =
   | {
       kind: "compact";
+      /** /compact 后的要求，作为自定义摘要要求随命令发送；未填写时省略。 */
+      instructions?: string;
       displayText: string;
     }
   | {
@@ -57,7 +59,10 @@ export function parseV4VisibleSlashCommand(
   }
 
   if (commandName === "compact" || commandName === "compress") {
-    return { kind: "compact", displayText };
+    // 修复原因：此前只认命令名，/compact 后的要求被丢弃，到不了摘要。
+    return args
+      ? { kind: "compact", displayText, instructions: args }
+      : { kind: "compact", displayText };
   }
   if (commandName !== "goal" && commandName !== "target") {
     return null;

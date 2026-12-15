@@ -34,6 +34,15 @@ const extensionInputSourceSchema = z
     pluginId: z.string().min(1),
   })
   .strict();
+/**
+ * 外部 ACP 客户端经 `zcode acp` 入口代发（docs/acp-agent-entry.md §3.3）。只由 Window Host 的
+ * ACP bridge 注入；与 extension 来源一样，renderer、手机和 relay 发来的同名来源被连接作用域拒绝。
+ */
+const acpClientInputSourceSchema = z
+  .object({
+    kind: z.literal("acpClient"),
+  })
+  .strict();
 export const conversationInputSourceSchema = z.discriminatedUnion("kind", [
   pluginUiInputSourceSchema,
   z
@@ -59,6 +68,7 @@ export const conversationInputSourceSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   extensionInputSourceSchema,
+  acpClientInputSourceSchema,
 ]);
 export type ConversationInputSource = z.infer<typeof conversationInputSourceSchema>;
 

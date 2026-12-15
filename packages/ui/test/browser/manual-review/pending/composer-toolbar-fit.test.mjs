@@ -126,7 +126,7 @@ for (const width of [430, 1250])
           );
 
           const backend = page.getByTestId("chat-agent-backend-select-trigger");
-          const selectLabel = locale === "zh-CN" ? "选择会话后端" : "Select agent backend";
+          const selectLabel = locale === "zh-CN" ? "选择智能体" : "Select agent";
           const nativeLabel = locale === "zh-CN" ? "ZCode 原生" : "ZCode native";
           await backend.waitFor();
           await page.waitForFunction(

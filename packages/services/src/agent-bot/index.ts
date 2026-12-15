@@ -12,6 +12,11 @@ import type {
 } from "./contract.js";
 import { createAgentBotGroupService } from "./groupService.js";
 import { createAgentBotMailService } from "./mailService.js";
+import {
+  createMemoryEvolution,
+  resolveEvolution,
+  type MemoryTextGenerator,
+} from "./memoryEvolution.js";
 import { createAgentBotRegistryService, type AgentBotAcpBackendList } from "./registryService.js";
 import { AgentBotStore } from "./store.js";
 import { createAgentBotWake, type AgentBotTaskServiceResolver } from "./wake.js";
@@ -28,6 +33,11 @@ export interface AgentBotServicesOptions {
   /** 按模型注册表补齐模型选择的思考档位（取最高档）；模型没有档位时返回 undefined。 */
   completeModelSelection(selection: ModelSelection): Promise<ModelSelection | undefined>;
   listAcpBackends(): Promise<AgentBotAcpBackendList>;
+  /**
+   * 宿主单次模型调用（提交消息生成同款端口）：记忆的提取与整理都走这里，
+   * 不新建会话、不进会话上下文。
+   */
+  textGenerator: MemoryTextGenerator;
   /** 任一状态变化后调用，通知客户端重新读取。 */
   broadcastState(): Promise<void>;
 }
@@ -37,9 +47,9 @@ export interface AgentBotServices {
   chat: IAgentBotChatService;
   group: IAgentBotGroupService;
   mail: IAgentBotMailService & { disposeAll(): void };
-  /** 重启补投：重新投递仍是 pending 的 ask。 */
+  /** 重启补投：重新投递仍是 pending 的 ask，并启动记忆整理的定时器。 */
   start(): Promise<void>;
-  /** 释放进行中各轮的订阅；应用退出时调用。 */
+  /** 释放进行中各轮的订阅与整理定时器；应用退出时调用。 */
   dispose(): void;
 }
 
@@ -69,10 +79,33 @@ export function createAgentBotServices(options: AgentBotServicesOptions): AgentB
     homeDir: (botId) => store.homeDir(botId),
     completeModelSelection: options.completeModelSelection,
     logger,
+    // 每一轮结束（含用户自己发起的）都交给记忆进化提取；失败已在进化模块里兜底。
+    onTurnFinished: async (target, result) => {
+      if (result.outcome !== "succeeded") return;
+      const settings = await store.readSettings();
+      if (!settings.enabled) return;
+      await memory.onTurnFinished(target.bot, settings, result.text);
+    },
+    // 每轮开始与结束都记一次会话活动：侧栏子条目的相对时间只认它（docs/agent-bot-design.md §8.2）。
+    // 记录失败只影响时间显示，不能变成未处理的 rejection。
+    onTurnActivity: (target) => {
+      void chat.sessions.markActivity(target.bot.id, target.chat.id).catch((error: unknown) => {
+        logger.warn(target.chat.taskId ?? undefined, "agent-bot 记录会话活动时间失败", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    },
+  });
+  const memory = createMemoryEvolution({
+    homeDir: (botId) => store.homeDir(botId),
+    textGenerator: options.textGenerator,
+    logger,
+    onChanged: changed,
   });
   const chat = createAgentBotChatService({
     store,
     wake,
+    memory,
     readBot: requireBot,
     requireEnabled,
     changed,
@@ -134,13 +167,47 @@ export function createAgentBotServices(options: AgentBotServicesOptions): AgentB
     changed,
   });
 
+  /** 记忆整理的到点巡检；到频率且这台 Bot 空闲（没有进行中的轮、没有待答复的 ask）才动手。 */
+  async function runDueTidyUps(): Promise<void> {
+    const settings = await store.readSettings();
+    if (!settings.enabled) return;
+    for (const bot of await store.readBots()) {
+      const resolved = resolveEvolution(bot, settings);
+      if (!resolved.enabled) continue;
+      if (!(await memory.isTidyDue(bot.id, resolved.frequency))) continue;
+      const chats = await store.readChats(bot.id);
+      const busy =
+        chats.some((chat) => wake.isSessionRunning({ bot, chat })) ||
+        (await store.readAsks()).some((ask) => ask.toBotId === bot.id && ask.state === "pending");
+      if (busy) continue;
+      // 单个 Bot 的失败不拦别的 Bot；失败计数与自动暂停在整理模块里。
+      await memory.tidyUp(bot, settings, false).catch(() => {});
+    }
+  }
+
+  let memoryTimer: ReturnType<typeof setInterval> | null = null;
+
   return {
     registry,
     chat: chat.service,
     group: group.service,
     // disposeAll 让服务集合退出时的统一清理能找到这里。
     mail: Object.assign(mail.service, { disposeAll: () => wake.dispose() }),
-    start: () => mail.start(),
-    dispose: () => wake.dispose(),
+    start: async () => {
+      await mail.start();
+      // 巡检间隔远小于最细的频率（每小时），到点判断交给 isTidyDue。
+      memoryTimer = setInterval(() => {
+        void runDueTidyUps().catch((error: unknown) => {
+          logger.warn(undefined, "agent-bot 记忆整理巡检失败", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }, 60_000);
+    },
+    dispose: () => {
+      if (memoryTimer) clearInterval(memoryTimer);
+      memoryTimer = null;
+      wake.dispose();
+    },
   };
 }

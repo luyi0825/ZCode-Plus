@@ -758,6 +758,13 @@ export function unwrapRemoteWorkspaceBindResult(
   throw error;
 }
 
+/** `openTaskWindow` 的入参：会话归属的工作区（身份键优先）与要打开的会话。 */
+export interface OpenTaskWindowInput {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  taskId: string;
+}
+
 export const DesktopCommandIds = {
   NewTask: "newTask",
   OpenWorkspace: "openWorkspace",
@@ -1340,6 +1347,12 @@ export interface IPlatformService {
 
   /** 打开桌面端独立更新窗口；非桌面端可不实现并回退到内嵌弹窗 */
   openUpdateStatusWindow?(): Promise<void>;
+
+  /**
+   * 在新的独立系统窗口里打开一个已有会话（可自由拖动、缩放）；同一个会话只开一个窗口，
+   * 再次打开时聚焦已有窗口。非桌面端可不实现。
+   */
+  openTaskWindow?(input: OpenTaskWindowInput): Promise<void>;
 
   /** 读取桌面端自动更新偏好；非桌面端可返回默认值 */
   getAutoUpdatePreferences?(): Promise<{

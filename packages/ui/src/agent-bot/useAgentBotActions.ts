@@ -8,6 +8,7 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { requestTaskNavigation } from "@/store/zcodeSessionStoreNavigation.js";
 import { useAgentBotStore } from "@/agent-bot/agentBotStore.js";
+import { findPaneIdForSession, usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 
 type AgentBotIntl = ReturnType<typeof useZCodeIntl>["intl"];
 
@@ -33,6 +34,16 @@ export function useOpenAgentBotChat() {
         useAgentBotStore.getState().unhideTab(botId, chatId);
         // 会话归属的工作区身份只记在 Bot 上；未绑定或本地工作区时为空，按路径回落。
         const bot = useAgentBotStore.getState().bots.find((item) => item.id === chat.botId);
+        // 已在右侧分屏里：只聚焦那一栏，不把主区切到同一会话（否则两栏显示同一个会话）。
+        const scope = {
+          workspacePath: chat.workspacePath,
+          ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
+        };
+        const paneId = findPaneIdForSession(usePaneLayoutStore.getState(), scope, chat.taskId);
+        if (paneId) {
+          usePaneLayoutStore.getState().focusPane(paneId);
+          return;
+        }
         requestTaskNavigation({
           taskId: chat.taskId,
           workspacePath: chat.workspacePath,

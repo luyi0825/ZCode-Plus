@@ -248,6 +248,13 @@ export const AgentBotDetailView = memo(function AgentBotDetailView({
                       className="size-4 shrink-0 text-foreground-subtle"
                       aria-hidden="true"
                     />
+                    {chat.color ? (
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: chat.color }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ui-base text-foreground">
                         {chat.title}

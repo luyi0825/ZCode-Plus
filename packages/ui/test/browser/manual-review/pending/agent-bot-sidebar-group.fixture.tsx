@@ -1,5 +1,6 @@
 // Agent Bot 侧栏与群聊的浏览器验收夹具：真实组件 + 内存版服务，不启动桌面。
-// 覆盖 docs/agent-bot-design.md §8.2（侧栏交互）、§8.5（群聊消息画法）、§8.6（主区设置页与 MCP）。
+// 覆盖 docs/agent-bot-design.md §8.2（侧栏交互）、§8.3.1（设置页的 Bot 分区）、§8.5（群聊消息画法）、
+// §8.6（主区设置页与 MCP）。
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import type { IServiceAccessor } from "@zcode/services";
@@ -7,14 +8,18 @@ import {
   AGENT_BOT_STATE_CHANNEL,
   type AgentBotGroupMessage,
   type AgentBotListItem,
+  type AgentBotSettings,
+  type IPlatformService,
 } from "@zcode/shared";
 import { AgentBotGroupView } from "@/agent-bot/AgentBotGroupView.js";
 import { AgentBotChatTabBar } from "@/agent-bot/AgentBotChatTabBar.js";
 import { AgentBotDetailView } from "@/agent-bot/AgentBotDetailView.js";
 import { AgentBotSettingsView } from "@/agent-bot/AgentBotSettingsView.js";
 import { AgentBotSidebarSection } from "@/agent-bot/AgentBotSidebarSection.js";
+import { AgentBotSettingsSection } from "@/settings/AgentBotSettingsSection.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { TabStoreProvider } from "@/store/TabStoreProvider.js";
+import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import "@/styles.css";
@@ -22,6 +27,8 @@ import "@/styles.css";
 const query = new URLSearchParams(location.search);
 const locale = query.get("locale") === "en-US" ? "en-US" : "zh-CN";
 const theme = query.get("theme") === "light" ? "light" : "dark";
+/** view=settings 时主区显示「设置 › Agent 能力 › Bot」分区，用来验收全局开关。 */
+const showSettingsSection = query.get("view") === "settings";
 document.documentElement.className = `${theme} theme-zai-${theme}`;
 
 const baseBot = {
@@ -32,6 +39,8 @@ const baseBot = {
   thoughtLevel: null,
   skills: [],
   mcpServers: [],
+  autoMemoryEvolution: null,
+  evolutionFrequency: null,
   workspacePath: null,
   workspaceIdentity: null,
   createdAt: 1,
@@ -129,14 +138,37 @@ function emitState() {
   for (const listener of listeners) listener({ channel: AGENT_BOT_STATE_CHANNEL });
 }
 
+/** 全局设置（设置 › Agent 能力 › Bot）的事实；updateSettings 就地更新并广播。 */
+let settings: AgentBotSettings = {
+  enabled: true,
+  autoMemoryEvolution: false,
+  evolutionFrequency: "daily",
+  evolutionModelSelection: null,
+  evolutionThoughtLevel: null,
+  defaultBackend: { kind: "zcode-cli" },
+};
+
+/** 记忆卡的「打开记忆文件夹」走平台服务；夹具里固定成功，只验证按钮接线。 */
+const fakePlatform = {
+  openInFileManager: async () => ({ success: true }),
+} as unknown as IPlatformService;
+
 const services = {
   agentBotRegistryService: {
     list: async () => bots,
-    getSettings: async () => ({
-      enabled: true,
-      defaultBackend: { kind: "zcode-cli" },
-      dataDir: "/agent-bots",
-    }),
+    getSettings: async () => ({ ...settings, dataDir: "/agent-bots" }),
+    updateSettings: async (patch: Partial<AgentBotSettings>) => {
+      settings = { ...settings, ...patch };
+      calls.push(`updateSettings:${settings.autoMemoryEvolution}`);
+      if (patch.evolutionModelSelection !== undefined) {
+        calls.push(`updateSettings:model:${JSON.stringify(patch.evolutionModelSelection)}`);
+      }
+      if (patch.evolutionThoughtLevel !== undefined) {
+        calls.push(`updateSettings:thought:${patch.evolutionThoughtLevel}`);
+      }
+      emitState();
+      return settings;
+    },
     listBackendOptions: async () => [
       { backend: { kind: "zcode-cli" }, label: "ZCode CLI", modelIds: [], thoughtLevels: [] },
       {
@@ -153,14 +185,18 @@ const services = {
         name?: string;
         avatar?: AgentBotListItem["avatar"];
         mcpServers?: AgentBotListItem["mcpServers"];
+        autoMemoryEvolution?: AgentBotListItem["autoMemoryEvolution"];
       },
     ) => {
       const bot = bots.find((item) => item.id === id)!;
       if (input.name !== undefined) bot.name = input.name;
       if (input.avatar !== undefined) bot.avatar = input.avatar;
       if (input.mcpServers !== undefined) bot.mcpServers = input.mcpServers;
+      if (input.autoMemoryEvolution !== undefined) {
+        bot.autoMemoryEvolution = input.autoMemoryEvolution;
+      }
       calls.push(
-        `update:${id}:${bot.avatar?.face ?? "default"}:${bot.avatar?.color ?? "auto"}:mcp${bot.mcpServers.length}`,
+        `update:${id}:${bot.avatar?.face ?? "default"}:${bot.avatar?.color ?? "auto"}:mcp${bot.mcpServers.length}:mem${bot.autoMemoryEvolution ?? "inherit"}`,
       );
       emitState();
       return bot;
@@ -175,6 +211,25 @@ const services = {
   agentBotChatService: {
     listChats: async () => chats,
     findByTaskId: async (taskId: string) => chats.find((chat) => chat.taskId === taskId) ?? null,
+    // 记忆卡的事实：给每个 Bot 一份固定的演示记忆，「立即进化」只记账不真整理。
+    memoryState: async (botId: string) => ({
+      memoryDir: `/agent-bots/${botId}/memory`,
+      count: 4,
+      updatedAt: Date.now() - 60_000,
+      lines: [
+        "- 12-15 工单回复要带上工单号和当前状态",
+        "- 12-14 HROD 的发布窗口是每周二、四 22:00–23:00",
+        "- 12-13 汇报偏好：先给结论，再给过程",
+        "- 12-12 数据库巡检脚本在 /ops/patrol.sh",
+      ],
+      paused: false,
+      lastError: null,
+      lastTidyAt: null,
+    }),
+    evolveMemoryNow: async (botId: string) => {
+      calls.push(`evolve:${botId}`);
+      emitState();
+    },
     openChat: async (botId: string, chatId: string) => {
       calls.push(`openChat:${botId}:${chatId}`);
       // 与真实服务一致：打开会话即清除未读并广播。
@@ -327,18 +382,35 @@ const services = {
     listAsks: async () => [],
     cancelAsk: async () => {},
   },
-  // 内置后端的模型目录与 setModel：只提供群聊模型选择器用到的最小形状。
+  // 内置智能体的模型目录与 setModel：只提供群聊模型选择器与进化模型用到的最小形状。
   modelSelectionService: {
     getView: async () => ({
       revision: 1,
+      preferredSelection: {
+        providerId: "glm-test",
+        modelId: "deepseek-v4-flash",
+        options: { reasoningLevel: "high" },
+      },
       providers: [
         {
           providerId: "glm-test",
           providerName: "测试供应商",
           config: { api: { type: "openai" } },
           models: [
-            { modelId: "deepseek-v4-flash", config: { displayName: "DeepSeek V4 Flash" } },
-            { modelId: "kimi-k2-thinking", config: { displayName: "Kimi K2 Thinking" } },
+            {
+              modelId: "deepseek-v4-flash",
+              config: {
+                displayName: "DeepSeek V4 Flash",
+                optionSpecs: { reasoningLevel: { values: ["low", "high"] } },
+              },
+            },
+            {
+              modelId: "kimi-k2-thinking",
+              config: {
+                displayName: "Kimi K2 Thinking",
+                optionSpecs: { reasoningLevel: { values: ["low", "high"] } },
+              },
+            },
           ],
         },
       ],
@@ -410,6 +482,7 @@ function Fixture() {
   return (
     <ZCodeIntlProvider initialLocale={locale}>
       <TooltipProvider>
+        <PlatformProvider platform={fakePlatform}>
         <ServiceProvider services={services as unknown as IServiceAccessor}>
           <TabStoreProvider>
             <div className="flex h-screen bg-background text-foreground">
@@ -423,11 +496,20 @@ function Fixture() {
               <main className="flex min-w-0 flex-1 flex-col">
                 {settingsTarget !== undefined ? (
                   <AgentBotSettingsView
+                    // 与真实外壳一致：换 Bot 时重建页面，不沿用上一个 Bot 的表单草稿与页签。
+                    key={settingsTarget ?? "new"}
                     botId={settingsTarget}
                     workspaceOptions={[]}
                     catalogWorkspace={{ workspacePath: "", label: "" }}
                     {...navigation}
                   />
+                ) : showSettingsSection ? (
+                  // 侧栏仍可打开某个 Bot 的设置页，用来验收全局开关与单个 Bot 设置的联动。
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div className="mx-auto w-full max-w-3xl p-6">
+                      <AgentBotSettingsSection />
+                    </div>
+                  </div>
                 ) : chatTaskId ? (
                   <>
                     <AgentBotChatTabBar
@@ -446,6 +528,7 @@ function Fixture() {
             </div>
           </TabStoreProvider>
         </ServiceProvider>
+        </PlatformProvider>
       </TooltipProvider>
     </ZCodeIntlProvider>
   );

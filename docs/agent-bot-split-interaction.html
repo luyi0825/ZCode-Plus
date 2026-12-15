@@ -1,0 +1,1666 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bot 会话：关闭即收起 · 分屏与独立窗口（交互稿）</title>
+<style>
+  :root {
+    --bg: #0a0b0d;
+    --panel: #131519;
+    --panel-2: #181b20;
+    --panel-3: #1e222a;
+    --border: #2b3038;
+    --border-strong: #3a404b;
+    --fg: #e7e9ee;
+    --fg-2: #abb1bb;
+    --fg-3: #7d8490;
+    --blue: #4c8dff;
+    --blue-soft: rgba(76, 141, 255, 0.14);
+    --green: #46c779;
+    --amber: #e0a83c;
+    --red: #e5605b;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --font: system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(900px 420px at 15% -10%, rgba(76, 141, 255, 0.10), transparent 60%),
+      var(--bg);
+    color: var(--fg);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1240px; margin: 0 auto; padding: 40px 32px 72px; }
+  .eyebrow {
+    margin: 0 0 10px; font-size: 12px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--fg-3);
+  }
+  h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.25; letter-spacing: -0.01em; }
+  .sub { margin: 0; max-width: 780px; color: var(--fg-2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .legend span {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+    color: var(--fg-2); font-size: 12px; background: var(--panel);
+  }
+  .legend .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .legend .dot.blue { background: var(--blue); }
+  .legend .dot.amber { background: var(--amber); }
+
+  /* ---------------- 演示台 ---------------- */
+  .stage { position: relative; margin-top: 28px; }
+  .app-window {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    height: 660px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+  }
+  .app-window.is-narrow { grid-template-columns: minmax(0, 1fr); }
+  .app-window.is-narrow .side { display: none; }
+
+  .side {
+    border-right: 1px solid var(--border);
+    background: #101216;
+    padding: 14px 10px;
+    display: flex; flex-direction: column; gap: 14px;
+    overflow: hidden;
+  }
+  .side-head {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--fg-3); font-size: 12px; padding: 0 6px;
+  }
+  .side-head .plus { margin-left: auto; color: var(--fg-2); }
+  .side-bot { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-radius: var(--radius-sm); color: var(--fg); }
+  .side-bot .chev { color: var(--fg-3); }
+  .side-bot .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+  .side-bot .name { font-weight: 600; font-size: 13px; }
+  .side-chat {
+    display: flex; align-items: center; gap: 7px;
+    margin-left: 18px; padding: 6px 8px; border-radius: var(--radius-sm);
+    color: var(--fg-2); font-size: 12.5px; cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .side-chat svg { width: 13px; height: 13px; flex: none; color: var(--fg-3); }
+  .side-chat.is-current svg { color: var(--blue); }
+  .side-chat .side-color { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .side-chat .side-state { margin-left: auto; display: inline-flex; align-items: center; }
+  .side-chat .side-state .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .side-chat .side-state .spin {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 1.5px solid rgba(76, 141, 255, 0.22); border-top-color: var(--blue);
+    animation: spin-ring 0.9s linear infinite;
+  }
+  .side-chat:hover { background: var(--panel-3); color: var(--fg); }
+  .side-chat.is-current { background: var(--blue-soft); color: var(--fg); border-color: transparent; }
+  .side-chat .hidden-tag { margin-left: auto; font-size: 12px; color: var(--fg-3); }
+  .side-foot { margin-top: auto; color: var(--fg-3); font-size: 12px; padding: 8px 6px 0; border-top: 1px solid var(--border); }
+  .side-hint { color: var(--fg-3); font-size: 12px; padding: 0 6px; line-height: 1.5; }
+
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .bot-head {
+    height: 52px; flex: none;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 16px; border-bottom: 1px solid var(--border);
+  }
+  .bot-avatar {
+    width: 26px; height: 26px; border-radius: 8px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(76, 141, 255, 0.16); color: var(--blue);
+  }
+  .bot-avatar svg { width: 15px; height: 15px; }
+  .bot-name { font-weight: 600; font-size: 14px; }
+  .bot-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--fg);
+    font-family: inherit; font-size: 13px; line-height: 1.5; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--border-strong); background: var(--panel-3); }
+  .btn.primary { background: #2f6bd8; border-color: transparent; color: #fff; }
+  .btn.primary:hover { background: #3b7be8; }
+  .btn svg { width: 13px; height: 13px; }
+
+  /* 引导条 */
+  .guide {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 16px; flex: none;
+    background: rgba(224, 168, 60, 0.09);
+    border-bottom: 1px solid rgba(224, 168, 60, 0.25);
+    color: #d9b96a; font-size: 12.5px;
+  }
+  .guide svg { width: 13px; height: 13px; flex: none; }
+  .guide .close-guide { margin-left: auto; background: none; border: none; color: #d9b96a; cursor: pointer; padding: 2px; }
+
+  /* ---------------- tab 条 ---------------- */
+  .tabbar {
+    display: flex; align-items: center; gap: 2px;
+    height: 38px; flex: none;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .tabbar::-webkit-scrollbar { display: none; }
+  .tab {
+    position: relative;
+    display: inline-flex; align-items: center; gap: 2px; flex: none;
+    height: 26px; padding: 0 6px 0 5px; border-radius: var(--radius-sm);
+    color: var(--fg-2); font-size: 12.5px; cursor: grab;
+    border: 1px solid transparent;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .tab:hover { background: var(--panel-3); color: var(--fg); }
+  .tab:active { cursor: grabbing; }
+  .tab.is-active { background: var(--blue-soft); color: var(--fg); }
+  .tab.in-other-pane { color: var(--fg); border-color: var(--border-strong); }
+  .tab .tab-label { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .pin { display: none; color: var(--fg-3); padding: 2px; border-radius: 4px; background: none; border: none; cursor: pointer; }
+  .tab .close { display: none; color: var(--fg-3); padding: 2px; border-radius: 4px; background: none; border: none; cursor: pointer; }
+  .tab .pin.is-pinned { display: inline-flex; color: var(--amber); }
+  .tab:hover .pin, .tab:hover .close { display: inline-flex; }
+  .tab .pin:hover, .tab .close:hover { color: var(--fg); background: rgba(255, 255, 255, 0.06); }
+  .tab .pin svg, .tab .close svg { width: 11px; height: 11px; display: block; }
+  .tab .pane-glyph { display: none; width: 11px; height: 11px; color: var(--fg-3); }
+  .tab.in-other-pane .pane-glyph { display: inline-flex; }
+  .tab .pane-glyph svg { width: 11px; height: 11px; }
+  /* tab 结构照 Orca：头像 + 标题 + 右侧状态点（颜色 / 运行中转圈），未读用头像角标。 */
+  .tab-avatar-wrap { position: relative; display: inline-flex; flex: none; }
+  .tab-avatar {
+    width: 16px; height: 16px; border-radius: 5px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(76, 141, 255, 0.16); color: var(--blue);
+  }
+  .tab-avatar svg { width: 10px; height: 10px; }
+  .tab .tab-unread {
+    position: absolute; right: -2px; top: -2px;
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--blue); box-shadow: 0 0 0 1px var(--panel);
+  }
+  .tab-mark { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .tab-spinner {
+    width: 8px; height: 8px; border-radius: 50%; flex: none;
+    border: 1.5px solid transparent; border-top-color: var(--blue);
+    animation: spin-ring 0.9s linear infinite;
+  }
+  .tab.is-running:not(.is-active) { background: rgba(76, 141, 255, 0.07); }
+  @keyframes spin-ring { to { transform: rotate(360deg); } }
+  .tab-add {
+    flex: none; width: 24px; height: 24px; margin-left: 4px;
+    display: flex; align-items: center; justify-content: center;
+    background: none; border: none; border-radius: 6px; color: var(--fg-2); cursor: pointer;
+  }
+  .tab-add:hover { background: var(--panel-3); color: var(--fg); }
+  .tab-add svg { width: 13px; height: 13px; }
+  .tabbar-spacer { flex: 1 1 auto; min-width: 8px; }
+  .split-hint {
+    display: inline-flex; align-items: center; gap: 5px; flex: none;
+    color: var(--fg-3); font-size: 12px; padding-right: 4px; white-space: nowrap;
+  }
+  .split-hint svg { width: 12px; height: 12px; }
+
+  /* ---------------- panes ---------------- */
+  .panes { position: relative; flex: 1 1 auto; min-height: 0; display: grid; }
+  .pane {
+    min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border);
+  }
+  .pane:last-child { border-right: none; }
+  .pane.is-active-pane { box-shadow: inset 0 0 0 1px rgba(76, 141, 255, 0.28); }
+  .pane-head {
+    height: 34px; flex: none;
+    display: none; align-items: center; gap: 7px;
+    padding: 0 10px 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: #101216;
+  }
+  .panes.is-split .pane-head { display: flex; }
+  .pane-head .pane-title { font-size: 12px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pane-head .pane-sub { font-size: 12px; color: var(--fg-3); white-space: nowrap; }
+  .pane-head .pane-actions { margin-left: auto; display: flex; gap: 2px; }
+  .pane-btn {
+    width: 24px; height: 24px; border-radius: 6px; border: none; background: none;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--fg-3); cursor: pointer;
+  }
+  .pane-btn:hover { background: var(--panel-3); color: var(--fg); }
+  .pane-btn svg { width: 13px; height: 13px; }
+  .pane-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .msgs {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    padding: 14px 18px;
+    scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
+  }
+  .msg-user { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+  .msg-user .bubble {
+    max-width: 84%; padding: 8px 12px; border-radius: 12px 3px 12px 12px;
+    background: var(--panel-3); color: var(--fg); font-size: 13px; line-height: 1.6;
+  }
+  .msg-bot { margin: 0 0 14px; }
+  .msg-bot .who { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .msg-bot .who .mini-avatar {
+    width: 16px; height: 16px; border-radius: 5px;
+    background: rgba(76, 141, 255, 0.16); color: var(--blue);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .msg-bot .who .mini-avatar svg { width: 10px; height: 10px; }
+  .msg-bot .who .who-name { font-size: 12px; font-weight: 600; }
+  .msg-bot .text { padding-left: 22px; font-size: 13px; line-height: 1.65; color: #d6d9e0; }
+  .msg-bot .text .tag {
+    display: inline-block; padding: 0 5px; border-radius: 4px;
+    font-family: var(--mono); font-size: 12px;
+    background: rgba(70, 199, 121, 0.12); color: #7ce0a2;
+  }
+  .empty-chat {
+    flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; color: var(--fg-3); font-size: 12.5px;
+  }
+  .empty-chat svg { width: 22px; height: 22px; opacity: 0.6; }
+
+  .composer {
+    flex: none; margin: 0 16px 14px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--panel-2); overflow: hidden;
+  }
+  .composer textarea {
+    width: 100%; border: none; background: transparent; resize: none;
+    color: var(--fg); font-family: inherit; font-size: 13px; line-height: 1.5;
+    padding: 10px 12px 4px; min-height: 48px; outline: none;
+  }
+  .composer textarea::placeholder { color: var(--fg-3); }
+  .composer-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 22px; padding: 0 7px; border-radius: 6px;
+    color: var(--fg-2); font-size: 12px; background: var(--panel-3);
+  }
+  .chip svg { width: 11px; height: 11px; color: var(--fg-3); }
+  .composer-bar .send {
+    margin-left: auto; width: 26px; height: 26px; border-radius: 50%;
+    border: none; background: var(--blue); color: #fff; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .composer-bar .send svg { width: 13px; height: 13px; }
+
+  .splitter {
+    display: none; width: 5px; cursor: col-resize; background: transparent;
+    position: relative;
+  }
+  .splitter::after {
+    content: ""; position: absolute; inset: 0 1px;
+    background: var(--border); border-radius: 2px;
+  }
+  .splitter:hover::after { background: var(--blue); }
+  .panes.is-split .splitter { display: block; }
+
+  /* 拖拽落区 */
+  .drop-layer {
+    position: absolute; inset: 0; display: none; z-index: 5; pointer-events: none;
+    padding: 10px; gap: 10px;
+  }
+  .panes.is-dragging .drop-layer { display: flex; }
+  .drop-zone {
+    border: 1.5px dashed var(--border-strong); border-radius: var(--radius);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--fg-3); font-size: 12.5px; text-align: center; padding: 10px;
+    background: rgba(10, 11, 13, 0.55);
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  }
+  .drop-zone.is-hot { border-color: var(--blue); background: rgba(76, 141, 255, 0.12); color: var(--blue); }
+
+  /* ---------------- 详情视图 ---------------- */
+  .detail-view { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px; display: none; }
+  .detail-view.is-on { display: block; }
+  .detail-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--panel-2); margin-bottom: 14px; }
+  .detail-tab { border: none; background: none; color: var(--fg-2); font-family: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+  .detail-tab.is-active { background: var(--panel-3); color: var(--fg); font-weight: 600; }
+  .chat-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    margin-bottom: 8px; background: var(--panel-2);
+  }
+  .chat-row.is-hidden { opacity: 0.72; }
+  .chat-row .row-icon { width: 24px; height: 24px; border-radius: 6px; background: var(--panel-3); display: flex; align-items: center; justify-content: center; color: var(--fg-3); flex: none; }
+  .chat-row .row-icon svg { width: 12px; height: 12px; }
+  .chat-row .row-title { font-size: 13px; font-weight: 600; }
+  .chat-row .row-desc { color: var(--fg-3); font-size: 12px; }
+  .chat-row .row-color { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .chat-row .row-tags { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .state-tag { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--fg-2); }
+  .state-tag.closed { color: var(--fg-3); }
+  .state-tag.split { color: var(--blue); border-color: rgba(76, 141, 255, 0.35); }
+  .state-tag.unread { color: var(--blue); border-color: rgba(76, 141, 255, 0.35); }
+  .state-tag.running { color: #7ce0a2; border-color: rgba(70, 199, 121, 0.35); }
+  .chat-row .open-btn { height: 24px; font-size: 12px; }
+  .detail-back { display: flex; width: fit-content; margin-bottom: 12px; }
+
+  /* ---------------- 独立窗口浮层 ---------------- */
+  .float-window {
+    position: absolute; z-index: 20;
+    width: 560px; max-width: calc(100% - 24px);
+    background: var(--panel); border: 1px solid var(--border-strong);
+    border-radius: 12px; overflow: hidden;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  }
+  .float-bar {
+    display: flex; align-items: center; gap: 8px;
+    height: 38px; padding: 0 10px;
+    background: #101216; border-bottom: 1px solid var(--border);
+    cursor: grab;
+  }
+  .float-bar:active { cursor: grabbing; }
+  .float-bar .traffic { display: flex; gap: 6px; margin-right: 4px; }
+  .float-bar .traffic i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+  .float-bar .traffic i:nth-child(1) { background: #e5605b; }
+  .float-bar .traffic i:nth-child(2) { background: #e0a83c; }
+  .float-bar .traffic i:nth-child(3) { background: #46c779; }
+  .float-bar .float-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .float-bar .float-sub { color: var(--fg-3); font-size: 12px; }
+  .float-actions { margin-left: auto; display: flex; gap: 2px; }
+  .float-body { height: 430px; display: flex; flex-direction: column; min-height: 0; }
+  .float-note {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-top: 1px solid var(--border);
+    color: var(--fg-3); font-size: 12px; background: #101216;
+  }
+  .float-note svg { width: 12px; height: 12px; flex: none; }
+
+  /* ---------------- 演示工具条 ---------------- */
+  .demo-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-top: 14px;
+  }
+  .demo-bar .status {
+    margin-left: auto; color: var(--fg-3); font-size: 12px;
+  }
+  .demo-bar .status b { color: var(--fg-2); font-weight: 500; }
+
+  /* toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%) translateY(8px);
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-radius: 9px;
+    background: #1d2027; border: 1px solid var(--border-strong);
+    color: var(--fg); font-size: 12.5px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    opacity: 0; pointer-events: none; transition: opacity 160ms ease, transform 160ms ease;
+    z-index: 100;
+  }
+  .toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast svg { width: 14px; height: 14px; flex: none; color: var(--green); }
+
+  /* 右键菜单 */
+  .tab-menu {
+    position: fixed; z-index: 40; min-width: 178px;
+    background: #1a1d23; border: 1px solid var(--border-strong);
+    border-radius: 9px; padding: 4px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+    display: none;
+  }
+  .tab-menu.is-on { display: block; }
+  .tab-menu button {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 7px 9px; border: none; border-radius: 6px; background: none;
+    color: var(--fg); font-family: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  }
+  .tab-menu button:hover { background: var(--panel-3); }
+  .tab-menu button svg { width: 13px; height: 13px; color: var(--fg-3); }
+  .tab-menu button.danger { color: #f08c88; }
+  .tab-menu button:disabled { opacity: 0.4; cursor: default; }
+  .tab-menu .menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+  .tab-menu .menu-label { padding: 5px 9px 2px; font-size: 12px; color: var(--fg-3); }
+  .tab-menu .menu-colors { display: flex; align-items: center; gap: 7px; padding: 3px 9px 8px; flex-wrap: wrap; }
+  .tab-menu .menu-colors .color-swatch {
+    width: 18px; height: 18px; min-width: 18px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--border-strong); display: inline-block; cursor: pointer;
+  }
+  .tab-menu .menu-colors .color-swatch:hover { transform: scale(1.12); }
+  .tab-menu .menu-colors .color-clear {
+    width: auto; display: inline-flex; font-size: 12px; color: var(--fg-2);
+    border: 1px solid var(--border); border-radius: 6px; padding: 1px 8px;
+  }
+  .tab-menu .menu-colors .color-clear:hover { color: var(--fg); border-color: var(--border-strong); }
+
+  /* ---------------- 规则卡 ---------------- */
+  .rules { margin-top: 46px; }
+  .rules h2 { font-size: 17px; margin: 0 0 4px; }
+  .rules .rules-sub { color: var(--fg-3); font-size: 12.5px; margin: 0 0 18px; }
+  .rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .rule-card {
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--panel); padding: 16px 16px 14px;
+  }
+  .rule-card .rule-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-size: 12px; font-weight: 600; margin-right: 6px; }
+  .rule-card h3 { display: flex; align-items: center; font-size: 14px; margin: 0 0 6px; }
+  .rule-card p { margin: 0 0 10px; color: var(--fg-2); font-size: 12.5px; }
+  .rule-card p b { color: var(--fg); font-weight: 600; }
+  .rule-card ul { margin: 0; padding-left: 18px; color: var(--fg-2); font-size: 12.5px; }
+  .rule-card li { margin-bottom: 3px; }
+  .rule-card li b { color: var(--fg); font-weight: 500; }
+  .rule-card.rule-wide { grid-column: 1 / -1; }
+
+  /* 小线框图：tab 三态 */
+  .mini-window {
+    border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+    background: #101216; margin: 10px 0 0;
+  }
+  .mini-head { display: flex; align-items: center; gap: 4px; padding: 5px 7px; border-bottom: 1px solid var(--border); }
+  .mini-head .m-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
+  .mini-head .m-name { font-size: 12px; color: var(--fg-2); }
+  .mini-tabs { display: flex; gap: 3px; padding: 5px 7px; flex-wrap: wrap; }
+  .mini-tab {
+    font-size: 12px; padding: 2px 6px; border-radius: 4px;
+    background: var(--panel-3); color: var(--fg-2);
+  }
+  .mini-tab .m-color { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 4px; vertical-align: middle; }
+  .mini-tab .m-unread { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); margin-right: 4px; vertical-align: middle; }
+  .mini-tab .m-spin {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    border: 1.5px solid rgba(76, 141, 255, 0.22); border-top-color: var(--blue);
+    margin-left: 4px; vertical-align: middle; animation: spin-ring 0.9s linear infinite;
+  }
+  .mini-tab.is-active { background: var(--blue-soft); color: var(--fg); }
+  .mini-tab.is-gone { background: transparent; color: var(--fg-3); text-decoration: line-through; border: 1px dashed var(--border); }
+  .mini-row { display: flex; gap: 6px; align-items: center; }
+
+  .mini-split { display: flex; gap: 6px; padding: 7px; }
+  .mini-pane { flex: 1; border: 1px solid var(--border); border-radius: 6px; padding: 6px; min-width: 0; }
+  .mini-pane .p-title { font-size: 12px; color: var(--fg); font-weight: 600; margin-bottom: 4px; }
+  .mini-pane .p-line { height: 5px; border-radius: 3px; background: var(--panel-3); margin-bottom: 4px; }
+  .mini-pane .p-line.short { width: 62%; }
+  .mini-pane.is-focus { border-color: rgba(76, 141, 255, 0.5); }
+  .mini-pane .p-input { height: 12px; border-radius: 4px; border: 1px solid var(--border); margin-top: 6px; }
+
+  .mini-float { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
+  .mini-popout { flex: none; width: 156px; border: 1px solid var(--border-strong); border-radius: 7px; background: #101216; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+  .mini-popout .po-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  .mini-popout .po-bar i { width: 5px; height: 5px; border-radius: 50%; background: #e5605b; display: block; }
+  .mini-popout .po-bar span { font-size: 12px; color: var(--fg-2); }
+  .mini-popout .po-body { padding: 6px; }
+  .mini-popout .po-line { height: 5px; border-radius: 3px; background: var(--panel-3); margin-bottom: 4px; }
+  .mini-popout .po-line.short { width: 70%; }
+  .mini-float .arrow { color: var(--fg-3); font-size: 12px; line-height: 1; padding-top: 24px; }
+
+  .note-strip {
+    margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border);
+    border-radius: 9px; color: var(--fg-3); font-size: 12px;
+    display: flex; gap: 8px; align-items: flex-start;
+  }
+  .note-strip svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tab .tab-spinner,
+    .side-chat .side-state .spin,
+    .mini-tab .m-spin { animation: none; }
+  }
+
+  @media (max-width: 960px) {
+    .page { padding: 28px 18px 56px; }
+    .app-window { height: 600px; }
+    .rule-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .app-window { grid-template-columns: minmax(0, 1fr); height: 560px; }
+    .side { display: none; }
+    .tabbar .split-hint { display: none; }
+    .float-window { width: calc(100% - 16px); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <p class="eyebrow">交互设计稿 · Agent Bot · 2026-12-15</p>
+    <h1>Bot 会话：关掉就收起，会话可并排</h1>
+    <p class="sub">
+      上半部分是可直接操作的演示窗口。点界面里的任意控件都会得到真实反馈；
+      「模拟重启」用来验证关闭的 tab 是否真的不再回来。
+    </p>
+    <div class="legend">
+      <span><i class="dot blue"></i>蓝色高亮 = 当前活跃窗格</span>
+      <span>最多两栏 · 可拆成独立窗口</span>
+      <span>× 只收起 tab，不删除会话</span>
+      <span>颜色 = tab 右侧圆点 · 未读 = 头像角标 · 运行中 = 右点转圈</span>
+    </div>
+  </header>
+
+  <section class="stage" aria-label="可操作演示">
+    <div class="app-window" id="appWindow">
+      <aside class="side" aria-label="侧栏">
+        <div class="side-head"><span>Bot 会话</span><span class="plus">+</span></div>
+        <div class="side-bot" id="sideBot">
+          <span class="chev">▾</span>
+          <span class="dot"></span>
+          <span class="name">HROD 运维工程师</span>
+        </div>
+        <div id="sideChats"></div>
+        <div class="side-hint">点主题打开会话；关掉的 tab 在「详情 › 会话」里找回。</div>
+        <div class="side-foot">设置 · 插件商店</div>
+      </aside>
+
+      <main class="main">
+        <div class="bot-head">
+          <span class="bot-avatar" aria-hidden="true" data-icon="bot"></span>
+          <span class="bot-name">HROD 运维工程师</span>
+          <div class="bot-actions">
+            <button type="button" class="btn" id="btnDetail" title="Bot 详情：被关掉的会话在这里找回">详情 · 会话</button>
+            <button type="button" class="btn primary" id="btnNewChat">＋ 新建会话</button>
+          </div>
+        </div>
+
+        <div class="guide" id="guide">
+          <span data-icon="info" aria-hidden="true"></span>
+          <span>拖动任意 tab 到聊天区的右半区即可分屏；右键 tab 还能标颜色、标未读、切换运行中。</span>
+          <button type="button" class="close-guide" id="closeGuide" aria-label="关闭提示">✕</button>
+        </div>
+
+        <div class="tabbar" id="tabbar" role="tablist" aria-label="会话标签页"></div>
+
+        <div class="panes" id="panes"></div>
+
+        <div class="detail-view" id="detailView">
+          <button type="button" class="btn detail-back" id="btnBackFromDetail">← 返回会话</button>
+          <div class="detail-tabs" role="tablist" aria-label="Bot 详情">
+            <button type="button" class="detail-tab" data-dtab="tasks">任务</button>
+            <button type="button" class="detail-tab is-active" data-dtab="chats">会话</button>
+            <button type="button" class="detail-tab" data-dtab="asks">待答复</button>
+          </div>
+          <div id="detailChatList"></div>
+        </div>
+      </main>
+    </div>
+
+    <div class="float-window" id="floatWindow" hidden>
+      <div class="float-bar" id="floatBar">
+        <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="float-title" id="floatTitle">数据库查询</span>
+        <span class="float-sub">独立窗口（演示浮层）</span>
+        <div class="float-actions">
+          <button type="button" class="pane-btn" id="btnDock" title="收回主窗口" aria-label="收回主窗口" data-icon="dock"></button>
+        </div>
+      </div>
+      <div class="float-body">
+        <div class="msgs" id="floatMsgs"></div>
+        <div class="composer">
+          <textarea rows="2" placeholder="输入消息…"></textarea>
+          <div class="composer-bar">
+            <span class="chip"><span data-icon="cpu" aria-hidden="true"></span>ZCode CLI</span>
+            <span class="chip"><span data-icon="sparkles" aria-hidden="true"></span>GLM-5.4</span>
+            <button type="button" class="send" aria-label="发送"><span data-icon="arrow-up" aria-hidden="true"></span></button>
+          </div>
+        </div>
+      </div>
+      <div class="float-note">
+        <span data-icon="move" aria-hidden="true"></span>
+        <span>真实产品里这是一个独立的应用窗口，可被系统贴边分屏；点上方的「收回」回到主窗口。</span>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"><span data-icon="check" aria-hidden="true"></span><span id="toastText"></span></div>
+    <div class="tab-menu" id="tabMenu"></div>
+  </section>
+
+  <div class="demo-bar">
+    <button type="button" class="btn" id="btnRestart">模拟重启</button>
+    <button type="button" class="btn" id="btnIncoming">模拟新消息</button>
+    <button type="button" class="btn" id="btnReset">重置演示</button>
+    <span class="status" id="statusText"></span>
+  </div>
+
+  <!-- ---------------- 规则图解 ---------------- -->
+  <section class="rules">
+    <h2>五条交互规则</h2>
+    <p class="rules-sub">演示之外，这里把边界写清楚；图都可以点。</p>
+    <div class="rule-grid">
+      <article class="rule-card">
+        <h3><span class="rule-num">1</span>关掉 = 收起，重启不回来</h3>
+        <p>点 tab 上的 <b>×</b>，这个会话就从 tab 条和侧栏列表里收起；会话内容不删除。<b>关掉的状态会记住</b>，下次打开应用、重新进入这个 Bot，它都不会自己回来。</p>
+        <div class="mini-window">
+          <div class="mini-head"><span class="m-dot"></span><span class="m-name">HROD 运维工程师</span></div>
+          <div class="mini-tabs">
+            <span class="mini-tab">主聊天</span><span class="mini-tab is-active">测试</span><span class="mini-tab">数据库查询</span>
+          </div>
+        </div>
+        <div class="mini-row" style="justify-content:center;margin-top:6px;color:var(--fg-3);font-size:12px">↓ 关闭「测试」后</div>
+        <div class="mini-window">
+          <div class="mini-head"><span class="m-dot"></span><span class="m-name">HROD 运维工程师</span></div>
+          <div class="mini-tabs">
+            <span class="mini-tab">主聊天</span><span class="mini-tab is-gone">测试</span><span class="mini-tab">数据库查询</span>
+          </div>
+        </div>
+        <p style="margin:8px 0 0;color:var(--fg-3);font-size:12px">模拟重启后：还是这两条，被关掉的「测试」不出现。</p>
+      </article>
+
+      <article class="rule-card">
+        <h3><span class="rule-num">2</span>要回来，得你主动打开</h3>
+        <p>被关掉的会话没有丢：<b>Bot 详情 › 会话</b> 列表里还在，标着「已关闭」。点它，会话重新回到 tab 条——这是恢复入口，不会再被你之前的关闭动作自动触发。</p>
+        <ul>
+          <li><b>关闭</b>：从 tab 条 / 侧栏收起，名单持久化。</li>
+          <li><b>主动打开</b>：仅从详情页会话列表点开才恢复。</li>
+          <li><b>删除</b>：是另一个动作，需要单独确认，不等同于关闭。</li>
+        </ul>
+        <div class="note-strip">
+          <span data-icon="info" aria-hidden="true"></span>
+          <span>侧栏展开列表与 tab 条共用同一份收起名单，所以关掉后两边一起消失，不会出现「tab 没了侧栏还在」。</span>
+        </div>
+      </article>
+
+      <article class="rule-card">
+        <h3><span class="rule-num">3</span>拖一下就并排</h3>
+        <p>把一个 tab <b>拖到聊天区右半区</b>，出现虚线落区后松手：左栏保留当前会话，右栏打开拖过去的会话。右键 tab 选「在右侧分屏」是等效入口。</p>
+        <div class="mini-window">
+          <div class="mini-head"><span class="m-dot"></span><span class="m-name">HROD 运维工程师</span></div>
+          <div class="mini-tabs">
+            <span class="mini-tab is-active">主聊天</span><span class="mini-tab">数据库查询</span><span class="mini-tab">测试</span>
+          </div>
+          <div class="mini-split">
+            <div class="mini-pane is-focus">
+              <div class="p-title">主聊天</div>
+              <div class="p-line"></div><div class="p-line short"></div>
+              <div class="p-input"></div>
+            </div>
+            <div class="mini-pane">
+              <div class="p-title">数据库查询</div>
+              <div class="p-line"></div><div class="p-line short"></div>
+              <div class="p-input"></div>
+            </div>
+          </div>
+        </div>
+        <ul>
+          <li>中间的<b>分隔条</b>可拖动（30%–70%），双击复位 50%。</li>
+          <li>每栏有自己的<b>输入框</b>，互不串台；顶部 tab 条共享。</li>
+          <li>点已在另一栏的 tab 会<b>聚焦到那一栏</b>，不会重复打开。</li>
+          <li>一个 Bot 最多<b>两栏</b>；窗口太窄时自动回到单栏。</li>
+        </ul>
+      </article>
+
+      <article class="rule-card">
+        <h3><span class="rule-num">4</span>拆成独立窗口</h3>
+        <p>栏头上的 <b>弹出</b> 按钮把这一栏变成独立窗口；独立窗口上的 <b>收回</b> 把它放回主窗口的右侧栏。</p>
+        <div class="mini-float">
+          <div class="mini-popout">
+            <div class="po-bar"><i></i><span>数据库查询</span></div>
+            <div class="po-body">
+              <div class="po-line"></div><div class="po-line short"></div><div class="po-line"></div>
+            </div>
+          </div>
+          <span class="arrow">⇄</span>
+          <div class="mini-popout">
+            <div class="po-bar"><i></i><span>主窗口 · 主聊天</span></div>
+            <div class="po-body">
+              <div class="po-line"></div><div class="po-line short"></div>
+            </div>
+          </div>
+        </div>
+        <ul>
+          <li>独立窗口可以拖到屏幕两侧，用系统分屏并排。</li>
+          <li>关掉独立窗口 ≠ 删除会话：会话回到 tab 条。</li>
+          <li>重启应用<b>不会自动重开</b>独立窗口；主窗口的分屏布局会保留。</li>
+        </ul>
+      </article>
+
+      <article class="rule-card rule-wide">
+        <h3><span class="rule-num">5</span>状态标记：颜色、未读、运行中</h3>
+        <p style="font-size:14px">每个 tab 按 Orca 的样子：左侧 Bot 头像、中间标题、右侧圆点。右侧圆点是你标记的颜色（右键 › 标记颜色，6 色可选，也可清除）；未读时头像右上角亮起蓝点；运行中时右侧圆点变成转圈。</p>
+        <div class="mini-window">
+          <div class="mini-head"><span class="m-dot"></span><span class="m-name">HROD 运维工程师</span></div>
+          <div class="mini-tabs">
+            <span class="mini-tab">测试<i class="m-color" style="background:#46c779"></i></span>
+            <span class="mini-tab"><i class="m-unread"></i>主聊天</span>
+            <span class="mini-tab is-active">数据库查询<i class="m-spin"></i></span>
+          </div>
+        </div>
+        <div class="mini-row" style="justify-content:center;margin-top:6px;color:var(--fg-3);font-size:12px">左：颜色标记（右圆点）　中：未读（头像角标）　右：运行中（右点转圈）</div>
+        <ul>
+          <li><b>颜色</b>只是显示标记，不改变会话行为；tab 右点、侧栏行首色点同步显示。</li>
+          <li><b>未读</b>：收到新回复时头像右上角亮起蓝点，打开会话即消掉；右键可以再标回未读。</li>
+          <li><b>运行中</b>：右侧圆点变成转圈（沿用标记色）；运行结束后会话转为未读。</li>
+          <li>颜色可以和未读/运行中叠加：未读在头像上、颜色在右端，互不遮挡。</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+</div>
+
+<script>
+  // 交互演示：单页、无外部依赖。状态分两半：
+  //   store = 会跨「重启」保留的部分（收起名单、分屏布局、新建的空会话）；
+  //   ui    = 只在当前应用窗口里有效的部分（活跃窗格、拖拽、弹出窗口）。
+  // 「模拟重启」只重建内存、重读 store，用来验证关闭过的 tab 不再回来。
+  (function () {
+    "use strict";
+
+    var STORAGE_KEY = "zcode-bot-split-demo-v1";
+    var BOT_NAME = "HROD 运维工程师";
+    var TAB_COLORS = ["#e5605b", "#e0a83c", "#46c779", "#4c8dff", "#a78bfa", "#22d3ee"];
+
+    // 静态示范数据；空会话对应截图里反复出现的「新会话」。
+    var SEED_CHATS = [
+      {
+        id: "c-home", title: "主聊天", pinned: true,
+        msgs: [
+          { role: "user", text: "200 那台磁盘怎么又满了？" },
+          { role: "bot", text: '查过了：<span class="tag">/var/log</span> 占了 46G，data_factory_rep 的滚动日志在 208/209 上重复落盘。已清掉 7 天前的归档，当前 82%。' },
+          { role: "user", text: "顺手看下 65 的磁盘。" },
+          { role: "bot", text: "65 当前 71%，正常。建议把 208 的日志轮转改成按天压缩。" }
+        ]
+      },
+      {
+        id: "c-test", title: "测试", color: "#46c779", unread: true,
+        msgs: [
+          { role: "user", text: "跑一下 services 的受影响用例。" },
+          { role: "bot", text: "已跑 12 个用例，全绿。ui 侧 3 个跳过（缺夹具）。" }
+        ]
+      },
+      { id: "c-new-1", title: "新会话", empty: true },
+      {
+        id: "c-topic", title: "测试 / 新话题", color: "#e0a83c",
+        msgs: [
+          { role: "user", text: "先看下 208 的 nginx 配置。" },
+          { role: "bot", text: "208 的 upstream 指向 200/209，超时 30s。建议加 keepalive。" }
+        ]
+      },
+      { id: "c-new-2", title: "新会话", empty: true },
+      {
+        id: "c-db", title: "数据库查询", color: "#a78bfa", running: true,
+        msgs: [
+          { role: "user", text: "data_factory_rep 这个库弱依赖哪几个服务？" },
+          { role: "bot", text: '10.38.168.200 / .208 / .209 / .65 四台都挂了弱依赖；任意一台不可用不影响主链路，但报表会延迟。' }
+        ]
+      },
+      { id: "c-new-3", title: "新会话", empty: true }
+    ];
+
+    var ICONS = {
+      bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+      info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+      check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+      cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+      sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+      "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+      dock: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+      move: '<path d="M12 2v20"/><path d="M2 12h20"/><path d="m15 19-3 3-3-3"/><path d="m15 5-3-3-3 3"/><path d="M19 9l3 3-3 3"/><path d="M5 9l-3 3 3 3"/>',
+      plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+      pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+      x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+      columns: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>',
+      external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+      home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+    };
+
+    function iconSvg(name) {
+      var inner = ICONS[name];
+      if (!inner) return "";
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
+    }
+
+    function paintIcons(root) {
+      var nodes = (root || document).querySelectorAll("[data-icon]");
+      Array.prototype.forEach.call(nodes, function (node) {
+        node.innerHTML = iconSvg(node.getAttribute("data-icon"));
+      });
+    }
+
+    function esc(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function unique(list) {
+      var out = [];
+      list.forEach(function (value) {
+        if (out.indexOf(value) < 0) out.push(value);
+      });
+      return out;
+    }
+
+    function freshStore() {
+      return { hidden: [], panes: ["c-home"], splitRatio: 0.5, extraChats: [] };
+    }
+
+    function readStore() {
+      try {
+        var raw = window.localStorage.getItem(STORAGE_KEY);
+        if (!raw) return freshStore();
+        var parsed = JSON.parse(raw);
+        return {
+          hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter(function (id) { return typeof id === "string"; }) : [],
+          panes: Array.isArray(parsed.panes) ? parsed.panes.filter(function (id) { return typeof id === "string"; }) : [],
+          splitRatio: typeof parsed.splitRatio === "number" ? parsed.splitRatio : 0.5,
+          extraChats: Array.isArray(parsed.extraChats)
+            ? parsed.extraChats.filter(function (chat) { return chat && typeof chat.id === "string"; })
+            : []
+        };
+      } catch (error) {
+        return freshStore();
+      }
+    }
+
+    var store = readStore();
+    var chats = [];
+    var ui = {
+      view: "chat",
+      detailTab: "chats",
+      activePane: 0,
+      popout: null,
+      draggingChatId: null,
+      dropSide: null,
+      menuChatId: null,
+      justDraggedAt: 0
+    };
+
+    function rebuildChats() {
+      chats = SEED_CHATS.map(function (seed) {
+        return {
+          id: seed.id,
+          title: seed.title,
+          pinned: Boolean(seed.pinned),
+          color: seed.color || null,
+          unread: Boolean(seed.unread),
+          running: Boolean(seed.running),
+          empty: Boolean(seed.empty),
+          msgs: (seed.msgs || []).slice()
+        };
+      });
+      store.extraChats.forEach(function (extra) {
+        chats.push({
+          id: extra.id,
+          title: extra.title || "新会话",
+          pinned: false,
+          color: null,
+          unread: false,
+          running: false,
+          empty: true,
+          msgs: []
+        });
+      });
+    }
+
+    function chatById(id) {
+      for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i];
+      return null;
+    }
+
+    function visibleChats() {
+      var visible = chats.filter(function (chat) { return store.hidden.indexOf(chat.id) < 0; });
+      var pinned = visible.filter(function (chat) { return chat.pinned; });
+      return pinned.concat(visible.filter(function (chat) { return !chat.pinned; }));
+    }
+
+    function firstFreeChat(excludeIds) {
+      var visible = visibleChats();
+      for (var i = 0; i < visible.length; i++) {
+        if (excludeIds.indexOf(visible[i].id) < 0) return visible[i];
+      }
+      return null;
+    }
+
+    function sanitizeStore() {
+      var byId = {};
+      chats.forEach(function (chat) { byId[chat.id] = chat; });
+      store.hidden = unique(store.hidden.filter(function (id) { return Boolean(byId[id]); }));
+      var panes = store.panes
+        .filter(function (id) { return Boolean(byId[id]) && store.hidden.indexOf(id) < 0; })
+        .slice(0, 2);
+      panes = unique(panes);
+      if (!panes.length) {
+        var first = firstFreeChat([]);
+        if (first) panes = [first.id];
+      }
+      store.panes = panes;
+      store.splitRatio = Math.max(0.3, Math.min(0.7, store.splitRatio || 0.5));
+      if (panes.length < 2) store.splitRatio = 0.5;
+    }
+
+    function persist() {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          hidden: store.hidden,
+          panes: store.panes,
+          splitRatio: store.splitRatio,
+          extraChats: store.extraChats
+        }));
+      } catch (error) {
+        /* 演示页在禁用 localStorage 时仍可操作，只是「模拟重启」不保留。 */
+      }
+    }
+
+    // ---------------- 渲染 ----------------
+    var toastTimer = null;
+
+    function toast(text) {
+      var node = document.getElementById("toast");
+      document.getElementById("toastText").textContent = text;
+      node.classList.add("is-on");
+      if (toastTimer) window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(function () { node.classList.remove("is-on"); }, 3200);
+    }
+
+    function msgsHtml(chat) {
+      if (!chat.msgs || !chat.msgs.length) {
+        return '<div class="empty-chat">' + iconSvg("message") + "<span>这里还没有消息</span></div>";
+      }
+      return chat.msgs.map(function (msg) {
+        if (msg.role === "user") {
+          return '<div class="msg-user"><div class="bubble">' + esc(msg.text) + "</div></div>";
+        }
+        return '<div class="msg-bot"><div class="who"><span class="mini-avatar">' + iconSvg("bot") + "</span><span class=\"who-name\">" + esc(BOT_NAME) + "</span></div><div class=\"text\">" + msg.text + "</div></div>";
+      }).join("");
+    }
+
+    function composerHtml() {
+      return '<div class="composer">' +
+        '<textarea rows="2" placeholder="输入消息…"></textarea>' +
+        '<div class="composer-bar">' +
+        '<span class="chip">' + iconSvg("cpu") + "ZCode CLI</span>" +
+        '<span class="chip">' + iconSvg("sparkles") + "GLM-5.4</span>" +
+        '<button type="button" class="send" data-send="1" aria-label="发送">' + iconSvg("arrow-up") + "</button>" +
+        "</div></div>";
+    }
+
+    function paneHtml(chat, index) {
+      return '<div class="pane' + (index === ui.activePane ? " is-active-pane" : "") + '" data-pane="' + index + '">' +
+        '<div class="pane-head">' +
+        '<span class="pane-title">' + esc(chat.title) + "</span>" +
+        '<span class="pane-sub">' + esc(BOT_NAME) + "</span>" +
+        '<div class="pane-actions">' +
+        '<button type="button" class="pane-btn" data-popout="' + chat.id + '" title="弹出为独立窗口" aria-label="弹出为独立窗口">' + iconSvg("external") + "</button>" +
+        '<button type="button" class="pane-btn" data-close-pane="' + index + '" title="关闭窗格（会话仍在 tab 条）" aria-label="关闭窗格">' + iconSvg("x") + "</button>" +
+        "</div></div>" +
+        '<div class="pane-body"><div class="msgs">' + msgsHtml(chat) + "</div>" + composerHtml() + "</div>" +
+        "</div>";
+    }
+
+    function zoneLabel(side) {
+      var split = store.panes.length > 1;
+      if (side === "left") return split ? "松开：移到左栏" : "把 tab 拖到右半区即可分屏";
+      return split ? "松开：移到右栏" : "松开：在右侧打开";
+    }
+
+    function renderSide() {
+      var container = document.getElementById("sideChats");
+      var activeId = store.panes[ui.activePane];
+      var rows = visibleChats().map(function (chat) {
+        var colorMark = chat.color
+          ? '<span class="side-color" style="background:' + chat.color + '" aria-hidden="true"></span>'
+          : "";
+        // 状态点放行尾：margin-left:auto 只推这一个元素，不能放在图标前。
+        var stateMark = chat.running
+          ? '<span class="side-state"><span class="spin" title="运行中" aria-label="运行中"></span></span>'
+          : chat.unread
+            ? '<span class="side-state"><span class="dot" title="未读" aria-label="未读"></span></span>'
+            : "";
+        return '<div class="side-chat' + (chat.id === activeId ? " is-current" : "") + '" data-side-chat="' + chat.id + '" role="button" tabindex="0">' +
+          colorMark +
+          iconSvg(chat.pinned ? "home" : "message") +
+          "<span>" + esc(chat.title) + "</span>" + stateMark + "</div>";
+      }).join("");
+      if (store.hidden.length) {
+        rows += '<div class="side-hint" style="margin-top:8px">' + store.hidden.length + " 个已关闭会话在「详情 › 会话」里</div>";
+      }
+      container.innerHTML = rows;
+    }
+
+    function renderTabs() {
+      var bar = document.getElementById("tabbar");
+      var activeId = store.panes[ui.activePane];
+      var otherPanes = store.panes.filter(function (id, index) { return index !== ui.activePane; });
+      var tabsHtml = visibleChats().map(function (chat) {
+        var isActive = chat.id === activeId;
+        var isRunning = Boolean(chat.running);
+        var inOtherPane = otherPanes.indexOf(chat.id) >= 0;
+        // Orca 式：左侧头像；未读是头像右上角的小角标；最右侧圆点=标记颜色，运行中则转圈。
+        var avatar = '<span class="tab-avatar-wrap">' +
+          '<span class="tab-avatar" aria-hidden="true">' + iconSvg("bot") + "</span>" +
+          (!isRunning && chat.unread
+            ? '<span class="tab-unread" title="未读" aria-label="未读"></span>'
+            : "") +
+          "</span>";
+        var mark = isRunning
+          ? '<span class="tab-spinner" style="border-top-color:' + (chat.color || "#4c8dff") + '" title="运行中" aria-label="运行中"></span>'
+          : chat.color
+            ? '<span class="tab-mark" style="background:' + chat.color + '" title="颜色标记" aria-label="颜色标记"></span>'
+            : "";
+        return '<div class="tab' + (isActive ? " is-active" : "") + (inOtherPane ? " in-other-pane" : "") + (isRunning ? " is-running" : "") + '" draggable="true" data-chat="' + chat.id + '" role="tab" aria-selected="' + isActive + '" title="' + esc(chat.title) + '">' +
+          avatar +
+          '<span class="pane-glyph" aria-hidden="true">' + iconSvg("columns") + "</span>" +
+          '<span class="tab-label">' + esc(chat.title) + "</span>" +
+          '<button type="button" class="pin' + (chat.pinned ? " is-pinned" : "") + '" data-pin="' + chat.id + '" aria-label="' + (chat.pinned ? "取消固定" : "固定会话") + '" aria-pressed="' + chat.pinned + '">' + iconSvg("pin") + "</button>" +
+          '<button type="button" class="close" data-close="' + chat.id + '" aria-label="关闭标签页">' + iconSvg("x") + "</button>" +
+          mark +
+          "</div>";
+      }).join("");
+      bar.innerHTML = tabsHtml +
+        '<div class="tabbar-spacer"></div>' +
+        '<span class="split-hint">' + iconSvg("columns") + "拖动 tab 到右半区分屏</span>" +
+        '<button type="button" class="tab-add" id="tabAdd" aria-label="新建会话">' + iconSvg("plus") + "</button>";
+      document.getElementById("tabAdd").addEventListener("click", createChat);
+    }
+
+    function renderPanes() {
+      var panesEl = document.getElementById("panes");
+      var split = store.panes.length > 1;
+      var html = "";
+      if (split) {
+        html = paneHtml(chatById(store.panes[0]), 0) +
+          '<div class="splitter" id="splitter" title="拖动调整宽度，双击复位 50%"></div>' +
+          paneHtml(chatById(store.panes[1]), 1);
+      } else if (store.panes.length === 1) {
+        html = paneHtml(chatById(store.panes[0]), 0);
+      }
+      html += '<div class="drop-layer" id="dropLayer">' +
+        '<div class="drop-zone" data-side="left">' + zoneLabel("left") + "</div>" +
+        '<div class="drop-zone" data-side="right">' + zoneLabel("right") + "</div></div>";
+      panesEl.innerHTML = html;
+      panesEl.classList.toggle("is-split", split);
+      panesEl.style.gridTemplateColumns = split
+        ? (store.splitRatio * 100).toFixed(2) + "% 5px 1fr"
+        : "1fr";
+      var splitter = document.getElementById("splitter");
+      if (splitter) bindSplitter(splitter);
+    }
+
+    function renderDetail() {
+      var isDetail = ui.view === "detail";
+      document.getElementById("detailView").classList.toggle("is-on", isDetail);
+      document.getElementById("panes").style.display = isDetail ? "none" : "grid";
+      document.getElementById("tabbar").style.display = isDetail ? "none" : "flex";
+      document.getElementById("guide").hidden = isDetail || ui.guideClosed === true;
+      var list = document.getElementById("detailChatList");
+      if (ui.detailTab !== "chats") {
+        list.innerHTML = '<p style="color:var(--fg-3);font-size:12.5px;margin:2px 0">' + (ui.detailTab === "tasks" ? "任务列表（交互稿不展开）。" : "待答复列表（交互稿不展开）。") + "</p>";
+        return;
+      }
+      list.innerHTML = chats.map(function (chat) {
+        var isHidden = store.hidden.indexOf(chat.id) >= 0;
+        var inPanes = store.panes.indexOf(chat.id) >= 0;
+        var stateTags =
+          (chat.running ? '<span class="state-tag running">运行中</span>' : "") +
+          (chat.unread ? '<span class="state-tag unread">未读</span>' : "");
+        var tag = isHidden
+          ? '<span class="state-tag closed">已关闭</span>'
+          : inPanes
+            ? '<span class="state-tag split">已分屏</span>'
+            : "";
+        return '<div class="chat-row' + (isHidden ? " is-hidden" : "") + '">' +
+          (chat.color ? '<span class="row-color" style="background:' + chat.color + '" aria-hidden="true"></span>' : "") +
+          '<span class="row-icon">' + iconSvg(chat.pinned ? "home" : "message") + "</span>" +
+          "<div><div class=\"row-title\">" + esc(chat.title) + "</div><div class=\"row-desc\">" +
+          (isHidden ? "已从 tab 条收起，重启后不会自动出现" : chat.empty ? "还没有消息" : "最近有对话") +
+          "</div></div>" +
+          '<div class="row-tags">' + stateTags + tag +
+          '<button type="button" class="btn open-btn" data-open-chat="' + chat.id + '">' +
+          (isHidden ? "打开并恢复 tab" : "打开") + "</button></div></div>";
+      }).join("");
+    }
+
+    function renderFloat() {
+      var win = document.getElementById("floatWindow");
+      if (!ui.popout) {
+        win.hidden = true;
+        return;
+      }
+      var chat = chatById(ui.popout);
+      if (!chat) {
+        ui.popout = null;
+        win.hidden = true;
+        return;
+      }
+      win.hidden = false;
+      document.getElementById("floatTitle").textContent = chat.title;
+      document.getElementById("floatMsgs").innerHTML = msgsHtml(chat);
+    }
+
+    function renderStatus() {
+      var mode = ui.popout
+        ? "独立窗口已弹出"
+        : store.panes.length > 1
+          ? "分屏 · 两栏"
+          : "单栏";
+      var active = chatById(store.panes[ui.activePane]);
+      document.getElementById("statusText").innerHTML =
+        "模式：<b>" + mode + "</b> · 活跃窗格：<b>" + esc(active ? active.title : "—") + "</b> · 已关闭：<b>" + store.hidden.length + "</b>";
+    }
+
+    function renderAll() {
+      renderSide();
+      renderTabs();
+      renderPanes();
+      renderDetail();
+      renderFloat();
+      renderStatus();
+      paintIcons(document);
+    }
+
+    // ---------------- 动作 ----------------
+    function openChat(chatId, silent) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      ui.view = "chat";
+      // 打开即视为已读：蓝点消失。
+      if (chat.unread) chat.unread = false;
+      var hiddenIndex = store.hidden.indexOf(chatId);
+      var wasHidden = hiddenIndex >= 0;
+      if (wasHidden) store.hidden.splice(hiddenIndex, 1);
+      var paneIndex = store.panes.indexOf(chatId);
+      if (paneIndex >= 0) {
+        ui.activePane = paneIndex;
+      } else if (store.panes.length === 0) {
+        store.panes = [chatId];
+        ui.activePane = 0;
+      } else {
+        ui.activePane = Math.min(ui.activePane, store.panes.length - 1);
+        store.panes[ui.activePane] = chatId;
+      }
+      persist();
+      renderAll();
+      if (!silent) {
+        toast(wasHidden ? "已恢复「" + chat.title + "」：它回到 tab 条" : "已打开「" + chat.title + "」");
+      }
+    }
+
+    function createChat() {
+      var id = "c-extra-" + Date.now().toString(36);
+      store.extraChats.push({ id: id, title: "新会话" });
+      chats.push({ id: id, title: "新会话", pinned: false, color: null, unread: false, running: false, empty: true, msgs: [] });
+      if (store.panes.length === 0) {
+        store.panes = [id];
+        ui.activePane = 0;
+      } else {
+        ui.activePane = Math.min(ui.activePane, store.panes.length - 1);
+        store.panes[ui.activePane] = id;
+      }
+      ui.view = "chat";
+      persist();
+      renderAll();
+      toast("已新建会话：空会话也会占一个 tab");
+    }
+
+    function splitChat(chatId) {
+      if (store.panes.length >= 2) {
+        toast("已经分屏了：一个 Bot 最多两栏");
+        return;
+      }
+      var chat = chatById(chatId);
+      if (!chat) return;
+      if (store.panes.indexOf(chatId) >= 0) {
+        toast("「" + chat.title + "」已经在当前窗格里");
+        return;
+      }
+      var left = chatById(store.panes[0]) || firstFreeChat([chatId]);
+      if (!left) return;
+      store.panes = [left.id, chatId];
+      store.splitRatio = 0.5;
+      ui.activePane = 1;
+      ui.view = "chat";
+      persist();
+      renderAll();
+      toast("已分屏：左「" + left.title + "」· 右「" + chat.title + "」");
+    }
+
+    function moveToPane(chatId, targetIndex) {
+      if (store.panes.indexOf(chatId) === targetIndex) {
+        toast("这个会话已经在这一栏了");
+        return;
+      }
+      var existingIndex = store.panes.indexOf(chatId);
+      if (existingIndex >= 0) {
+        var swapped = store.panes[targetIndex];
+        store.panes[targetIndex] = chatId;
+        store.panes[existingIndex] = swapped;
+      } else {
+        store.panes[targetIndex] = chatId;
+      }
+      ui.activePane = targetIndex;
+      persist();
+      renderAll();
+    }
+
+    function closeChat(chatId) {
+      var chat = chatById(chatId);
+      if (!chat || store.hidden.indexOf(chatId) >= 0) return;
+      store.hidden.push(chatId);
+      var paneIndex = store.panes.indexOf(chatId);
+      if (paneIndex >= 0) {
+        var others = store.panes.filter(function (id, index) { return index !== paneIndex; });
+        var next = firstFreeChat(others);
+        if (next) store.panes[paneIndex] = next.id;
+        else store.panes.splice(paneIndex, 1);
+      }
+      if (store.panes.length < 2) store.splitRatio = 0.5;
+      ui.activePane = store.panes.length ? Math.min(ui.activePane, store.panes.length - 1) : 0;
+      if (store.panes.length === 0) ui.view = "detail";
+      persist();
+      renderAll();
+      toast("已关闭「" + chat.title + "」：重启后不会再自动打开");
+    }
+
+    function closePane(index) {
+      if (store.panes.length < 2) return;
+      var chat = chatById(store.panes[index]);
+      store.panes.splice(index, 1);
+      store.splitRatio = 0.5;
+      ui.activePane = 0;
+      persist();
+      renderAll();
+      toast("已关闭窗格" + (chat ? "「" + chat.title + "」" : "") + "，会话还在 tab 条");
+    }
+
+    function popoutChat(chatId) {
+      var chat = chatById(chatId);
+      if (!chat || ui.popout === chatId) return;
+      ui.popout = chatId;
+      var paneIndex = store.panes.indexOf(chatId);
+      // 弹出 = 这一栏变成独立窗口，主窗口直接收掉这一栏，不用别的会话补位。
+      if (paneIndex >= 0) store.panes.splice(paneIndex, 1);
+      if (store.panes.length === 0) {
+        var fallback = firstFreeChat([chatId]);
+        if (fallback) store.panes = [fallback.id];
+        else ui.view = "detail";
+      }
+      store.splitRatio = 0.5;
+      ui.activePane = 0;
+      persist();
+      renderAll();
+      positionFloat();
+      toast("已弹出「" + chat.title + "」为独立窗口");
+    }
+
+    function dockPopout() {
+      if (!ui.popout) return;
+      var id = ui.popout;
+      ui.popout = null;
+      if (store.panes.length >= 2) {
+        store.panes[1] = id;
+        ui.activePane = 1;
+      } else if (store.panes.length === 1) {
+        if (store.panes[0] === id) {
+          ui.activePane = 0;
+        } else {
+          store.panes = [store.panes[0], id];
+          ui.activePane = 1;
+        }
+      } else {
+        store.panes = [id];
+        ui.activePane = 0;
+      }
+      store.splitRatio = 0.5;
+      ui.view = "chat";
+      persist();
+      renderAll();
+      toast("已收回主窗口");
+    }
+
+    function togglePin(chatId) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      chat.pinned = !chat.pinned;
+      renderAll();
+      toast(chat.pinned ? "已固定「" + chat.title + "」：始终排在 tab 条最前" : "已取消固定「" + chat.title + "」");
+    }
+
+    function setChatColor(chatId, color) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      chat.color = color || null;
+      renderAll();
+      toast(chat.color ? "已给「" + chat.title + "」标记颜色" : "已清除「" + chat.title + "」的颜色标记");
+    }
+
+    function toggleUnread(chatId) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      chat.unread = !chat.unread;
+      renderAll();
+      toast(chat.unread ? "已标记「" + chat.title + "」为未读" : "已标记「" + chat.title + "」为已读");
+    }
+
+    // 真实产品里运行状态来自任务本身；演示里用菜单手动切换，并让「结束运行」落成未读。
+    function toggleRunning(chatId) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      chat.running = !chat.running;
+      chat.unread = !chat.running;
+      renderAll();
+      toast(chat.running ? "「" + chat.title + "」进入运行中（演示）" : "「" + chat.title + "」运行结束，转为未读");
+    }
+
+    function incomingDemo() {
+      var test = chatById("c-test");
+      var topic = chatById("c-topic");
+      var db = chatById("c-db");
+      if (test) test.unread = true;
+      if (topic) {
+        topic.running = true;
+        topic.unread = false;
+      }
+      if (db) db.running = false;
+      renderAll();
+      toast("已模拟新消息：测试未读 · 测试 / 新话题运行中");
+    }
+
+    function setActivePane(index) {
+      if (store.panes.length < 2) return;
+      var next = Math.max(0, Math.min(index, store.panes.length - 1));
+      if (next === ui.activePane) return;
+      ui.activePane = next;
+      var panesEl = document.getElementById("panes");
+      Array.prototype.forEach.call(panesEl.querySelectorAll(".pane"), function (pane) {
+        pane.classList.toggle("is-active-pane", Number(pane.getAttribute("data-pane")) === ui.activePane);
+      });
+      renderTabs();
+      renderStatus();
+    }
+
+    function restartDemo() {
+      store = readStore();
+      rebuildChats();
+      sanitizeStore();
+      ui.view = store.panes.length ? "chat" : "detail";
+      ui.activePane = 0;
+      ui.popout = null;
+      ui.draggingChatId = null;
+      ui.dropSide = null;
+      renderAll();
+      toast("已模拟重启：关闭的 tab 没有回来");
+    }
+
+    function resetDemo() {
+      try { window.localStorage.removeItem(STORAGE_KEY); } catch (error) { /* 忽略 */ }
+      store = freshStore();
+      rebuildChats();
+      sanitizeStore();
+      ui.view = "chat";
+      ui.detailTab = "chats";
+      ui.activePane = 0;
+      ui.popout = null;
+      renderAll();
+      toast("演示已重置");
+    }
+
+    // ---------------- 分屏拖拽 ----------------
+    function setDropHighlight(side) {
+      var layer = document.getElementById("dropLayer");
+      if (!layer) return;
+      Array.prototype.forEach.call(layer.querySelectorAll(".drop-zone"), function (zone) {
+        zone.classList.toggle("is-hot", zone.getAttribute("data-side") === side);
+      });
+    }
+
+    function endDrag() {
+      ui.justDraggedAt = Date.now();
+      ui.draggingChatId = null;
+      ui.dropSide = null;
+      var panesEl = document.getElementById("panes");
+      panesEl.classList.remove("is-dragging");
+      setDropHighlight(null);
+    }
+
+    function bindSplitter(splitter) {
+      splitter.addEventListener("pointerdown", function (event) {
+        event.preventDefault();
+        splitter.setPointerCapture(event.pointerId);
+        var panesEl = document.getElementById("panes");
+        var rect = panesEl.getBoundingClientRect();
+        function move(moveEvent) {
+          var ratio = (moveEvent.clientX - rect.left) / rect.width;
+          ratio = Math.max(0.3, Math.min(0.7, ratio));
+          store.splitRatio = ratio;
+          panesEl.style.gridTemplateColumns = (ratio * 100).toFixed(2) + "% 5px 1fr";
+        }
+        function up() {
+          splitter.removeEventListener("pointermove", move);
+          splitter.removeEventListener("pointerup", up);
+          persist();
+        }
+        splitter.addEventListener("pointermove", move);
+        splitter.addEventListener("pointerup", up);
+      });
+      splitter.addEventListener("dblclick", function () {
+        store.splitRatio = 0.5;
+        document.getElementById("panes").style.gridTemplateColumns = "50% 5px 1fr";
+        persist();
+      });
+    }
+
+    // ---------------- 右键菜单 ----------------
+    function hideTabMenu() {
+      document.getElementById("tabMenu").classList.remove("is-on");
+      ui.menuChatId = null;
+    }
+
+    function showTabMenu(chatId, x, y) {
+      var chat = chatById(chatId);
+      if (!chat) return;
+      var menu = document.getElementById("tabMenu");
+      var canSplit = store.panes.length < 2 && store.panes.indexOf(chatId) < 0;
+      ui.menuChatId = chatId;
+      var colorSwatches = TAB_COLORS.map(function (color) {
+        return '<button type="button" class="color-swatch" data-color="' + color + '" style="background:' + color + '" aria-label="标记颜色"></button>';
+      }).join("");
+      menu.innerHTML =
+        '<button type="button" data-menu="pin">' + iconSvg("pin") + (chat.pinned ? "取消固定" : "固定会话") + "</button>" +
+        '<div class="menu-label">标记颜色</div>' +
+        '<div class="menu-colors">' + colorSwatches +
+        '<button type="button" class="color-clear" data-color="">清除</button></div>' +
+        '<button type="button" data-menu="unread">' + iconSvg("message") + (chat.unread ? "标为已读" : "标为未读") + "</button>" +
+        '<button type="button" data-menu="running">' + iconSvg("cpu") + (chat.running ? "结束运行（演示）" : "设为运行中（演示）") + "</button>" +
+        '<button type="button" data-menu="split"' + (canSplit ? "" : " disabled") + ">" + iconSvg("columns") + "在右侧分屏</button>" +
+        '<button type="button" data-menu="popout">' + iconSvg("external") + "弹出为独立窗口</button>" +
+        '<div class="menu-sep"></div>' +
+        '<button type="button" data-menu="close" class="danger">' + iconSvg("x") + "关闭标签页</button>";
+      menu.classList.add("is-on");
+      menu.style.left = Math.min(x, window.innerWidth - 230) + "px";
+      menu.style.top = Math.min(y, window.innerHeight - 370) + "px";
+    }
+
+    // ---------------- 浮层窗口 ----------------
+    var floatDrag = null;
+
+    function positionFloat() {
+      var win = document.getElementById("floatWindow");
+      var stage = document.querySelector(".stage");
+      var width = win.offsetWidth || 560;
+      win.style.left = Math.max(12, stage.clientWidth - width - 28) + "px";
+      win.style.top = "44px";
+    }
+
+    // ---------------- 绑定 ----------------
+    function bindEvents() {
+      var tabbar = document.getElementById("tabbar");
+      var panesEl = document.getElementById("panes");
+      var detailView = document.getElementById("detailView");
+      var sideChats = document.getElementById("sideChats");
+      var tabMenu = document.getElementById("tabMenu");
+
+      tabbar.addEventListener("click", function (event) {
+        var closeBtn = event.target.closest("[data-close]");
+        if (closeBtn) {
+          event.stopPropagation();
+          closeChat(closeBtn.getAttribute("data-close"));
+          return;
+        }
+        var pinBtn = event.target.closest("[data-pin]");
+        if (pinBtn) {
+          event.stopPropagation();
+          togglePin(pinBtn.getAttribute("data-pin"));
+          return;
+        }
+        var tab = event.target.closest(".tab");
+        if (!tab) return;
+        if (Date.now() - ui.justDraggedAt < 350) return;
+        openChat(tab.getAttribute("data-chat"), true);
+      });
+
+      tabbar.addEventListener("dragstart", function (event) {
+        var tab = event.target.closest(".tab");
+        if (!tab) return;
+        ui.draggingChatId = tab.getAttribute("data-chat");
+        event.dataTransfer.effectAllowed = "move";
+        try { event.dataTransfer.setData("text/plain", ui.draggingChatId); } catch (error) { /* 忽略 */ }
+        panesEl.classList.add("is-dragging");
+        setDropHighlight(null);
+      });
+
+      tabbar.addEventListener("dragend", function () { endDrag(); });
+
+      tabbar.addEventListener("contextmenu", function (event) {
+        var tab = event.target.closest(".tab");
+        if (!tab) return;
+        event.preventDefault();
+        showTabMenu(tab.getAttribute("data-chat"), event.clientX, event.clientY);
+      });
+
+      panesEl.addEventListener("dragover", function (event) {
+        if (!ui.draggingChatId) return;
+        event.preventDefault();
+        var rect = panesEl.getBoundingClientRect();
+        var side = event.clientX < rect.left + rect.width / 2 ? "left" : "right";
+        ui.dropSide = side;
+        setDropHighlight(side);
+      });
+
+      panesEl.addEventListener("dragleave", function (event) {
+        if (!panesEl.contains(event.relatedTarget)) {
+          ui.dropSide = null;
+          setDropHighlight(null);
+        }
+      });
+
+      panesEl.addEventListener("drop", function (event) {
+        event.preventDefault();
+        var side = ui.dropSide;
+        var draggedId = ui.draggingChatId;
+        endDrag();
+        if (!draggedId) return;
+        if (store.panes.length === 1) {
+          if (side === "right") splitChat(draggedId);
+          else toast("把 tab 拖到聊天区的右半区就能分屏");
+        } else {
+          moveToPane(draggedId, side === "left" ? 0 : 1);
+        }
+      });
+
+      panesEl.addEventListener("click", function (event) {
+        var popoutBtn = event.target.closest("[data-popout]");
+        if (popoutBtn) {
+          popoutChat(popoutBtn.getAttribute("data-popout"));
+          return;
+        }
+        var closePaneBtn = event.target.closest("[data-close-pane]");
+        if (closePaneBtn) {
+          closePane(Number(closePaneBtn.getAttribute("data-close-pane")));
+          return;
+        }
+        var pane = event.target.closest(".pane");
+        if (pane) setActivePane(Number(pane.getAttribute("data-pane")));
+        if (event.target.closest("[data-send]")) toast("交互稿：这里不会真的发送消息");
+      });
+
+      detailView.addEventListener("click", function (event) {
+        var detailTab = event.target.closest("[data-dtab]");
+        if (detailTab) {
+          ui.detailTab = detailTab.getAttribute("data-dtab");
+          Array.prototype.forEach.call(detailView.querySelectorAll("[data-dtab]"), function (node) {
+            node.classList.toggle("is-active", node === detailTab);
+          });
+          renderDetail();
+          return;
+        }
+        var openBtn = event.target.closest("[data-open-chat]");
+        if (openBtn) openChat(openBtn.getAttribute("data-open-chat"));
+      });
+
+      sideChats.addEventListener("click", function (event) {
+        var row = event.target.closest("[data-side-chat]");
+        if (row) openChat(row.getAttribute("data-side-chat"), true);
+      });
+
+      tabMenu.addEventListener("click", function (event) {
+        var colorButton = event.target.closest("[data-color]");
+        if (colorButton) {
+          var chosenColor = colorButton.getAttribute("data-color");
+          setChatColor(ui.menuChatId, chosenColor || null);
+          hideTabMenu();
+          return;
+        }
+        var button = event.target.closest("[data-menu]");
+        if (!button || button.disabled) return;
+        var action = button.getAttribute("data-menu");
+        var chatId = ui.menuChatId;
+        hideTabMenu();
+        if (action === "pin") togglePin(chatId);
+        else if (action === "unread") toggleUnread(chatId);
+        else if (action === "running") toggleRunning(chatId);
+        else if (action === "split") splitChat(chatId);
+        else if (action === "popout") popoutChat(chatId);
+        else if (action === "close") closeChat(chatId);
+      });
+
+      document.addEventListener("click", function (event) {
+        if (!tabMenu.contains(event.target)) hideTabMenu();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") hideTabMenu();
+      });
+
+      document.getElementById("btnDetail").addEventListener("click", function () {
+        ui.view = "detail";
+        ui.detailTab = "chats";
+        renderAll();
+      });
+      document.getElementById("btnBackFromDetail").addEventListener("click", function () {
+        ui.view = "chat";
+        renderAll();
+      });
+      document.getElementById("btnNewChat").addEventListener("click", createChat);
+      document.getElementById("closeGuide").addEventListener("click", function () {
+        ui.guideClosed = true;
+        document.getElementById("guide").hidden = true;
+      });
+      document.getElementById("btnRestart").addEventListener("click", restartDemo);
+      document.getElementById("btnIncoming").addEventListener("click", incomingDemo);
+      document.getElementById("btnReset").addEventListener("click", resetDemo);
+      document.getElementById("btnDock").addEventListener("click", dockPopout);
+
+      var floatBar = document.getElementById("floatBar");
+      floatBar.addEventListener("pointerdown", function (event) {
+        if (event.target.closest("button")) return;
+        var win = document.getElementById("floatWindow");
+        floatDrag = { dx: event.clientX - win.offsetLeft, dy: event.clientY - win.offsetTop };
+        floatBar.setPointerCapture(event.pointerId);
+      });
+      floatBar.addEventListener("pointermove", function (event) {
+        if (!floatDrag) return;
+        var win = document.getElementById("floatWindow");
+        var stage = document.querySelector(".stage");
+        win.style.left = Math.max(0, Math.min(stage.clientWidth - win.offsetWidth, event.clientX - floatDrag.dx)) + "px";
+        win.style.top = Math.max(0, Math.min(stage.clientHeight - win.offsetHeight, event.clientY - floatDrag.dy)) + "px";
+      });
+      floatBar.addEventListener("pointerup", function () { floatDrag = null; });
+    }
+
+    // ---------------- 启动 ----------------
+    rebuildChats();
+    sanitizeStore();
+    ui.view = store.panes.length ? "chat" : "detail";
+    bindEvents();
+    renderAll();
+  })();
+</script>
+</body>
+</html>

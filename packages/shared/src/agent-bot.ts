@@ -10,6 +10,38 @@ export const AGENT_BOT_ASK_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** 同一条群消息根下允许的最大接龙次数，超过后暂停，等用户再发言。 */
 export const AGENT_BOT_GROUP_HANDOFF_LIMIT = 4;
 
+/** 记忆整理（Tidy-up）的节奏；Bot 记录上为 null 时表示跟随全局。 */
+export const AGENT_BOT_EVOLUTION_FREQUENCIES = [
+  "hourly",
+  "sixHours",
+  "daily",
+  "weekly",
+  "monthly",
+] as const;
+export const agentBotEvolutionFrequencySchema = z.enum(AGENT_BOT_EVOLUTION_FREQUENCIES);
+export type AgentBotEvolutionFrequency = z.infer<typeof agentBotEvolutionFrequencySchema>;
+
+/** 记忆卡要的全部事实（docs/agent-bot-design.md §8.6）。 */
+export const agentBotMemoryStateSchema = z
+  .object({
+    /** 记忆目录（Bot 主目录下的 memory\），「打开记忆文件夹」用它。 */
+    memoryDir: z.string().min(1),
+    /** 记忆行数（不含标题与注释）。 */
+    count: z.number().int().nonnegative(),
+    /** 索引文件的最近更新时间；文件还没建出来时为 null。 */
+    updatedAt: z.number().nullable(),
+    /** 记忆行，最新在前；调用方自己决定展示几条。 */
+    lines: z.array(z.string()),
+    /** 连续失败后整理已自动暂停；「立即进化」可恢复。 */
+    paused: z.boolean(),
+    /** 最近一次整理失败的原因；没有为 null。 */
+    lastError: z.string().nullable(),
+    /** 最近一次整理完成的时间；从未整理过为 null。 */
+    lastTidyAt: z.number().nullable(),
+  })
+  .strict();
+export type AgentBotMemoryState = z.infer<typeof agentBotMemoryStateSchema>;
+
 /** ask 的最大投递次数（含首次）；应用重启后重新投递时累加。 */
 export const AGENT_BOT_ASK_MAX_DELIVERIES = 3;
 
@@ -96,6 +128,10 @@ export const agentBotRecordSchema = z
     skills: z.array(z.string()),
     /** 该 bot 专属的 MCP 服务器；旧记录没有此字段，缺省为空。 */
     mcpServers: z.array(agentBotMcpServerSchema).default([]),
+    /** 记忆自动进化：true / false 是这个 Bot 单独的设置，null（含旧记录缺省）表示跟随全局开关。 */
+    autoMemoryEvolution: z.boolean().nullable().default(null),
+    /** 进化频率（多久整理一次记忆）；null（含旧记录缺省）表示跟随全局频率。 */
+    evolutionFrequency: agentBotEvolutionFrequencySchema.nullable().default(null),
     /** 绑定的 workspace；不绑定时会话在 bot home 目录运行。 */
     workspacePath: z.string().nullable(),
     workspaceIdentity: z.string().nullable(),
@@ -123,6 +159,18 @@ export type AgentBotListItem = z.infer<typeof agentBotListItemSchema>;
 export const agentBotChatKindSchema = z.enum(["home", "normal", "group"]);
 export type AgentBotChatKind = z.infer<typeof agentBotChatKindSchema>;
 
+/** 会话颜色标记的六色板；六色之外的色值不落记录。 */
+export const AGENT_BOT_CHAT_COLORS = [
+  "#e5605b",
+  "#e0a83c",
+  "#46c779",
+  "#4c8dff",
+  "#a78bfa",
+  "#22d3ee",
+] as const;
+export const agentBotChatColorSchema = z.enum(AGENT_BOT_CHAT_COLORS);
+export type AgentBotChatColor = z.infer<typeof agentBotChatColorSchema>;
+
 export const agentBotChatRecordSchema = z
   .object({
     id: z.string().min(1),
@@ -140,6 +188,8 @@ export const agentBotChatRecordSchema = z
     archived: z.boolean(),
     pinned: z.boolean(),
     unread: z.boolean(),
+    /** 用户给会话标的颜色；null 表示未标记（存量记录没有此字段时按未标记处理）。 */
+    color: agentBotChatColorSchema.nullable().default(null),
     createdAt: z.number(),
     updatedAt: z.number(),
   })
@@ -219,8 +269,8 @@ export const agentBotGroupMessageSchema = z
     threadId: z.string().default(AGENT_BOT_HOME_THREAD_ID),
     /** 关联的投递 ask；工作中的占位消息据此结算，普通消息为 null。 */
     askId: z.string().nullable().default(null),
-    /** 生命周期：working=已派发待回答；failed=未能给出回答；历史消息缺省 done。 */
-    status: z.enum(["working", "done", "failed"]).default("done"),
+    /** 生命周期：working=已派发待回答；failed=未能给出回答；cancelled=被用户停止；历史消息缺省 done。 */
+    status: z.enum(["working", "done", "failed", "cancelled"]).default("done"),
     /** 这条根消息下到本条为止的接龙次数。 */
     handoffs: z.number().int().nonnegative(),
     author: agentBotGroupAuthorSchema,
@@ -307,6 +357,14 @@ export const agentBotSettingsSchema = z
     enabled: z.boolean(),
     /** 新建 Bot 表单里预选的后端。 */
     defaultBackend: agentBotBackendSchema,
+    /** 记忆自动进化的全局默认开关；单个 Bot 没有单独设置时沿用。 */
+    autoMemoryEvolution: z.boolean().default(false),
+    /** 进化频率的全局默认值。 */
+    evolutionFrequency: agentBotEvolutionFrequencySchema.default("daily"),
+    /** 自动记与整理记忆时调用的模型；null（含旧设置缺省）表示跟随应用当前选中的模型。 */
+    evolutionModelSelection: modelSelectionSchema.nullable().default(null),
+    /** 自动记与整理记忆时的思考程度；null（含旧设置缺省）表示用该模型的最低档。 */
+    evolutionThoughtLevel: z.string().nullable().default(null),
   })
   .strict();
 export type AgentBotSettings = z.infer<typeof agentBotSettingsSchema>;
@@ -335,6 +393,10 @@ export const agentBotSaveInputSchema = z
     thoughtLevel: z.string().nullable().optional(),
     skills: z.array(z.string()).optional(),
     mcpServers: z.array(agentBotMcpServerSchema).optional(),
+    /** 记忆自动进化：true / false 单独设置，null 表示跟随全局开关；不传则不改现有值。 */
+    autoMemoryEvolution: z.boolean().nullable().optional(),
+    /** 进化频率：单独设置，null 表示跟随全局；不传则不改现有值。 */
+    evolutionFrequency: agentBotEvolutionFrequencySchema.nullable().optional(),
     workspacePath: z.string().nullable().optional(),
     workspaceIdentity: z.string().nullable().optional(),
     /** 使命，写入 SOUL.md 的第一段。 */

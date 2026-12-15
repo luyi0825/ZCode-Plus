@@ -10,13 +10,15 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
-import { GripHorizontal, LoaderCircle } from "lucide-react";
+import { GripHorizontal, LoaderCircle, Minimize2 } from "lucide-react";
 import { TID_APP_HEADER } from "@zcode/shared/test-ids";
 // 保活：workspace tab 真正关闭时，按 workspaceKey 回收 side pane terminal 的常驻 PTY/xterm。
 // 对称下侧 Terminal.tsx 的 openWorkspaceKeys 回收。
 import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSessionRegistry.js";
 import { V4ChatPane } from "@/v4/V4ChatPane.js";
 import { V4WorkspaceChatArea } from "@/v4/V4WorkspaceChatArea.js";
+import { useAgentBotStore } from "@/agent-bot/agentBotStore.js";
+import { isTaskPopoutWindow } from "@/root/taskPopoutWindow.js";
 import { V4SplitPaneEntryProvider } from "@/v4/splitPaneEntryContext.js";
 import {
   readFloatingAnchorPreference,
@@ -2528,6 +2530,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenAgentBotDetail={handleOpenAgentBotDetail}
       onOpenAgentBotGroup={handleOpenAgentBotGroup}
       onOpenAgentBotSettings={handleOpenAgentBotSettings}
+      agentBotActiveGroupId={workspaceMainView === "agent-bot-group" ? agentBotGroupId : null}
+      // 只有主区正在显示某个工作区的会话时才让侧栏亮对应的 Bot 行；别的视图下传 null。
+      agentBotActiveWorkspaceKey={workspaceMainView === "chat" ? workspaceKey : null}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2616,6 +2621,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           key={`${agentBotGroupId ?? "none"}:${agentBotGroupThreadId ?? "home"}`}
           groupId={agentBotGroupId ?? ""}
           threadId={agentBotGroupThreadId}
+          // 群聊视图自带页头，不套 WorkspaceHeader；侧栏收起时由它自己按同一规则让出左上角浮层。
+          leadingInsetClassName={resolveTopOverlayLeadingPaddingClass({
+            isSidebarVisible,
+            isMacDesktop,
+            isMacFullscreen,
+            hasUpdateReady: hasUpdateStatusButton,
+          })}
           onOpenManage={handleOpenAgentBotManage}
           onOpenDetail={handleOpenAgentBotDetail}
           onOpenGroup={handleOpenAgentBotGroup}
@@ -2673,6 +2685,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     />
   );
   const chatAreaClassName = agentBotTabBarVisible ? "min-h-0 flex-1" : "h-full";
+  // 全屏页挂在外框这一层，盖住整个页面；切到别的视图（tab 条不再可见）时状态保留、覆盖层不渲染。
+  const agentBotFullscreenChat = useAgentBotStore((state) => state.fullscreenChat);
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
   // 同一 Shell 持有查看与手机导航，只替换布局内容；真实 Home/后台仍立即撤销查看。
@@ -3589,6 +3603,59 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           （session-scheduled-send.md），避免沿 pane 链逐层穿 props。 */}
       <ScheduleFeedbackContext.Provider value={scheduleFeedbackApi}>
         {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+        {agentBotFullscreenChat && agentBotTabBarVisible ? (
+          // 全屏页：挂在外框这一层，盖住整个页面（左侧栏、tab 条、分屏），退出即回到原视图。
+          <div className="absolute inset-0 z-40 flex min-h-0 flex-col bg-background">
+            {/* 顶栏与桌面各主区页面同高、可拖动窗口；mac 上给左上角红绿灯让位，
+                「退出全屏」放左侧，避开 Windows/Linux 右上角的原生窗控。 */}
+            <div
+              className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-3 pl-3 [app-region:drag]"
+              style={
+                isMacDesktop && !isMacFullscreen && Number.isFinite(macWindowControlsLeftPaddingPx)
+                  ? { paddingLeft: `${Math.round(macWindowControlsLeftPaddingPx)}px` }
+                  : undefined
+              }
+            >
+              {isTaskPopoutWindow() ? null : (
+                <button
+                  type="button"
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 [app-region:no-drag]"
+                  data-testid="agent-bot-fullscreen-exit"
+                  onClick={() => useAgentBotStore.getState().setFullscreenChat(null)}
+                >
+                  <Minimize2 className="size-3.5" aria-hidden="true" />
+                  {intl.formatMessage({ id: "agentBot.tab.fullscreenClose" })}
+                </button>
+              )}
+              <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
+                {agentBotFullscreenChat.title}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1">
+              <V4ChatPane
+                paneId="agent-bot-fullscreen"
+                allowEscapeStopOutsidePane
+                readOnly={Boolean(workspaceReadOnlyReason)}
+                readOnlyReason={workspaceReadOnlyReason}
+                workspacePath={agentBotFullscreenChat.workspacePath}
+                workspaceIdentity={agentBotFullscreenChat.workspaceIdentity ?? undefined}
+                isDesktop={isDesktop === true}
+                compactForRemoteControl={false}
+                sessionId={agentBotFullscreenChat.taskId}
+                onSessionCreated={handleV4SessionCreated}
+                onSessionDeleted={handleV4SessionDeleted}
+                onOpenBrowserUrl={handleOpenBrowserUrl}
+                onOpenAutomationsMain={handleOpenAutomations}
+                onOpenCodeViewer={handleOpenCodeViewer}
+                onOpenFileLink={handleOpenMarkdownFileLink}
+                onOpenBackgroundBash={handleOpenBackgroundBash}
+                onOpenSubagentSession={handleOpenSubagentSession}
+                onOpenSubagentDirectory={handleOpenSubagentDirectory}
+                onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
+              />
+            </div>
+          </div>
+        ) : null}
       </ScheduleFeedbackContext.Provider>
     </DesktopWindowFrame>
   );

@@ -602,6 +602,10 @@ export const TID_CHAT_ACP_THOUGHT_SELECT_TRIGGER = "chat-acp-thought-select-trig
 export const TID_CHAT_ACP_THOUGHT_SELECT_ITEM = "chat-acp-thought-select-item";
 /** 聊天工具栏 context 消耗按钮 */
 export const TID_CHAT_CONTEXT_USAGE_TRIGGER = "chat-context-usage-trigger";
+/** context 面板手动压缩入口：可选的摘要要求输入框 */
+export const TID_CHAT_CONTEXT_COMPACT_REQUEST_INPUT = "chat-context-compact-request-input";
+/** context 面板手动压缩入口：压缩按钮 */
+export const TID_CHAT_CONTEXT_COMPACT_BUTTON = "chat-context-compact-button";
 /** 思考块折叠触发按钮 */
 export const TID_CHAT_REASONING_TRIGGER = "chat-reasoning-trigger";
 /** 思考块折叠内容容器 */
@@ -1038,5 +1042,13 @@ export const TID_AGENT_BOT_CHAT_TAB_BAR = "agent-bot-chat-tab-bar";
 export const TID_SETTINGS_AGENT_BOT = "settings-agent-bot";
 /** 设置页「Bot」分区的功能总开关 */
 export const TID_SETTINGS_AGENT_BOT_ENABLED = "settings-agent-bot-enabled";
+/** 设置页「Bot」分区的记忆自动进化开关（全局默认值） */
+export const TID_SETTINGS_AGENT_BOT_MEMORY_EVOLUTION = "settings-agent-bot-memory-evolution";
+/** 设置页「Bot」分区的进化频率（全局默认值） */
+export const TID_SETTINGS_AGENT_BOT_FREQUENCY = "settings-agent-bot-frequency";
+/** 设置页「Bot」分区的进化模型（全局默认值） */
+export const TID_SETTINGS_AGENT_BOT_EVOLUTION_MODEL = "settings-agent-bot-evolution-model";
+/** 设置页「Bot」分区的进化思考程度（全局默认值） */
+export const TID_SETTINGS_AGENT_BOT_EVOLUTION_THOUGHT = "settings-agent-bot-evolution-thought";
 /** 设置页「Bot」分区的数据目录（只读） */
 export const TID_SETTINGS_AGENT_BOT_DATA_DIR = "settings-agent-bot-data-dir";

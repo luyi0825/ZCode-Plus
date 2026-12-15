@@ -1917,6 +1917,7 @@ const ruRU: Record<string, string> = {
   "genUi.submit": "Отправить изменения дизайна",
   "genUi.from": "Из интерактивного вида {name}",
   "pluginUi.fromPlugin": "Из плагина {name}",
+  "acpClient.from": "Из клиента ACP",
   "pluginUi.followUp.title": "Плагин хочет отправить сообщение от вашего имени",
   "pluginUi.followUp.description": "Из плагина {name}. Перед отправкой его можно изменить.",
   "pluginUi.followUp.send": "Отправить",
@@ -4193,7 +4194,7 @@ const ruRU: Record<string, string> = {
   "settings.acp.title": "Агенты",
   "settings.acp.toggleAria": "Включить или отключить {name}",
   "settings.acp.description":
-    "Регистрируйте внешних ACP-агентов как бэкенды сессий. Встроенные агенты доступны только для чтения; пользовательские агенты запускают настроенную вами локальную команду.",
+    "Регистрируйте внешних ACP-агентов. Встроенные агенты доступны только для чтения; пользовательские агенты запускают настроенную вами локальную команду.",
   "settings.acp.promptOptimization.title": "Улучшение запросов",
   "settings.acp.promptOptimization.description":
     "Модель для «Улучшить запрос» в поле ввода; если не задана, используется модель текущего диалога.",
@@ -4214,9 +4215,9 @@ const ruRU: Record<string, string> = {
     "Уровень мышления для новых сессий; если не выбран — значения по умолчанию.",
   "settings.acp.defaultModelInherit": "Как в недавних",
   "settings.acp.commit.group": "Генерация сообщений коммитов",
-  "settings.acp.commit.backendLabel": "Бэкенд генерации",
+  "settings.acp.commit.backendLabel": "Агент для генерации",
   "settings.acp.commit.backendHint":
-    "Бэкенд для генерации сообщений коммитов; «ZCode нативный» следует текущей модели сессии, а при выборе ACP-бэкенда можно также указать его модель и уровень мышления.",
+    "Агент для генерации сообщений коммитов; «ZCode нативный» следует текущей модели сессии, а при выборе ACP-агента можно также указать его модель и уровень мышления.",
   "settings.acp.commit.detailLabel": "Степень детализации",
   "settings.acp.commit.detailHint":
     "Управляет подробностью создаваемых сообщений: «кратко» — только строка заголовка; «стандарт» — с коротким телом; «подробно» — с телом в виде списка.",
@@ -6594,6 +6595,7 @@ const ruRU: Record<string, string> = {
   "chat.contextUsage.breakdown.mcpTools": "Инструменты MCP",
   "chat.contextUsage.compress": "Сжать",
   "chat.contextUsage.compressDescription": "Отправьте {command}, чтобы сжать текущий контекст",
+  "chat.contextUsage.compressRequestPlaceholder": "Необязательно: что сохранить",
   "tokenDebug.open": "Открыть отладку токенов",
   "tokenDebug.column.tps": "TPS (токенов/с)",
   "tokenDebug.tpsDescription":
@@ -6713,10 +6715,10 @@ const ruRU: Record<string, string> = {
   "chat.modelSwitch.contextWindowGuard.stillTooLarge":
     "После сжатия контекст этого диалога всё ещё больше доступного контекста целевой модели с учётом резерва на максимальный вывод. Переключение модели отменено.",
   "chat.toolbar.mode.label": "Сменить режим",
-  "chat.toolbar.agentBackend.label": "Выбрать бэкенд агента",
+  "chat.toolbar.agentBackend.label": "Выбрать агента",
   "chat.toolbar.agentBackend.native": "Нативный ZCode",
   "chat.toolbar.agentBackend.sessionTooltip":
-    "Бэкенд сессии выбран при создании и не может быть переключён",
+    "Агент выбран при создании сессии и не может быть переключён",
   "chat.toolbar.acpModel.label": "Модель ACP",
   "chat.toolbar.acpModel.default": "Модель агента по умолчанию",
   "chat.toolbar.acpModel.loading": "Загрузка моделей…",

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "out/acp-bridge",
+    "rootDir": "src/acp-bridge",
+    "lib": ["es2025", "dom"],
+    "types": ["node", "electron"]
+  },
+  "include": ["src/acp-bridge"],
+  "exclude": ["src/acp-bridge/**/*.test.ts"],
+  "references": [{ "path": "../shared" }, { "path": "../services" }]
+}

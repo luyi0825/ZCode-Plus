@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentBotChatKind, AgentBotChatRecord, AgentBotRecord } from "@zcode/shared";
+import type { AgentBotChatColor, AgentBotChatKind, AgentBotChatRecord, AgentBotMemoryState, AgentBotRecord } from "@zcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { IAgentBotChatService } from "./chatContract.js";
+import type { MemoryEvolution } from "./memoryEvolution.js";
+import { resolveEvolution } from "./memoryEvolution.js";
 import type { AgentBotStore } from "./store.js";
 import type { AgentBotWake } from "./wake.js";
 
@@ -11,6 +13,8 @@ export const HOME_CHAT_ID = "home";
 export interface AgentBotChatSessionPort {
   findByTaskId(taskId: string): Promise<AgentBotChatRecord | null>;
   readChat(botId: string, chatId: string): Promise<AgentBotChatRecord>;
+  /** 会话里一轮开始或结束时调用：刷新该会话的活动时间（updatedAt）。 */
+  markActivity(botId: string, chatId: string): Promise<void>;
   /** 目标会话还没有 task 时先创建；已有会话先确认它的模型选择可用。 */
   ensureChatSession(bot: AgentBotRecord, chat: AgentBotChatRecord): Promise<AgentBotChatRecord>;
   /** 成员入群时为它在群里登记一条会话。 */
@@ -31,12 +35,15 @@ export interface AgentBotChatSessionPort {
 export interface AgentBotChatServiceOptions {
   store: AgentBotStore;
   wake: AgentBotWake;
+  /** 记忆自动进化：轮末提取、整理与记忆卡的事实都从这里来。 */
+  memory: MemoryEvolution;
   readBot(botId: string): Promise<AgentBotRecord>;
   requireEnabled(): Promise<void>;
   changed(): Promise<void>;
   logger: ServiceLogger;
 }
 
+/** 登记一条 chat 记录；会话要到第一次打开或被唤醒时才创建。 */
 /** 登记一条 chat 记录；会话要到第一次打开或被唤醒时才创建。 */
 export async function insertChatRecord(
   store: AgentBotStore,
@@ -64,6 +71,7 @@ export async function insertChatRecord(
     archived: false,
     pinned: false,
     unread: fields.unread,
+    color: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -87,12 +95,20 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
   async function patchChat(
     botId: string,
     chatId: string,
-    patch: Partial<Pick<AgentBotChatRecord, "title" | "archived" | "pinned" | "unread">>,
+    patch: Partial<Pick<AgentBotChatRecord, "title" | "archived" | "pinned" | "unread" | "color">>,
   ): Promise<void> {
+    // 这里改的都是整理性字段，不动 updatedAt：它是活动时间，只在一轮开始/结束时刷新（markActivity），
+    // 否则点开一下会话就显示「此刻」（docs/agent-bot-design.md §8.2）。
     await options.store.updateChats(botId, (chats) =>
-      chats.map((chat) =>
-        chat.id === chatId ? { ...chat, ...patch, updatedAt: Date.now() } : chat,
-      ),
+      chats.map((chat) => (chat.id === chatId ? { ...chat, ...patch } : chat)),
+    );
+    await options.changed();
+  }
+
+  /** 一轮开始或结束时刷新会话的活动时间；侧栏子条目的相对时间只认它。 */
+  async function markActivity(botId: string, chatId: string): Promise<void> {
+    await options.store.updateChats(botId, (chats) =>
+      chats.map((chat) => (chat.id === chatId ? { ...chat, updatedAt: Date.now() } : chat)),
     );
     await options.changed();
   }
@@ -130,6 +146,8 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
             : item,
         ),
       );
+      // taskId 是 tab 条判断「运行中」的锚点：写回后必须广播快照，否则本窗口的会话记录一直没有 taskId。
+      await options.changed();
       return {
         chat: chats.find((item) => item.id === chat.id) ?? { ...fresh, taskId },
         created: true,
@@ -160,6 +178,7 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
   const sessions: AgentBotChatSessionPort = {
     findByTaskId,
     readChat,
+    markActivity,
     async ensureChatSession(bot, chat) {
       return (await ensureChatSession(bot, chat)).chat;
     },
@@ -178,7 +197,12 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
       const [bot, chat] = await Promise.all([options.readBot(botId), readChat(botId, chatId)]);
       await patchChat(botId, chatId, { unread: false });
       // 只创建会话，不发开场消息：人格与规则由 harness 从 bot home 的 AGENTS.md 读入。
-      return (await ensureChatSession(bot, chat)).chat;
+      const ensured = await ensureChatSession(bot, chat);
+      // 打开过就转成常驻观测：之后用户发起的每一轮都会进记忆进化。
+      if (ensured.chat.taskId) {
+        options.wake.watchSession({ bot, chat: ensured.chat });
+      }
+      return ensured.chat;
     },
 
     createChat: (botId, title) =>
@@ -198,6 +222,11 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
 
     setPinned: (botId, chatId, pinned) => patchChat(botId, chatId, { pinned }),
 
+    setChatUnread: (botId, chatId, unread) => patchChat(botId, chatId, { unread }),
+
+    setColor: (botId, chatId, color: AgentBotChatColor | null) =>
+      patchChat(botId, chatId, { color }),
+
     async markAllRead(botId) {
       await options.store.updateChats(botId, (chats) =>
         chats.map((chat) => (chat.unread ? { ...chat, unread: false } : chat)),
@@ -212,15 +241,30 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
         .filter((chat) => !chat.archived)
         .sort((left, right) => right.updatedAt - left.updatedAt)[0];
       if (!target) return;
+      // 标未读是整理动作，不改活动时间（与 patchChat 同口径）。
       await options.store.updateChats(botId, (items) =>
-        items.map((item) =>
-          item.id === target.id ? { ...item, unread: true, updatedAt: Date.now() } : item,
-        ),
+        items.map((item) => (item.id === target.id ? { ...item, unread: true } : item)),
       );
       await options.changed();
     },
 
     findByTaskId,
+
+    memoryState: async (botId): Promise<AgentBotMemoryState> => {
+      await options.readBot(botId);
+      return options.memory.memoryState(botId);
+    },
+
+    evolveMemoryNow: async (botId) => {
+      const bot = await options.readBot(botId);
+      await options.requireEnabled();
+      const settings = await options.store.readSettings();
+      // 与界面置灰同一条规则：进化没开的 Bot 没有可整理的东西。
+      if (!resolveEvolution(bot, settings).enabled) {
+        throw new Error("这台 Bot 的记忆自动进化没有开启");
+      }
+      await options.memory.tidyUp(bot, settings, true);
+    },
   };
 
   return { service, sessions };

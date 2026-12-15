@@ -150,6 +150,31 @@ export function createAgentBotMailService(options: AgentBotMailServiceOptions): 
     await notifySender(ask, result.text);
   }
 
+  /** 真正打断会话里正在跑的那一轮；打断失败不阻断取消流程。 */
+  async function stopChatTurn(ask: AgentBotAskRecord): Promise<void> {
+    const bot = await options.readBot(ask.toBotId);
+    if (!bot) return;
+    try {
+      const chat = await options.sessions.readChat(ask.toBotId, ask.chatId);
+      await options.wake.stopTurn({ bot, chat });
+    } catch (error) {
+      options.logger.warn(ask.id, "agent-bot 打断会话生成失败", { error: errorMessage(error) });
+    }
+  }
+
+  /** 群聊里被停止的这一轮：占位消息原地转为「已停止」，不再等它跑完。 */
+  async function stopGroupPlaceholder(ask: AgentBotAskRecord): Promise<void> {
+    if (ask.from.kind !== "group") return;
+    const messages = await options.store.readGroupMessages(ask.from.groupId);
+    const placeholder = messages.find(
+      (message) => message.askId === ask.id && message.status === "working",
+    );
+    if (!placeholder) return;
+    await options.store.updateGroupMessage(ask.from.groupId, placeholder.sequence, {
+      status: "cancelled",
+    });
+  }
+
   async function notifySender(ask: AgentBotAskRecord, text: string): Promise<void> {
     // 用户发起的邮件没有回信去处，结果直接在目标会话里看。
     if (ask.from.kind === "user") return;
@@ -385,8 +410,15 @@ export function createAgentBotMailService(options: AgentBotMailServiceOptions): 
     },
 
     async cancelAsk(askId) {
+      const ask = (await options.store.readAsks()).find((item) => item.id === askId);
+      if (!ask) return;
+      // 先标记取消：之后到达的终态就再也改不动它；ask 已结算时这一步是空操作。
+      await patchAsk(askId, "cancelled");
       stopDelivering(askId);
-      if (await patchAsk(askId, "cancelled")) await options.changed();
+      // 取消只停跟踪；会话里那一轮要真正停下来得打断生成，否则它会一直跑完。
+      await stopChatTurn(ask);
+      await stopGroupPlaceholder(ask);
+      await options.changed();
     },
 
     async markRead(botId, mailIds) {

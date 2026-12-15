@@ -109,7 +109,7 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     groupId: "agentCapabilities",
   },
   // Agent Bot（docs/agent-bot-design.md §8.3.1）：紧随「子智能体」、与它同级；
-  // Bot 的全局设置（总开关、新 Bot 默认后端、数据目录）全部在这一页。
+  // Bot 的全局设置（总开关、记忆自动进化、新建 Bot 使用的智能体、数据目录）全部在这一页。
   {
     id: "agentBot",
     icon: BotMessageSquare,

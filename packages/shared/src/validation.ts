@@ -124,6 +124,12 @@ export function formatZodError(error: z.ZodError): string {
 
 export const nonEmptyStringSchema = z.string().trim().min(1);
 export const stringArraySchema = z.array(z.string());
+/** 桌面端「在独立窗口打开会话」的入参（Renderer → Main 边界校验）。 */
+export const openTaskWindowInputSchema = z.object({
+  workspacePath: nonEmptyStringSchema,
+  workspaceIdentity: nonEmptyStringSchema.optional(),
+  taskId: nonEmptyStringSchema,
+});
 // Task04B：topic physical-frame 计量器按 bridge/recovery id 的协议最大长度计算
 // mobile relay 外壳；不在不可信 payload 入口机械限长，1MiB 上限就只是估算。
 const webRemoteControlTransportIdSchema = nonEmptyStringSchema
@@ -859,6 +865,12 @@ export const hostDetachServicePortMessageSchema = z.object({
   attachmentId: nonEmptyStringSchema,
 });
 
+/** main → host：外部 ACP 客户端入口的转发端口（docs/acp-agent-entry.md §3.3）。 */
+export const hostAttachAcpBridgePortMessageSchema = z.object({
+  type: z.literal("attach-acp-bridge-port"),
+  attachmentId: nonEmptyStringSchema,
+});
+
 export const hostDisposeMessageSchema = z.object({
   type: z.literal("dispose"),
 });
@@ -1199,6 +1211,7 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   hostAttachServicePortMessageSchema,
   hostDetachServicePortMessageSchema,
+  hostAttachAcpBridgePortMessageSchema,
   hostDisposeMessageSchema,
   hostBroadcastEnvelopeSchema,
   hostBroadcastClaimResultMessageSchema,

@@ -101,6 +101,10 @@
     "./acp": {
       "types": "./dist/acp/index.d.ts",
       "import": "./dist/acp/index.js"
+    },
+    "./acp-entry": {
+      "types": "./dist/acp-entry/index.d.ts",
+      "import": "./dist/acp-entry/index.js"
     }
   },
   "scripts": {

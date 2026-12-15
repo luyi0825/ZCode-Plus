@@ -437,6 +437,8 @@ export interface SessionPaneProps {
   telemetryVisible?: boolean;
   /** 关闭本窗格（仅非 primary pane 下发；关 pane ≠ 停 session）。 */
   onClosePane?: () => void;
+  /** 分屏 pane 的展示标题（Bot 会话名等）；缺省用会话 meta 标题。 */
+  paneTitleOverride?: string;
   /** 跨 workspace pane 的归属徽标（pane workspace ≠ shell 当前 workspace 时下发）。 */
   workspaceBadge?: PaneWorkspaceBadge;
   /**
@@ -685,6 +687,7 @@ export function SessionPane({
   allowEscapeStopOutsidePane = false,
   telemetryVisible = true,
   onClosePane,
+  paneTitleOverride,
   workspaceBadge,
   draftComposerHeader,
   onDropTargetControllerChange,
@@ -3799,7 +3802,10 @@ export function SessionPane({
           type = "compact";
           // 旧命令丢掉 Composer 选择，摘要因此沿用旧会话模型；固定本次提交，后续改选不回写。
           if (!submission?.modelSelection) return false;
-          payload = { modelSelection: submission.modelSelection };
+          payload = {
+            modelSelection: submission.modelSelection,
+            ...(command.instructions ? { instructions: command.instructions } : {}),
+          };
           break;
         case "sendGoalCommand":
           type = "sendGoalCommand";
@@ -6903,7 +6909,7 @@ export function SessionPane({
           </div>
         ) : null}
         <ConversationHeader
-          title={snapshot?.meta.title ?? ""}
+          title={paneTitleOverride ?? snapshot?.meta.title ?? ""}
           onClosePane={onClosePane}
           workspaceBadge={workspaceBadge}
         />

@@ -67,6 +67,8 @@ export interface PaneBinding {
   readonly workspaceScope: PaneWorkspaceScope;
   /** 绑定的 CLI session；null = draft（空 pane 动线：首发 createSession 后原地绑定）。 */
   readonly sessionId: string | null;
+  /** pane chrome 展示标题（Bot 会话名等）；不参与绑定身份与恢复校验。 */
+  readonly title?: string;
   /** 只读 pane 不渲染 composer/input；当前用于 subagent 行内侧开的 child session。 */
   readonly readOnly?: boolean;
   /**

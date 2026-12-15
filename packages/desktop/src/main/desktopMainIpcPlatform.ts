@@ -8,6 +8,7 @@ import {
   formatZodError,
   localeSchema,
   nonEmptyStringSchema,
+  openTaskWindowInputSchema,
   PlatformChannels,
   rendererLogPayloadSchema,
   stringArraySchema,
@@ -21,6 +22,7 @@ import {
   type SaveCliMcpToUserDirectoryRequest,
   type CreateTempTextAttachmentRequest,
   type MaterializeWorkflowArtifactFileRequest,
+  type OpenTaskWindowInput,
   type UpdateStatePayload,
   type WebRemoteControlWorkspaceTarget,
   type WindowControlsOverlayReadyPayload,
@@ -98,6 +100,8 @@ export function registerPlatformIpcHandlers(options: {
   syncTaskRealtimeWorkspaceKeys: (windowId: number, workspaceKeys: Iterable<string>) => void;
   getUpdateState: () => UpdateStatePayload;
   openUpdateStatusWindow: () => void;
+  /** 在新的独立窗口里打开一个已有会话；入参已校验。 */
+  openTaskWindow: (input: OpenTaskWindowInput) => void;
   syncWebRemoteControlWorkspaces: (
     windowId: number,
     workspaces: WebRemoteControlWorkspaceTarget[],
@@ -423,7 +427,9 @@ export function registerPlatformIpcHandlers(options: {
   ipcMain.handle(PlatformChannels.OpenUpdateStatusWindow, () => {
     options.openUpdateStatusWindow();
   });
-  ipcMain.handle(PlatformChannels.GetAutoUpdatePreferences, () =>
+  ipcMain.handle(PlatformChannels.OpenTaskWindow, (_event, input: unknown) => {
+    options.openTaskWindow(openTaskWindowInputSchema.parse(input));
+  });  ipcMain.handle(PlatformChannels.GetAutoUpdatePreferences, () =>
     options.getAutoUpdatePreferences(),
   );
   ipcMain.handle(

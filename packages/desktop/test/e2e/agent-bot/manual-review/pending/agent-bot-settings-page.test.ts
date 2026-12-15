@@ -3,6 +3,7 @@ import {
   TID_SETTINGS_AGENT_BOT,
   TID_SETTINGS_AGENT_BOT_DATA_DIR,
   TID_SETTINGS_AGENT_BOT_ENABLED,
+  TID_SETTINGS_AGENT_BOT_MEMORY_EVOLUTION,
   TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
@@ -19,7 +20,7 @@ import { sel } from "#e2e/helpers/selectors";
 import { prepareV4ConversationE2E } from "#e2e/helpers/v4-conversation";
 
 // 设置页「Bot」分区（docs/agent-bot-design.md §8.3.1）：
-// 位于「Agent 能力」组、紧随「子智能体」，页面承载功能总开关、新 Bot 默认后端与数据目录（只读）。
+// 位于「Agent 能力」组、紧随「子智能体」，页面承载功能总开关、记忆自动进化开关、进化模型、进化思考程度、进化频率、新建 Bot 使用的智能体与数据目录（只读）。
 describe("设置页 Agent Bot 分区", () => {
   after(async () => {
     await clearAppData();
@@ -57,8 +58,9 @@ describe("设置页 Agent Bot 分区", () => {
     });
     const content = $(sel(TID_SETTINGS_AGENT_BOT));
     await content.waitForDisplayed({ timeout: 15000 });
-    // 三项内容：功能总开关、数据目录（只读）。默认后端是下拉框，随服务端的后端选项渲染，这里不断言。
+    // 三项内容：功能总开关、记忆自动进化开关、数据目录（只读）。进化模型、进化思考程度、进化频率与新建 Bot 使用的智能体是下拉框，这里不断言。
     expect(await content.$(sel(TID_SETTINGS_AGENT_BOT_ENABLED)).isDisplayed()).toBe(true);
+    expect(await content.$(sel(TID_SETTINGS_AGENT_BOT_MEMORY_EVOLUTION)).isDisplayed()).toBe(true);
     expect(await content.$(sel(TID_SETTINGS_AGENT_BOT_DATA_DIR)).isExisting()).toBe(true);
     await browser.saveScreenshot(
       join(process.env.ZCODE_E2E_ARTIFACT_DIR!, "agent-bot-settings-page.png"),

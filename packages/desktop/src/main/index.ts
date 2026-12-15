@@ -146,6 +146,7 @@ import {
   resolveExplicitStartupWorkspaceBootstrap,
 } from "./startupWorkspaceDeepLinkGate.js";
 import { createWebRemoteControlManager } from "./webRemoteControlManager.js";
+import { createAcpBridgeEndpoint } from "../acp-bridge/index.js";
 import { readBootstrapApplicationLocale } from "./desktopApplicationLocaleBootstrap.js";
 import {
   createMobileLogSink,
@@ -171,6 +172,7 @@ import {
 import { applyAppIcon, guardWindowNavigation } from "./desktopWindowChrome.js";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
 import type { DesktopWindowSize } from "./desktopWindowSize.js";
+import type { OpenTaskWindowInput } from "@zcode/shared";
 import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
 import { maybeBlockStartupForForceUpdate } from "./forceUpdateGuard.js";
 import { createDesktopTray, updateWindowsDesktopTrayMenu } from "./desktopTray.js";
@@ -801,6 +803,8 @@ function resolveCronDispatchHost(): ElectronUtilityProcess | null {
   const first = windowHostProcessMap.values().next();
   return first.done ? null : first.value;
 }
+// 外部 ACP 客户端入口（docs/acp-agent-entry.md）：数据目录确定后启动，退出时关闭并删除入口文件。
+let acpBridgeEndpoint: ReturnType<typeof createAcpBridgeEndpoint> | undefined;
 const disposingHostProcessTimers = new WeakMap<
   ElectronUtilityProcess,
   ReturnType<typeof setTimeout>
@@ -1187,6 +1191,7 @@ app
   .whenReady()
   .then(() => powerMonitor.on("resume", () => void webRemoteControlManager.refreshNotifications()));
 app.on("will-quit", () => webRemoteControlManager.disposeNotifications());
+app.on("will-quit", () => void acpBridgeEndpoint?.dispose());
 
 let forceUpdateMainWindowCreationBlocked = false;
 
@@ -2088,7 +2093,10 @@ function openUpdateStatusWindow() {
   });
 }
 
-function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
+function createWindowInstance(
+  startupBootstrap: StartupWindowBootstrap = {},
+  { persistWindowSize = true }: { persistWindowSize?: boolean } = {},
+) {
   const runtimeProcessEnvPreparation = takeRuntimeProcessEnvPreparation();
   const win = createWindow({
     iconPath,
@@ -2219,6 +2227,9 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
       restoreSession: startupBootstrap.restoreSession,
       initialWorkspacePath: startupBootstrap.initialWorkspacePath,
       initialWorkspacePurpose: startupBootstrap.initialWorkspacePurpose,
+      initialWorkspaceIdentity: startupBootstrap.initialWorkspaceIdentity,
+      initialTaskId: startupBootstrap.initialTaskId,
+      windowKind: startupBootstrap.windowKind,
       unavailableWorkspacePath: startupBootstrap.unavailableWorkspacePath,
     },
     agentWarmupTargets: startupBootstrap.agentWarmupTargets,
@@ -2230,15 +2241,20 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
     runtimeProcessEnvPatchPromise: runtimeProcessEnvPreparation.patchPromise,
     runtimeProcessEnvFallbackPatch: runtimeProcessEnvPreparation.fallbackPatch,
     initialDesktopZoomLevel: currentDesktopZoomLevel,
-    initialWindowSize: currentDesktopWindowSize,
+    initialWindowSize: persistWindowSize ? currentDesktopWindowSize : undefined,
     currentApplicationLocale: () => currentApplicationLocale,
     currentReplyLanguage: () => currentReplyLanguage,
     resolveBrowserViewOwner: (webContentsId) =>
       browserGuestManager.getTabOwnerByWebContentsId(webContentsId) ?? undefined,
-    persistWindowSize: async (state) => {
-      currentDesktopWindowSize = state;
-      await mainSettingService.update({ desktopWindowSize: state });
-    },
+    // 会话独立窗口不记尺寸：它被随手拖小后不能覆盖主窗口记住的大小。
+    ...(persistWindowSize
+      ? {
+          persistWindowSize: async (state: DesktopWindowSize) => {
+            currentDesktopWindowSize = state;
+            await mainSettingService.update({ desktopWindowSize: state });
+          },
+        }
+      : {}),
   });
   registerStabilityMainWindow(win);
   // 只为主业务窗口提供应用级恢复；网页 guest 和辅助窗口仍由各自 owner 处理。
@@ -2256,6 +2272,52 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
     });
   });
   return win;
+}
+
+/** 已打开的会话独立窗口（键：工作区身份键 + 会话 id）；同一会话再次弹出时聚焦已有窗口。 */
+const taskWindows = new Map<string, BrowserWindow>();
+
+/**
+ * 在新的独立系统窗口里打开一个已有会话（docs/agent-bot-design.md §8.5）。
+ * 复用主窗口的创建链路，新窗口自带一套 Local Host；它既不写回主窗口记住的会话，也不写回窗口尺寸。
+ */
+function openTaskWindow(input: OpenTaskWindowInput) {
+  // 强制升级期间不创建旧版业务窗口，与主窗口的入口同一道门。
+  if (forceUpdateMainWindowCreationBlocked) {
+    focusForceUpdateGateWindow();
+    return;
+  }
+  const key = `${input.workspaceIdentity?.trim() || input.workspacePath}\n${input.taskId}`;
+  const existing = taskWindows.get(key);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.show();
+    existing.focus();
+    return;
+  }
+  const win = createWindowInstance(
+    {
+      // 不写回会话记录：否则主窗口「上次打开的会话」会被覆盖成这一个。
+      restoreSession: false,
+      initialWorkspacePath: input.workspacePath,
+      initialWorkspacePurpose: "project",
+      ...(input.workspaceIdentity ? { initialWorkspaceIdentity: input.workspaceIdentity } : {}),
+      initialTaskId: input.taskId,
+      // 这个窗口只显示被弹出的会话页，不露出整套应用界面。
+      windowKind: "task-popout",
+      agentWarmupTargets: [
+        {
+          workspacePath: input.workspacePath,
+          ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+        },
+      ],
+    },
+    { persistWindowSize: false },
+  );
+  taskWindows.set(key, win);
+  win.on("closed", () => {
+    if (taskWindows.get(key) === win) taskWindows.delete(key);
+  });
 }
 
 registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
@@ -2404,6 +2466,25 @@ app.whenReady().then(async () => {
   } catch {
     // 读取失败不影响启动，使用默认 homedir
   }
+  // 入口文件必须写在最终生效的数据目录下，所以放在数据目录解析之后启动。
+  acpBridgeEndpoint = createAcpBridgeEndpoint({
+    endpointDir: join(getDataBaseDir(), ".zcode", "v2"),
+    attachHostPort: (attachmentId) => {
+      // 与定时任务派发同一规则：任一本地窗口 Host 即可处理本地 workspace。
+      const hostProcess = resolveCronDispatchHost();
+      if (!hostProcess) throw new Error("no local window host");
+      const { port1, port2 } = new MessageChannelMain();
+      hostProcess.postMessage(
+        { type: HostMessageTypes.AttachAcpBridgePort, attachmentId },
+        [port2],
+      );
+      return port1;
+    },
+    logger,
+  });
+  acpBridgeEndpoint.start().catch((error) =>
+    logger.warn("[acp-bridge] failed to start", error),
+  );
 
   // 首次启动尚无持久化语言时，先完成同一份系统回退，避免 CDN 误用默认中文。
   if (!loadedBootstrapLocale) {
@@ -2684,6 +2765,7 @@ app.whenReady().then(async () => {
     },
     getUpdateState: getAutoUpdaterState,
     openUpdateStatusWindow,
+    openTaskWindow,
     getAutoUpdatePreferences,
     setAutoDownloadAndInstallUpdates,
     getDesktopSessionActivity: () => ({

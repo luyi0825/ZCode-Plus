@@ -185,6 +185,10 @@ export interface ProjectSidebarProps {
   onOpenAgentBotDetail?: (botId: string) => void;
   onOpenAgentBotGroup?: (groupId: string, threadId?: string) => void;
   onOpenAgentBotSettings?: (botId: string | null) => void;
+  /** 主区当前打开的群聊 id；非空时侧栏只亮这个群条目（docs/agent-bot-design.md §8.2）。 */
+  agentBotActiveGroupId?: string | null;
+  /** 主区当前显示的工作区键；主区不是会话视图时为 null，Bot 行与会话子条目都不亮。 */
+  agentBotActiveWorkspaceKey?: string | null;
   onFileTreeOpenChange?: (open: boolean) => void;
   onWebRemoteTaskOpen?: (options: { crossWorkspace: boolean }) => void;
   onWebRemoteTaskSwitchingChange?: (switching: boolean) => void;

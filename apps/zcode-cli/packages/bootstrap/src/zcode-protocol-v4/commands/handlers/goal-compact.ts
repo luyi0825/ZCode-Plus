@@ -48,7 +48,7 @@ export class V4GoalCompactRejectedError extends Error {
 const manualCompactControllers = new WeakSet<AbortController>();
 
 /**
- * compact：手动上下文压缩，模型选择固定在命令接收边界，无 instructions 变体。
+ * compact：手动上下文压缩，模型选择固定在命令接收边界；payload.instructions 是自定义摘要要求。
  *
  * barrier 语义：
  * 1. running/goal verifier/goal continuation/tool work → typed compact intent 入 FIFO。
@@ -88,12 +88,14 @@ async function compact(
   const modelSelection = structuredClone(
     resolveSubmittedExecutionState(record, payload).modelSelection,
   );
+  // 要求随命令文本下发：内核按 /compact <要求> 解析自定义摘要要求，入队时队列项也因此保留同一份要求。
+  const compactText = compactCommandText(payload.instructions);
   const routingMode = host.getInputRoutingMode?.(record.app.sessionId) ?? null;
   const busy = Boolean(record.activeAbortController) || Boolean(activeTurn);
   if (busy || routingMode === "enqueue" || routingMode === "guide" || routingMode === "choice") {
     const intent = inputIntentMetadata(envelope, {
       requestedDelivery: "queue",
-      text: "/compact",
+      text: compactText,
       modelSelection,
     });
     const queueOptions = {
@@ -102,10 +104,10 @@ async function compact(
       intent,
       queryId: envelope.commandId as NonNullable<SteerTurnOptions["queryId"]>,
     };
-    if (await enqueueDeferredInputForBusyWork(record, "/compact", queueOptions)) {
+    if (await enqueueDeferredInputForBusyWork(record, compactText, queueOptions)) {
       return undefined;
     }
-    const queued = await record.app.steerTurn("/compact", {
+    const queued = await record.app.steerTurn(compactText, {
       ...queueOptions,
       delivery: "queue",
     });
@@ -126,7 +128,7 @@ async function compact(
     inputId: envelope.commandId,
     intent: inputIntentMetadata(envelope, {
       requestedDelivery: "startNow",
-      text: "/compact",
+      text: compactText,
       modelSelection,
     }),
   });
@@ -184,7 +186,10 @@ async function runCompactTurnInBackground(
     workspacePath: record.workspace.workspacePath,
   });
   try {
-    await record.app.submitPrompt("/compact", {
+    // 命令文本取自意图：直接命令与队列提升都把要求写在同一段 /compact 文本里。
+    const compactText = params.intent.text;
+    if (compactText === undefined) throw new Error("compact intent 缺少命令文本");
+    await record.app.submitPrompt(compactText, {
       abortSignal: params.abortController.signal,
       inputId: params.inputId,
       intent: params.intent,
@@ -387,6 +392,12 @@ export function parseGoalObjectiveFromCommandText(text: string): string {
 function goalCommandQueueText(displayText: string | undefined, objective: string): string {
   const trimmed = displayText?.trim();
   return trimmed ? trimmed : `/goal ${objective}`;
+}
+
+/** 手动压缩的命令文本：要求非空白时写成 /compact <要求>，只有空白的要求按未填写处理。 */
+function compactCommandText(instructions: string | undefined): string {
+  const trimmed = instructions?.trim();
+  return trimmed ? `/compact ${trimmed}` : "/compact";
 }
 
 /**

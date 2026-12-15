@@ -48,6 +48,16 @@ export interface AgentBotWakeOptions {
   homeDir(botId: string): string;
   /** 按模型注册表补齐模型选择的思考档位（取最高档）；模型没有档位时返回 undefined。 */
   completeModelSelection(selection: ModelSelection): Promise<ModelSelection | undefined>;
+  /**
+   * 每一轮结束（含用户自己在会话里发起的轮次）都回调一次，记忆进化靠它提取记忆；
+   * 缺席时轮次照常结算，只是不回调。
+   */
+  onTurnFinished?: (target: AgentBotTurnTarget, result: AgentBotTurnResult) => void;
+  /**
+   * 会话里每一轮开始、结束时各回调一次（含用户自己发起的轮次），用来刷新会话的活动时间；
+   * 缺席时不回调。
+   */
+  onTurnActivity?: (target: AgentBotTurnTarget) => void;
   logger: ServiceLogger;
 }
 
@@ -69,6 +79,13 @@ interface TaskWatch {
   turns: InFlightTurn[];
   /** 流事件显示正在运行、且由本服务发出的那一轮；null 表示当前没有这样的轮次。 */
   running: InFlightTurn | null;
+  /**
+   * 用户自己在会话里发起的那一轮（没有对应的派发轮，不需要结算）；
+   * 只为记忆进化积累正文，结束后经 onTurnFinished 交出去。
+   */
+  observed: { text: string } | null;
+  /** 会话被打开过就转成常驻订阅：派发轮结束不再释放，用户轮次才能一直被观测到。 */
+  persistent: boolean;
   subscriptions: { dispose(): void }[];
 }
 
@@ -98,6 +115,8 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
       : Promise.resolve(options.taskService);
 
   function release(watch: TaskWatch): void {
+    // 常驻订阅不释放：释放后用户发起的轮次就观测不到了。
+    if (watch.persistent) return;
     for (const subscription of watch.subscriptions) subscription.dispose();
     watches.delete(watch.taskId);
   }
@@ -107,12 +126,16 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     target: AgentBotTurnTarget,
     taskId: string,
   ): TaskWatch {
+    const existing = watches.get(taskId);
+    if (existing) return existing;
     const watch: TaskWatch = {
       taskId,
       taskService,
       target,
       turns: [],
       running: null,
+      observed: null,
+      persistent: false,
       subscriptions: [],
     };
     watch.subscriptions.push(
@@ -127,6 +150,34 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     );
     watches.set(taskId, watch);
     return watch;
+  }
+
+  /** 把会话的订阅转成常驻：打开会话时调用，之后用户发起的每一轮都会被观测到。 */
+  function watchSession(target: AgentBotTurnTarget): void {
+    const taskId = target.chat.taskId;
+    if (!taskId) return;
+    void (async () => {
+      try {
+        if (!(await hasSession(target))) return;
+        const taskService = await resolveTaskService(taskContext(target));
+        const watch = subscribeTask(taskService, target, taskId);
+        watch.persistent = true;
+        // Bot 可能刚改过设置（比如改了名字），观测回调要用最新的记录。
+        watch.target = target;
+      } catch (error) {
+        options.logger.warn(taskId, "agent-bot 建立常驻观测失败", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    })();
+  }
+
+  /** 会话此刻是否有正在运行的轮次；整理（Tidy-up）的空闲门槛用它。 */
+  function isSessionRunning(target: AgentBotTurnTarget): boolean {
+    const taskId = target.chat.taskId;
+    if (!taskId) return false;
+    const watch = watches.get(taskId);
+    return Boolean(watch && (watch.running || watch.observed));
   }
 
   async function readLastAssistantParagraph(watch: TaskWatch): Promise<string> {
@@ -154,6 +205,9 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     if (!text && outcome === "succeeded") text = await readLastAssistantParagraph(watch);
     if (watch.turns.length === 0) release(watch);
     turn.settle({ outcome, text });
+    options.onTurnActivity?.(watch.target);
+    // 派发轮（邮件、群聊派活）同样进记忆进化；回调放在结算之后，失败不影响结算。
+    options.onTurnFinished?.(watch.target, { outcome, text });
   }
 
   function onTerminalOutcome(watch: TaskWatch, result: TaskTerminalOutcome): void {
@@ -175,13 +229,25 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     if (event.type === "task_run_started") {
       // 轮次按流事件的到达顺序划分：开始到结束之间的正文属于同一轮，不看事件上的 inputId。
       watch.running = watch.turns.find((turn) => turn.traceId === event.inputId) ?? null;
+      // 没有对应派发轮的是用户自己发起的轮次：也积累正文，结束后交给记忆进化。
+      watch.observed = watch.running ? null : { text: "" };
+      options.onTurnActivity?.(watch.target);
     } else if (event.type === "agent_message_chunk") {
-      if (watch.running && !event.parentToolUseId && !event.zcodeTimeline) {
-        watch.running.text += event.content;
+      const sink = watch.running ?? watch.observed;
+      if (sink && !event.parentToolUseId && !event.zcodeTimeline) {
+        sink.text += event.content;
       }
     } else if (event.type === "task_complete" || event.type === "task_error") {
+      const outcome = event.type === "task_complete" ? "succeeded" : "failed";
       if (watch.running) {
-        void finish(watch, watch.running, event.type === "task_complete" ? "succeeded" : "failed");
+        void finish(watch, watch.running, outcome);
+        return;
+      }
+      if (watch.observed) {
+        const text = lastParagraph(watch.observed.text);
+        watch.observed = null;
+        options.onTurnActivity?.(watch.target);
+        options.onTurnFinished?.(watch.target, { outcome, text });
       }
     }
   }
@@ -311,6 +377,15 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     if (watch && turn) void finish(watch, turn, "failed");
   }
 
+  /** 真正打断会话里正在跑的那一轮：cancelTurn 只停跟踪，会话本身的执行要靠这里停。 */
+  async function stopTurn(target: AgentBotTurnTarget): Promise<void> {
+    const taskId = target.chat.taskId;
+    if (!taskId) return;
+    const context = taskContext(target);
+    const taskService = await resolveTaskService(context);
+    await taskService.stopGeneration({ taskId, ...context });
+  }
+
   async function sendTurn(
     traceId: string,
     target: AgentBotTurnTarget,
@@ -369,10 +444,13 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
   return {
     createSession,
     hasSession,
+    watchSession,
+    isSessionRunning,
     repairSessionModelSelection,
     renameSession,
     runTurn,
     cancelTurn,
+    stopTurn,
     dispose,
   };
 }

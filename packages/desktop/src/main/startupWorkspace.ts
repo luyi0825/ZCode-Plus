@@ -46,6 +46,12 @@ export interface StartupWindowBootstrap {
   restoreSession?: boolean;
   initialWorkspacePath?: string;
   initialWorkspacePurpose?: WorkspacePurpose;
+  /** 初始工作区的身份隔离键（会话独立窗口打开 Bot 绑定的工作区时带上）。 */
+  initialWorkspaceIdentity?: string;
+  /** 窗口启动后直接打开的会话（会话独立窗口用）。 */
+  initialTaskId?: string;
+  /** 会话独立窗口标记：renderer 据此只显示会话页。 */
+  windowKind?: "task-popout";
   unavailableWorkspacePath?: string;
   agentWarmupTargets?: StartupWorkspaceWarmupTarget[];
 }

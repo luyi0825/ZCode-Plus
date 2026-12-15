@@ -197,6 +197,7 @@ import {
 import { connectServerRemote, type ServerRemoteConnection } from "./serverRemoteConnection.js";
 import { bindBotGroupTaskScope } from "./botGroupTaskScope.js";
 import { createWindowHostAttachmentRegistry } from "./windowHostAttachmentRegistry.js";
+import { attachAcpBridgePort } from "../acp-bridge/index.js";
 import {
   exposeWindowHostAttachmentServices,
   createWindowHostTerminalOwners,
@@ -1840,6 +1841,9 @@ console.error = (...args: unknown[]) => {
 let databaseStartup: ReturnType<typeof createHostDatabaseStartup> | undefined;
 const pendingStartupAttachments = new Map<string, () => void>();
 let activeServices: ServiceCollection | null = null;
+// createLocalServices 交出的会话控制 facade：只交给扩展网关与 ACP bridge（docs/plugins/extension-host.md §17.2），
+// 不注册进 ServiceCollection，不在任何 RPC 频道上。
+let appControlHandle: AppControlServiceHandle | undefined;
 // 扩展门面（docs/plugins/extension-host.md）：InitLocal 建立服务后创建，Host 退出时断开扩展进程端口。
 let windowHostExtensions: WindowHostExtensions | null = null;
 /**
@@ -4017,6 +4021,22 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     return;
   }
 
+  if (msg.type === HostMessageTypes.AttachAcpBridgePort) {
+    // 外部 ACP 客户端入口（docs/acp-agent-entry.md §2）：端口只接 ACP bridge，不暴露服务集合。
+    try {
+      if (!port) throw new Error("attach-acp-bridge-port message missing MessagePort");
+      if (databaseStartup?.coordinator.snapshot.phase !== "ready")
+        throw new Error("database is not ready");
+      attachAcpBridgePort({ port, services: activeServices, appControl: appControlHandle });
+      logger.info("attached acp bridge port");
+    } catch (error) {
+      // 服务未就绪时关闭端口：Main 会同步断开外部连接，由 `zcode acp` 报告应用暂不可用。
+      if (port) rejectUnavailableAttachedServicePort(port, false);
+      logger.warn("failed to attach acp bridge port", error);
+    }
+    return;
+  }
+
   if (msg.type === HostMessageTypes.DetachServicePort) {
     pendingStartupAttachments.delete(msg.attachmentId);
     windowHostAttachmentRegistry.detach(msg.attachmentId);
@@ -4094,9 +4114,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
             caCertPath: settings.httpProxyCaCertPath,
           };
         });
-        // createLocalServices 交出的会话控制 facade：只交给扩展网关（docs/plugins/extension-host.md §17.2），
-        // 不注册进 ServiceCollection，不在任何 RPC 频道上。
-        let appControlForExtensions: AppControlServiceHandle | undefined;
         const services = await initializeHostApiNetworkTransportOwner({
           transport: hostApiNetworkTransport,
           log: (message, details) => logger.warn(message, details),
@@ -4111,7 +4128,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 }),
               }),
               onAppControlServiceCreated: (handle) => {
-                appControlForExtensions = handle;
+                appControlHandle = handle;
               },
               // 插件管理变更在 Window Host 成功返回后重推扩展进程的插件清单（§3.4），
               // 配置与重置另通知该插件的扩展设置订阅者（§16.7）。
@@ -4483,7 +4500,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           inventoryWorkspacePath: msg.agentSpawnFallbackCwd ?? process.cwd(),
           // 扩展 settings 能力的读取器（含敏感值，§16.7）：只在本进程内交给网关，不登记为服务。
           userOptionsReader: getPluginUserOptionsReader(services),
-          appControl: appControlForExtensions,
+          appControl: appControlHandle,
           // 插件项目（§17.4）：本机项目服务，与侧栏「新建项目」同一条 saveProject 路径。
           projects: services.get(IProjectService),
           // 能力 models.list（§18.1 H9）：与输入框模型选择器同一份视图。

@@ -5,7 +5,9 @@ import {
   traceContextToLogContext,
 } from "../deps.js";
 import type {
+  Model,
   ModelInputMessage,
+  ModelOptions,
   ModelSelection,
   ModelRequest,
   ModelToolCall,
@@ -31,6 +33,11 @@ const GIT_COMMIT_MESSAGE_QUERY_SOURCE = "git_commit_message";
 // 输入框提示词优化是一次性辅助请求（docs/ui/composer-prompt-optimize.md），
 // 与提交消息生成一样只需要最低推理档与受限输出预算，不使用会话完整模型预算。
 const PROMPT_OPTIMIZATION_QUERY_SOURCE = "prompt_optimization";
+// Agent Bot 的记忆提取与整理由宿主发起，同属一次性辅助请求（docs/agent-bot-design.md §6）。
+// Bug 原因：用途不在这个名单里时请求不带输出上限，会被模型参数校验拒绝
+// （maxOutputTokens is outside the model option range），「立即进化」因此必然失败。
+const AGENT_BOT_MEMORY_DIGEST_QUERY_SOURCE = "agent_bot_memory_digest";
+const AGENT_BOT_MEMORY_TIDY_QUERY_SOURCE = "agent_bot_memory_tidy";
 
 export interface WorkspaceGenerateTextInput {
   selection: ModelSelection;
@@ -154,12 +161,14 @@ async function generateWorkspaceTextImpl(
   const baseModel = createRuntimeModel(this, { selection: requestedSelection, scope: "workspace" });
   // 辅助请求需要的是最低公开档位，不是扫描 off/nothink 等名称后强制关闭。
   // 输入预测按键触发、要求低延迟，同样走最低档位。
-  const model =
-    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||
-    querySource === INPUT_PREDICTION_QUERY_SOURCE ||
-    querySource === PROMPT_OPTIMIZATION_QUERY_SOURCE
-      ? baseModel.bind(auxiliaryModelOptions(baseModel))
-      : baseModel;
+  // 例外：记忆进化的思考档位可以由用户在设置里指定。
+  const model = isAuxiliaryQuerySource(querySource)
+    ? baseModel.bind(
+        isMemoryEvolutionQuerySource(querySource)
+          ? memoryEvolutionOptions(baseModel, requestedSelection)
+          : auxiliaryModelOptions(baseModel),
+      )
+    : baseModel;
   const baseTraceContext = options?.traceContext ?? this.rootTraceContext;
   const modelTraceContext = createChildTraceContext(baseTraceContext, {
     attributes: {
@@ -283,6 +292,35 @@ async function generateWorkspaceTextImpl(
     usage: result.usage,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
   };
+}
+
+function isMemoryEvolutionQuerySource(querySource: string): boolean {
+  return (
+    querySource === AGENT_BOT_MEMORY_DIGEST_QUERY_SOURCE ||
+    querySource === AGENT_BOT_MEMORY_TIDY_QUERY_SOURCE
+  );
+}
+
+function isAuxiliaryQuerySource(querySource: string): boolean {
+  return (
+    querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||
+    querySource === INPUT_PREDICTION_QUERY_SOURCE ||
+    querySource === PROMPT_OPTIMIZATION_QUERY_SOURCE ||
+    isMemoryEvolutionQuerySource(querySource)
+  );
+}
+
+/** 记忆进化的档位：用户选了且该模型支持就用它，否则与其他辅助请求一样取最低档；输出上限不变。 */
+function memoryEvolutionOptions(
+  model: Model,
+  requested: ModelSelection,
+): Required<ModelOptions> {
+  const auxiliary = auxiliaryModelOptions(model);
+  const requestedLevel = requested.options?.reasoningLevel;
+  if (requestedLevel && model.optionSpecs.reasoningLevel.values.includes(requestedLevel)) {
+    return { ...auxiliary, reasoningLevel: requestedLevel };
+  }
+  return auxiliary;
 }
 
 function assertWorkspaceModelInput(input: WorkspaceGenerateTextInput): void {

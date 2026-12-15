@@ -2293,6 +2293,42 @@ modules:
     layers:
       ui: .
     owner: conversation
+  # acp-agent-entry：由 architecture:adopt 登记
+  - id: acp-agent-entry
+    roots:
+      - apps/zcode-cli/packages/adapters/src/acp-entry
+    managed: true
+    requires:
+      - shared
+    publicEntrypoints:
+      - apps/zcode-cli/packages/adapters/src/acp-entry/index.ts
+      - apps/zcode-cli/packages/adapters/src/acp-entry/contract.ts
+    layers:
+      adapters: .
+  # acp-bridge-protocol：由 architecture:adopt 登记
+  - id: acp-bridge-protocol
+    roots:
+      - packages/shared/src/acp-bridge
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/acp-bridge/index.ts
+      - packages/shared/src/acp-bridge/contract.ts
+    layers:
+      contract: .
+  # desktop-acp-bridge：由 architecture:adopt 登记
+  - id: desktop-acp-bridge
+    roots:
+      - packages/desktop/src/acp-bridge
+    managed: true
+    requires:
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/desktop/src/acp-bridge/index.ts
+      - packages/desktop/src/acp-bridge/contract.ts
+    layers:
+      adapters: .
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。
@@ -2988,4 +3024,4 @@ exceptions:
     rule: unmanaged-new-file
     paths:
       - packages/ui/src/settings/AgentBotSettingsSection.tsx
-    reason: Agent Bot 设置页（docs/agent-bot-design.md §8.3.1，2026-12-13）：只承载 Bot 功能总开关、新 Bot 默认后端与数据目录的只读展示，设置事实在 Host 侧 agent-bot 域，页面只经 useServices() 读写；与 settings 目录下其他分区同处未受管 ui 模块，不新增状态 owner 或模块边界，接管整个 settings 不在本次范围内。
+    reason: Agent Bot 设置页（docs/agent-bot-design.md §8.3.1，2026-12-13）：只承载 Bot 功能总开关、记忆自动进化（开关、进化模型、进化思考程度、频率）、新建 Bot 使用的智能体与数据目录的只读展示，设置事实在 Host 侧 agent-bot 域，页面只经 useServices() 读写；与 settings 目录下其他分区同处未受管 ui 模块，不新增状态 owner 或模块边界，接管整个 settings 不在本次范围内。

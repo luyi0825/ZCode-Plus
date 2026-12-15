@@ -287,6 +287,47 @@ describe("workspace generateText streaming aggregation", () => {
     expect(request?.options).toBeUndefined();
   });
 
+  it("applies auxiliary model options to agent bot memory digest and tidy", async () => {
+    // 记忆提取与整理漏登记时请求不带输出上限，会被模型参数校验拒绝，「立即进化」必然失败。
+    // 思考档位：用户选了且模型支持就用它，没选或不支持时取最低档。
+    const cases = [
+      { options: undefined, reasoningLevel: "low" },
+      { options: { reasoningLevel: "high" }, reasoningLevel: "high" },
+      { options: { reasoningLevel: "max" }, reasoningLevel: "low" },
+    ];
+    for (const querySource of ["agent_bot_memory_digest", "agent_bot_memory_tidy"]) {
+      for (const testCase of cases) {
+        let boundOptions: ModelOptions | undefined;
+        const model = createStreamingModel({
+          reasoningLevels: ["low", "high"],
+          onBind: (options) => {
+            boundOptions = options;
+          },
+        });
+        model.generateText = async () => ({
+          finishReason: "stop",
+          text: "- 12-15 记忆行",
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        });
+
+        await createRuntimeWithModel(model).generateWorkspaceText({
+          selection: {
+            providerId: "test-provider",
+            modelId: "glm-test",
+            ...(testCase.options ? { options: testCase.options } : {}),
+          },
+          prompt: "整理记忆",
+          querySource,
+        });
+
+        expect(boundOptions).toEqual({
+          maxOutputTokens: 5_000,
+          reasoningLevel: testCase.reasoningLevel,
+        });
+      }
+    }
+  });
+
   it("keeps non-stream generateText for the git commit message querySource", async () => {
     let streamCalled = false;
     let boundOptions: ModelOptions | undefined;

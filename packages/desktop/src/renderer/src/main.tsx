@@ -17,6 +17,7 @@ import {
   playTaskNotificationSound,
   setStreamClientId,
   setReactErrorArmsReporter,
+  markTaskPopoutWindow,
 } from "@zcode/ui";
 import "@zcode/ui/styles.css";
 import { connectViaMessagePort, createMessagePortServiceConnection } from "@zcode/client";
@@ -138,8 +139,12 @@ const restoreSession = readBooleanFlag("restoreSession", true);
 const supportsSettings = readBooleanFlag("supportsSettings", true);
 const initialWorkspaceAbsPath = readStringFlag("initialWorkspacePath");
 const initialWorkspacePurpose = readStringFlag("initialWorkspacePurpose");
+const initialWorkspaceIdentity = readStringFlag("initialWorkspaceIdentity");
+const initialTaskId = readStringFlag("initialTaskId");
 const unavailableWorkspacePath = readStringFlag("unavailableWorkspacePath");
 const windowKind = readStringFlag("windowKind");
+// 被弹出的会话页窗口：整套应用界面照常启动（会话、服务都靠它），但界面上只露出会话页。
+if (windowKind === "task-popout") markTaskPopoutWindow();
 const initialLocaleFlag = readStringFlag("locale");
 const initialLocale: Locale = isLocale(initialLocaleFlag) ? initialLocaleFlag : DEFAULT_LOCALE;
 let baseServicesForRemoteSessions: IServiceAccessor | null = null;
@@ -391,6 +396,8 @@ function initializeBusinessRoot(port: MessagePort): void {
           initialWorkspacePurpose={
             initialWorkspacePurpose === "conversation" ? "conversation" : "project"
           }
+          initialWorkspaceIdentity={initialWorkspaceIdentity}
+          initialTaskId={initialTaskId}
           unavailableWorkspacePath={unavailableWorkspacePath}
         />
       </ZCodeIntlProvider>

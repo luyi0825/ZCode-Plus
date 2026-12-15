@@ -544,9 +544,9 @@
         <div class="ab-field-hint">写入 SOUL.md，可随时修改；未获你授权前 Bot 只读不写。</div>
       </div>
       <div class="ab-field">
-        <div class="ab-label">后端与模型</div>
+        <div class="ab-label">智能体与模型</div>
         <div class="ab-form-group">
-          <label class="ab-form-cell"><span>后端</span>
+          <label class="ab-form-cell"><span>智能体</span>
             <select class="ab-select" id="ab-create-backend">
               <option value="cli">ZCode CLI（内置）</option>
               <option value="qoder">Qoder（ACP）</option>
@@ -558,7 +558,7 @@
             <select class="ab-select" id="ab-create-model">
               <option>GLM-5.4</option>
               <option>GLM-4.7</option>
-              <option>跟随后端默认</option>
+              <option>跟随智能体默认</option>
             </select>
           </label>
           <label class="ab-form-cell"><span>思考程度</span>
@@ -567,7 +567,7 @@
             </select>
           </label>
         </div>
-        <div class="ab-field-hint">后端来自「设置 › 智能体」的受控注册表，并决定可选的模型与思考程度。</div>
+        <div class="ab-field-hint">智能体来自「设置 › 智能体」的受控注册表，并决定可选的模型与思考程度。</div>
       </div>
       <div class="ab-field">
         <div class="ab-label">技能<span class="ab-label-opt">可选</span></div>
@@ -628,7 +628,7 @@
             </label>
           </div>
           <div class="ab-field">
-            <label class="ab-label" for="ab-global-backend">新 Bot 默认后端</label>
+            <label class="ab-label" for="ab-global-backend">新建 Bot 使用的智能体</label>
             <select class="ab-select" id="ab-global-backend">
               <option value="cli">ZCode CLI（内置会话运行时）</option>
               <option value="qoder">Qoder（ACP）</option>
@@ -704,7 +704,7 @@
       id: "qa", name: "测试", color: "#46bf72",
       purpose: "设计与执行测试用例、定位质量问题；失败必须给出可复现路径。",
       backend: "qoder", backendLabel: "Qoder", workspace: "D:\\workspace\\ZCode",
-      status: "idle", model: "跟随后端默认", enabled: true, isNew: false,
+      status: "idle", model: "跟随智能体默认", enabled: true, isNew: false,
       skills: ["e2e-case-lifecycle", "agent-browser", "code-review-ocr"],
       chats: [
         {
@@ -730,7 +730,7 @@
       id: "docs", name: "文档翻译", color: "#a37de2",
       purpose: "把英文技术文档翻译成中文并保持术语一致；术语表优先，只改必要处。",
       backend: "claude-code", backendLabel: "Claude Code", workspace: "C:\\Users\\LuYi\\Documents\\docs",
-      status: "idle", model: "跟随后端默认", enabled: true, isNew: false,
+      status: "idle", model: "跟随智能体默认", enabled: true, isNew: false,
       skills: [],
       chats: [
         {
@@ -1328,7 +1328,7 @@
       editing.skills = selectedSkills("ab-create-skills");
       closeOverlay("ab-overlay-create");
       renderList();
-      toast("ok", "已保存「" + name + "」的设置；后端、模型和思考程度的修改只影响之后新建的会话。");
+      toast("ok", "已保存「" + name + "」的设置；智能体、模型和思考程度的修改只影响之后新建的会话。");
       return;
     }
     var colors = ["#4f8bff", "#46bf72", "#a37de2", "#ff8a30"];

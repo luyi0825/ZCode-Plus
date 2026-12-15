@@ -36,6 +36,8 @@ import type {
 export interface V4ChatPaneProps {
   workspacePath: string;
   workspaceIdentity?: string;
+  /** pane 身份；默认主区 workspace-main，全屏页等第二实例用独立 id。 */
+  paneId?: string;
   /** Prompt 模板埋点当前仅覆盖 Desktop。 */
   isDesktop?: boolean;
   readOnly?: boolean;
@@ -89,6 +91,7 @@ export interface V4ChatPaneProps {
 export function V4ChatPane({
   workspacePath,
   workspaceIdentity,
+  paneId = "workspace-main",
   isDesktop = false,
   readOnly = false,
   readOnlyReason,
@@ -150,7 +153,7 @@ export function V4ChatPane({
       }
     >
       <SessionPane
-        paneId="workspace-main"
+        paneId={paneId}
         readOnly={readOnly}
         readOnlyReason={readOnlyReason}
         allowEscapeStopOutsidePane={allowEscapeStopOutsidePane}

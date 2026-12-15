@@ -1881,6 +1881,7 @@ const koKR: Record<string, string> = {
   "genUi.submit": "디자인 변경 사항 제출",
   "genUi.from": "인터랙티브 뷰 {name}에서",
   "pluginUi.fromPlugin": "플러그인 {name}에서",
+  "acpClient.from": "ACP 클라이언트에서",
   "pluginUi.followUp.title": "플러그인이 사용자 이름으로 메시지를 보내려고 합니다",
   "pluginUi.followUp.description":
     "플러그인 {name}에서 보낸 내용입니다. 보내기 전에 편집할 수 있습니다.",
@@ -4117,7 +4118,7 @@ const koKR: Record<string, string> = {
   "settings.acp.title": "에이전트",
   "settings.acp.toggleAria": "{name} 활성화 또는 비활성화",
   "settings.acp.description":
-    "외부 ACP 에이전트를 세션 백엔드로 등록합니다. 기본 제공 에이전트는 읽기 전용이며, 사용자 지정 에이전트는 구성한 로컬 명령을 실행합니다.",
+    "외부 ACP 에이전트를 등록합니다. 기본 제공 에이전트는 읽기 전용이며, 사용자 지정 에이전트는 구성한 로컬 명령을 실행합니다.",
   "settings.acp.promptOptimization.title": "프롬프트 최적화",
   "settings.acp.promptOptimization.description":
     "입력창의 「프롬프트 최적화」에 사용할 모델입니다. 설정하지 않으면 현재 대화 모델을 따릅니다.",
@@ -4138,9 +4139,9 @@ const koKR: Record<string, string> = {
     "새 세션에서 기본 사용할 사고 수준입니다. 선택하지 않으면 각 기본값을 사용합니다.",
   "settings.acp.defaultModelInherit": "최근 사용 따르기",
   "settings.acp.commit.group": "커밋 메시지 생성",
-  "settings.acp.commit.backendLabel": "생성 백엔드",
+  "settings.acp.commit.backendLabel": "생성에 사용할 에이전트",
   "settings.acp.commit.backendHint":
-    '커밋 메시지 생성에 사용할 백엔드입니다. "ZCode 네이티브"를 선택하면 현재 세션 모델을 따르며, ACP 백엔드를 선택하면 모델과 사고 수준도 지정할 수 있습니다.',
+    '커밋 메시지 생성에 사용할 에이전트입니다. "ZCode 네이티브"를 선택하면 현재 세션 모델을 따르며, ACP 에이전트를 선택하면 모델과 사고 수준도 지정할 수 있습니다.',
   "settings.acp.commit.detailLabel": "상세 수준",
   "settings.acp.commit.detailHint":
     "생성되는 커밋 메시지의 자세함을 제어합니다. 간결은 제목 한 줄, 표준은 짧은 본문, 상세는 목록형 본문입니다.",
@@ -6459,6 +6460,7 @@ const koKR: Record<string, string> = {
   "chat.contextUsage.breakdown.mcpTools": "MCP 도구",
   "chat.contextUsage.compress": "압축",
   "chat.contextUsage.compressDescription": "{command}을(를) 보내 현재 컨텍스트를 압축합니다",
+  "chat.contextUsage.compressRequestPlaceholder": "선택: 남겨 둘 내용",
   "tokenDebug.open": "토큰 디버그 열기",
   "tokenDebug.column.tps": "TPS(토큰/초)",
   "tokenDebug.tpsDescription": "출력 토큰 ÷ 첫 출력 토큰부터 요청 완료까지의 초",
@@ -6574,9 +6576,9 @@ const koKR: Record<string, string> = {
   "chat.modelSwitch.contextWindowGuard.stillTooLarge":
     "압축 후에도 이 대화가 사용한 컨텍스트가 최대 출력을 예약한 후 대상 모델에서 사용할 수 있는 컨텍스트보다 큽니다. 모델 전환이 취소되었습니다.",
   "chat.toolbar.mode.label": "모드 전환",
-  "chat.toolbar.agentBackend.label": "에이전트 백엔드 선택",
+  "chat.toolbar.agentBackend.label": "에이전트 선택",
   "chat.toolbar.agentBackend.native": "ZCode 네이티브",
-  "chat.toolbar.agentBackend.sessionTooltip": "세션 백엔드는 생성 시 선택되며 전환할 수 없습니다",
+  "chat.toolbar.agentBackend.sessionTooltip": "에이전트는 세션 생성 시 선택되며 전환할 수 없습니다",
   "chat.toolbar.acpModel.label": "ACP 모델",
   "chat.toolbar.acpModel.default": "에이전트 기본 모델",
   "chat.toolbar.acpModel.loading": "모델 로드 중…",

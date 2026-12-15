@@ -239,6 +239,8 @@ export function createAgentBotGroupService(options: AgentBotGroupServiceOptions)
     if (!thread || !group) return;
     const messages = await options.store.readGroupMessages(group.id);
     const placeholder = messages.find((message) => message.askId === ask.id);
+    // 用户已停止这一轮：迟到的结算不再覆盖「已停止」，也不接着派活。
+    if (placeholder?.status === "cancelled") return;
     // 回答里 @ 自己不再派发，否则会自己接自己的话。
     const mentionBotIds = answered
       ? parseMentions(text, await readMembers(group)).filter((botId) => botId !== ask.toBotId)

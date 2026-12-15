@@ -1,7 +1,7 @@
 // 群聊视图（docs/agent-bot-design.md §8.5）：按话题显示群消息记录。
 // 输入区是一个圆角盒子：上面输入，下面工具条——左侧「回复：目标」选择器，右侧模型选择器 + 圆形发送键。
 // 回复目标与文本里的 @ 取并集派活，不改写用户文本；模型只改目标成员在当前话题的群会话。
-import { ArrowUp, ChevronDown, LoaderCircle } from "lucide-react";
+import { ArrowUp, ChevronDown, CircleStop, LoaderCircle } from "lucide-react";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   AGENT_BOT_HOME_THREAD_ID,
@@ -12,7 +12,7 @@ import {
 } from "@zcode/shared";
 import { TID_AGENT_BOT_GROUP_VIEW } from "@zcode/shared/test-ids";
 import type { AgentBotGroupViewProps } from "@/agent-bot/contract.js";
-import { AgentBotAvatar } from "@/agent-bot/AgentBotAvatar.js";
+import { AgentBotAvatar, AgentBotGroupAvatar } from "@/agent-bot/AgentBotAvatar.js";
 import { AgentBotGroupThreadTabBar } from "@/agent-bot/AgentBotGroupThreadTabBar.js";
 import { useAgentBotSnapshot, useAgentBotStore } from "@/agent-bot/agentBotStore.js";
 import { Button } from "@/components/ui/button.js";
@@ -49,10 +49,12 @@ function findMention(draft: string, caret: number): { start: number; query: stri
 export const AgentBotGroupView = memo(function AgentBotGroupView({
   groupId,
   threadId,
+  leadingInsetClassName,
   onOpenManage,
   onOpenGroup,
 }: AgentBotGroupViewProps) {
-  const { agentBotGroupService, zcodeAgentService, modelSelectionService } = useServices();
+  const { agentBotGroupService, agentBotMailService, zcodeAgentService, modelSelectionService } =
+    useServices();
   const { intl } = useZCodeIntl();
   const { bots, chats, groups, loaded, revision } = useAgentBotSnapshot();
   const [messages, setMessages] = useState<AgentBotGroupMessage[]>([]);
@@ -208,6 +210,16 @@ export const AgentBotGroupView = memo(function AgentBotGroupView({
     }
   };
 
+  // 停止正在工作的成员：取消这一轮投递，占位消息原地转为「已停止」。
+  const stop = async (askId: string) => {
+    try {
+      await agentBotMailService.cancelAsk(askId);
+    } catch (error) {
+      logger.warn("[agent-bot] 停止群聊成员失败", { error: String(error) });
+      toast(msg("agentBot.actionFailed", { error: String(error) }));
+    }
+  };
+
   const pickMention = (name: string) => {
     if (!mention) return;
     const next = `${draft.slice(0, mention.start)}@${name} `;
@@ -272,9 +284,15 @@ export const AgentBotGroupView = memo(function AgentBotGroupView({
     );
 
   return (
-    <div data-testid={TID_AGENT_BOT_GROUP_VIEW} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-4">
-        {/* 群名与 Bot 会话顶栏的 Bot 名同一字号字重，避免两个视图顶栏看起来不是一套。 */}
+    <div
+      data-testid={TID_AGENT_BOT_GROUP_VIEW}
+      // 侧栏收起时左上角浮层（logo / 前进后退 / 新建）盖在主区上方：整个视图一起让出这段宽度。
+      // 只让头部会让下面的 tab 条与消息和它左边缘错开。
+      className={cn("flex min-h-0 flex-1 flex-col", leadingInsetClassName)}
+    >
+      {/* 与 Bot 会话顶栏同款：头像 + 名称；h-12 让标题与左上角浮层按钮同一中心线。 */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-2">
+        <AgentBotGroupAvatar name={group.name} className="size-5 rounded-md" />
         <span className="shrink-0 truncate text-ui-base font-semibold text-foreground">
           {group.name}
         </span>
@@ -366,10 +384,28 @@ export const AgentBotGroupView = memo(function AgentBotGroupView({
                     </div>
                   ) : null}
                   {message.status === "working" ? (
-                    // 派活即出现的占位：成员正在处理这一轮，完成后原地变成回答正文。
+                    // 派活即出现的占位：成员正在处理这一轮，完成后原地变成回答正文；期间可以停止。
                     <span className="inline-flex items-center gap-1.5 text-ui-sm text-foreground-subtle">
                       <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                       {msg("agentBot.group.working")}
+                      {message.askId ? (
+                        // 圆圈里的方块：单独的描边方块在消息行里像个复选框，看不出是停止。
+                        <button
+                          type="button"
+                          aria-label={msg("agentBot.group.stop")}
+                          title={msg("agentBot.group.stop")}
+                          className="flex size-5 items-center justify-center rounded-full text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+                          onClick={() => {
+                            if (message.askId) void stop(message.askId);
+                          }}
+                        >
+                          <CircleStop className="size-3.5" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : message.status === "cancelled" ? (
+                    <span className="text-ui-sm text-foreground-subtle">
+                      {msg("agentBot.group.stopped")}
                     </span>
                   ) : message.status === "failed" ? (
                     <span className="text-ui-sm text-foreground-subtle">

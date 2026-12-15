@@ -170,6 +170,10 @@ export async function observeAppConversation(
   operation: AppOperationRef,
   signal: AbortSignal,
   connectionId: string,
+  hooks?: {
+    /** 流式文本追加的旁路观察；快照本身仍不保存正文增量，wait 的判定不受影响。 */
+    onRowDelta?: (delta: { rowId: number; path: string; append: string }) => void;
+  },
 ): Promise<AppConversationObservation> {
   const target = {
     workspacePath: operation.session.workspacePath,
@@ -255,6 +259,7 @@ export async function observeAppConversation(
         else next.rows.window[index] = delta.row;
       } else if (delta.op === "row.removed")
         next.rows.window = next.rows.window.filter((row) => row.rowId < delta.fromRowId);
+      else if (delta.op === "row.delta") hooks?.onRowDelta?.(delta);
       // 文本 delta 不参与 operation 状态判定，不保存另一份对话正文投影。
     }
     snapshot = next;

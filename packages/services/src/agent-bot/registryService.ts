@@ -57,7 +57,7 @@ export function createAgentBotRegistryService(
     if (backend.kind !== "acp") return;
     const { agents } = await options.listAcpBackends();
     if (!agents.some((agent) => agent.id === backend.agentBackendId)) {
-      throw new Error(`未知的 ACP 会话后端「${backend.agentBackendId}」`);
+      throw new Error(`未知的 ACP 智能体「${backend.agentBackendId}」`);
     }
   }
 
@@ -104,6 +104,8 @@ export function createAgentBotRegistryService(
         thoughtLevel: parsed.thoughtLevel ?? null,
         skills: parsed.skills ?? [],
         mcpServers: parsed.mcpServers ?? [],
+        autoMemoryEvolution: parsed.autoMemoryEvolution ?? null,
+        evolutionFrequency: parsed.evolutionFrequency ?? null,
         workspacePath: parsed.workspacePath ?? null,
         workspaceIdentity: parsed.workspaceIdentity ?? null,
         createdAt: now,

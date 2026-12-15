@@ -8,7 +8,7 @@ Git 提交对话框的「AI 生成提交消息」（`GitActionMenu` → `gitServ
 `GitCommitMessageGenerator`）当前三项硬编码：模型固定取当前会话模型、提示词为内置英文模板、
 输出强制 Conventional Commit 短格式（subject ≤72 字符，整体 ≤1000 字符）。用户需要按需调整：
 
-1. **生成后端**：可选 ZCode 原生模型（含思考程度）或 ACP agent（后端 + 模型 + 思考程度，
+1. **生成消息的智能体**（界面原名「生成后端」，2026-12-15 随产品名词统一改名；本文其余处的「后端」指同一个概念）：可选 ZCode 原生模型（含思考程度）或 ACP agent（后端 + 模型 + 思考程度，
    docs/acp-agent-backend.md §24 同款双分支）；native 选「跟随当前模型」= 现状行为。
 2. **提示词**：附加提示词（追加在内置模板之后，不替换）。内置格式约束（Conventional
    Commit 第一行等）始终保留，输出校验不因自定义提示词放宽。

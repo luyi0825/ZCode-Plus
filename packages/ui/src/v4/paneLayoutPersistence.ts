@@ -30,6 +30,8 @@ interface PersistedScopeV2 {
 interface PersistedBindingV2 {
   workspaceScope: PersistedScopeV2;
   sessionId: string | null;
+  /** pane chrome 的展示标题（Bot 会话名等），不参与恢复校验。 */
+  title?: string;
 }
 
 type PersistedNodeV2 =
@@ -159,9 +161,13 @@ export function sanitizePersistedPaneLayout(
       typeof rawSessionId === "string" && rawSessionId.length > 0
         ? rawSessionId
         : null;
+    const rawTitle = (rawBinding as Partial<PersistedBindingV2>).title;
+    const title =
+      typeof rawTitle === "string" && rawTitle.length > 0 ? rawTitle : undefined;
     panes[paneId] = {
       workspaceScope: scope,
       sessionId,
+      ...(title ? { title } : {}),
       ...(sessionId !== null ? { restoredUnvalidated: true as const } : {}),
     };
   }
@@ -280,6 +286,7 @@ export function persistPaneLayout(snapshot: PaneLayoutSnapshot): void {
           : {}),
       },
       sessionId: binding.sessionId,
+      ...(binding.title ? { title: binding.title } : {}),
     };
   }
   const payload: PersistedPaneLayoutV2 = {

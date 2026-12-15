@@ -394,7 +394,11 @@ export function V4WorkspaceChatArea({
       } else {
         focusPaneAction(paneId);
       }
-      syncShellActiveSession(resolvePaneSessionBinding(paneId));
+      // 只有 primary pane 的会话变化才反写壳的 activeTaskId；secondary 分屏 pane 保持独立，
+      // 聚焦右栏不能把主区选中会话切走（否则左栏会失去当前会话、Bot 会话 tab 条随之消失）。
+      if (paneId === V4_PRIMARY_PANE_ID) {
+        syncShellActiveSession(resolvePaneSessionBinding(paneId));
+      }
     },
     [
       activeGroup,

@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记忆自动进化 · 交互稿</title>
+<style>
+  :root {
+    --ab-bg: #161616;
+    --ab-panel: #202020;
+    --ab-card: #2b2b2b;
+    --ab-border: rgba(255, 255, 255, 0.1);
+    --ab-border-hover: rgba(255, 255, 255, 0.15);
+    --ab-hover: rgba(255, 255, 255, 0.05);
+    --ab-selected: rgba(255, 255, 255, 0.1);
+    --ab-surface: rgba(255, 255, 255, 0.05);
+    --ab-bubble: rgba(255, 255, 255, 0.08);
+    --ab-fg: #f5f5f5;
+    --ab-fg2: rgba(255, 255, 255, 0.6);
+    --ab-fg3: rgba(255, 255, 255, 0.35);
+    --ab-primary: #ffffff;
+    --ab-primary-fg: #000000;
+    --ab-secondary: #363636;
+    --ab-blue: #80beff;
+    --ab-green: #46bf72;
+    --ab-red: #ff5c5c;
+    --ab-yellow: #ff8a30;
+    --page-bg: #0d0d0d;
+    --page-fg: #e8e8e8;
+    --page-muted: rgba(255, 255, 255, 0.55);
+    --accent: var(--ab-blue);
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--page-bg); color: var(--page-fg);
+    font-family: "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.6;
+  }
+  code, .mono { font-family: Consolas, "Microsoft YaHei UI", monospace; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 30px 24px 64px; }
+
+  /* ---- 页头 ---- */
+  .head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 6px; }
+  .head h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: 0.2px; }
+  .head .ver { margin-left: auto; font-size: 12px; color: var(--page-muted); white-space: nowrap; padding-top: 6px; }
+  .head-sub { color: var(--page-muted); font-size: 14px; margin: 2px 0 18px; max-width: 860px; }
+  .head-sub b { color: var(--page-fg); font-weight: 500; }
+
+  /* ---- 幕切换 ---- */
+  .scene-tabs { display: inline-flex; gap: 4px; background: var(--ab-panel); border: 1px solid var(--ab-border); border-radius: 10px; padding: 3px; margin-bottom: 16px; }
+  .scene-tab {
+    border: none; background: none; color: var(--page-muted); font: inherit; font-size: 13px;
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 7px;
+  }
+  .scene-tab:hover { color: var(--page-fg); }
+  .scene-tab.is-active { background: var(--ab-selected); color: var(--page-fg); font-weight: 500; }
+  .scene-tab .no {
+    width: 17px; height: 17px; border-radius: 50%; background: var(--ab-secondary); color: var(--page-muted);
+    font-size: 12px; line-height: 17px; text-align: center; flex: none;
+  }
+  .scene-tab.is-active .no { background: var(--accent); color: #102030; }
+
+  .scene { display: none; }
+  .scene.is-active { display: block; }
+  .scene-title { font-size: 15px; font-weight: 600; margin: 4px 0 2px; }
+  .scene-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 14px; }
+
+  /* ---- 演示窗口 + 旁注布局 ---- */
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .stage { grid-template-columns: 1fr; } }
+  .win {
+    border: 1px solid var(--ab-border); border-radius: var(--radius);
+    background: var(--ab-bg); overflow: hidden; display: flex; flex-direction: column;
+    min-height: 540px;
+  }
+  .win-bar {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    border-bottom: 1px solid var(--ab-border); background: var(--ab-panel);
+    font-size: 12px; color: var(--ab-fg2); flex: none;
+  }
+  .win-bar .demo-tag { margin-left: auto; font-size: 12px; color: var(--ab-fg2); border: 1px solid var(--ab-border); border-radius: 999px; padding: 1px 8px; }
+  .win-body { flex: 1; min-height: 0; overflow-y: auto; }
+
+  .anno { display: flex; flex-direction: column; gap: 10px; }
+  .anno-item { display: flex; gap: 9px; font-size: 13px; color: var(--page-muted); }
+  .anno-item .no {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--ab-panel);
+    border: 1px solid var(--ab-border); color: var(--page-fg);
+    font-size: 12px; line-height: 17px; text-align: center; flex: none; margin-top: 2px;
+  }
+  .anno-item b { color: var(--page-fg); font-weight: 500; }
+  .anno-item .new-tag { font-size: 12px; color: var(--ab-green); border: 1px solid rgba(70, 191, 114, 0.45); border-radius: 999px; padding: 0 7px; margin-left: 6px; white-space: nowrap; }
+  .anno-item .done-tag { font-size: 12px; color: var(--ab-fg2); border: 1px solid var(--ab-border); border-radius: 999px; padding: 0 7px; margin-left: 6px; white-space: nowrap; }
+
+  /* ---- 设置行（全局设置页 / Bot 设置记忆页共用）---- */
+  .set-page { padding: 16px 18px; }
+  .set-card { border: 1px solid var(--ab-border); border-radius: 10px; background: var(--ab-panel); }
+  .set-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .set-row + .set-row { border-top: 1px solid var(--ab-border); }
+  .set-main { flex: 1; min-width: 0; }
+  .set-name { font-size: 13.5px; color: var(--ab-fg); }
+  .set-desc { font-size: 12px; color: var(--ab-fg2); margin-top: 2px; line-height: 1.5; }
+  .set-select {
+    background: var(--ab-card); border: 1px solid var(--ab-border); color: var(--ab-fg);
+    font: inherit; font-size: 13px; border-radius: 7px; padding: 5px 26px 5px 10px; outline: none; flex: none;
+  }
+  .switch { position: relative; width: 34px; height: 20px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .switch-track { position: absolute; inset: 0; background: var(--ab-secondary); border-radius: 999px; transition: background 0.15s; pointer-events: none; }
+  .switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: #cfd4da; border-radius: 50%; transition: transform 0.15s; }
+  .switch input:checked + .switch-track { background: var(--ab-green); }
+  .switch input:checked + .switch-track::after { transform: translateX(14px); }
+
+  .field-label { font-size: 12px; color: var(--ab-fg2); margin: 14px 0 7px; }
+  .radio { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ab-fg2); cursor: pointer; margin-right: 18px; }
+  .radio input { position: absolute; opacity: 0; margin: 0; }
+  .radio .dot {
+    width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--ab-fg3); flex: none;
+    display: inline-block; position: relative; transition: border-color 0.12s;
+  }
+  .radio input:checked + .dot { border-color: var(--ab-fg); }
+  .radio input:checked + .dot::after {
+    content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ab-fg);
+  }
+  .radio:has(input:checked) { color: var(--ab-fg); }
+  .radio b { color: var(--ab-fg); font-weight: 500; }
+
+  /* ---- 「这台 Bot 的记忆」卡 ---- */
+  .mem-card {
+    margin-top: 14px; border: 1px dashed rgba(70, 191, 114, 0.45); border-radius: 10px;
+    background: rgba(70, 191, 114, 0.06); padding: 12px 14px;
+  }
+  .mem-card-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ab-fg); }
+  .mem-card-head svg { width: 15px; height: 15px; color: var(--ab-green); flex: none; }
+  .mem-card-head .count { margin-left: auto; font-size: 12px; color: var(--ab-fg2); }
+  .mem-card-sub { font-size: 12px; color: var(--ab-fg2); margin-top: 3px; }
+  .mem-card-actions { margin-top: 9px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .card-preview { margin-top: 10px; border-top: 1px solid var(--ab-border); padding-top: 6px; }
+  .card-mem-row { display: flex; gap: 8px; font-size: 12.5px; color: var(--ab-fg); padding: 3px 0; }
+  .card-mem-row .date { color: var(--ab-fg2); font-size: 12px; flex: none; width: 38px; }
+  .card-evolve-note { margin-top: 8px; font-size: 12px; color: var(--ab-green); }
+  .btn {
+    font: inherit; font-size: 12.5px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--ab-border); background: var(--ab-card); color: var(--ab-fg); padding: 5px 11px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { border-color: var(--ab-border-hover); background: var(--ab-secondary); }
+  .btn svg { width: 13px; height: 13px; }
+  .btn-primary { background: var(--ab-primary); color: var(--ab-primary-fg); border-color: var(--ab-primary); font-weight: 500; }
+  .btn-primary:hover { background: #e9e9e9; }
+  .btn-ghost { background: none; border-color: transparent; color: var(--ab-blue); padding: 5px 6px; }
+  .btn-ghost:hover { background: var(--ab-hover); }
+
+  /* ---- 会话演示 ---- */
+  .chat { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 14px; }
+  .msg-user { align-self: flex-end; max-width: 76%; background: var(--ab-bubble); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+  .msg-bot { display: flex; gap: 8px; max-width: 86%; }
+  .avatar {
+    width: 22px; height: 22px; border-radius: 6px; background: var(--ab-green); flex: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px; margin-top: 2px;
+  }
+  .avatar::before, .avatar::after { content: ""; width: 3px; height: 7px; border-radius: 2px; background: rgba(255, 255, 255, 0.92); }
+  .msg-bot-body { min-width: 0; }
+  .msg-bot-name { font-size: 12px; color: var(--ab-fg3); margin-bottom: 2px; }
+  .msg-bot-text { font-size: 13px; color: var(--ab-fg); }
+  .sysline {
+    align-self: center; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--ab-fg2); background: none; border: none; padding: 2px 8px;
+  }
+  .sysline svg { width: 12px; height: 12px; color: var(--ab-green); }
+  .sysline .look { color: var(--ab-blue); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .mem-pop {
+    align-self: center; max-width: 86%; border: 1px solid var(--ab-border); border-radius: 10px;
+    background: var(--ab-panel); padding: 9px 12px; font-size: 12.5px;
+  }
+  .mem-pop .t { color: var(--ab-fg2); font-size: 12px; margin-bottom: 5px; }
+  .mem-pop .row { display: flex; gap: 7px; color: var(--ab-fg); }
+  .mem-pop .row svg { width: 12px; height: 12px; color: var(--ab-green); flex: none; margin-top: 3px; }
+  .chat-input {
+    margin: 0 18px 14px; border: 1px solid var(--ab-border); border-radius: 10px; background: var(--ab-panel);
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  }
+  .chat-input .ph { flex: 1; font-size: 13px; color: var(--ab-fg3); }
+  .send { width: 28px; height: 28px; border-radius: 50%; background: var(--ab-primary); color: var(--ab-primary-fg); border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .send svg { width: 14px; height: 14px; }
+  .send:disabled { opacity: 0.45; cursor: default; }
+  .demo-controls { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid var(--ab-border); background: var(--ab-panel); flex: none; }
+  .demo-controls .lab { font-size: 12px; color: var(--ab-fg2); }
+
+  /* ---- 流程图（所有者 + 事件顺序）---- */
+  .flow { display: flex; align-items: stretch; gap: 0; padding: 14px 18px 16px; border-top: 1px solid var(--ab-border); overflow-x: auto; }
+  .flow-step {
+    flex: 1; min-width: 128px; border: 1px solid var(--ab-border); border-radius: 10px;
+    background: var(--ab-panel); padding: 9px 11px;
+  }
+  .flow-step .who { font-size: 12px; color: var(--accent); margin-bottom: 3px; }
+  .flow-step .what { font-size: 12.5px; color: var(--ab-fg); line-height: 1.45; }
+  .flow-step .note { font-size: 12px; color: var(--ab-fg2); margin-top: 3px; }
+  .flow-arrow { align-self: center; flex: none; padding: 0 7px; color: var(--ab-fg3); display: flex; }
+  .flow-arrow svg { width: 16px; height: 16px; }
+
+  /* ---- 记忆列表（整理演示）---- */
+  .mem-list { padding: 14px 18px; }
+  .mem-list-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+  .mem-list-head .file { font-size: 12px; color: var(--ab-fg3); }
+  .mem-list-head .count { margin-left: auto; font-size: 12px; color: var(--ab-fg2); }
+  .mem-row {
+    display: flex; align-items: flex-start; gap: 9px; padding: 7px 10px; border-radius: 8px;
+    font-size: 13px; color: var(--ab-fg); transition: opacity 0.4s, background 0.3s;
+  }
+  .mem-row:hover { background: var(--ab-hover); }
+  .mem-row .date { font-size: 12px; color: var(--ab-fg2); flex: none; width: 42px; margin-top: 1px; }
+  .mem-row .txt { flex: 1; min-width: 0; }
+  .mem-row .badge {
+    font-size: 12px; color: var(--ab-green); border: 1px solid rgba(70, 191, 114, 0.45);
+    border-radius: 999px; padding: 0 7px; flex: none; margin-left: 6px;
+  }
+  .mem-row.is-dup { opacity: 0.45; }
+  .mem-row.is-out .txt { color: var(--ab-fg3); text-decoration: line-through; }
+  .mem-row.is-gone { opacity: 0; }
+  .mem-row.is-new-merge { background: rgba(70, 191, 114, 0.08); }
+  .mem-foot { font-size: 12px; color: var(--ab-fg2); border-top: 1px solid var(--ab-border); margin-top: 10px; padding-top: 9px; display: flex; gap: 14px; flex-wrap: wrap; }
+
+  /* ---- 边界卡片 ---- */
+  .guard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+  @media (max-width: 900px) { .guard-grid { grid-template-columns: 1fr; } }
+  .guard {
+    border: 1px solid var(--ab-border); border-radius: var(--radius); background: var(--ab-panel); padding: 14px 16px;
+  }
+  .guard h3 { margin: 0 0 5px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+  .guard h3 svg { width: 15px; height: 15px; color: var(--ab-fg2); flex: none; }
+  .guard p { margin: 0; font-size: 12.5px; color: var(--page-muted); }
+
+  /* ---- 开放问题（可点选）---- */
+  .q-card { border: 1px solid var(--ab-border); border-radius: var(--radius); background: var(--ab-panel); padding: 13px 16px; margin-bottom: 10px; }
+  .q-card .q { font-size: 13.5px; margin-bottom: 9px; }
+  .q-card .q .no { color: var(--accent); font-weight: 600; margin-right: 6px; }
+  .q-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .q-chip {
+    font: inherit; font-size: 12.5px; border-radius: 999px; cursor: pointer; padding: 5px 13px;
+    border: 1px solid var(--ab-border); background: none; color: var(--page-muted);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .q-chip:hover { color: var(--page-fg); border-color: var(--ab-border-hover); }
+  .q-chip.is-on { border-color: var(--accent); color: var(--page-fg); background: rgba(128, 190, 255, 0.1); }
+  .q-chip .rec { font-size: 12px; color: var(--ab-green); border: 1px solid rgba(70, 191, 114, 0.45); border-radius: 999px; padding: 0 6px; }
+  .foot-note { margin-top: 18px; font-size: 12.5px; color: var(--page-muted); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="head">
+    <h1>「记忆自动进化」交互稿</h1>
+    <div class="ver">v1 · 2026-12-15 · 自动记 + 定期整理</div>
+  </div>
+  <p class="head-sub">
+    打开后，Bot 会<b>自己把值得长期记住的东西记下来</b>，并<b>定期把记忆整理干净</b>。
+    设置分两层：<b>全局默认开关</b> + <b>每个 Bot 单独覆盖</b>（这两层已经做出来了）；本稿演示的是打开之后发生什么。
+    里面标了 <span style="color:var(--ab-green)">建议新增</span> 的地方，是我建议这次一起加的界面；其余均为已实现的样子。
+  </p>
+
+  <div class="scene-tabs" id="scene-tabs">
+    <button type="button" class="scene-tab is-active" data-scene="1"><span class="no">1</span>配置在哪</button>
+    <button type="button" class="scene-tab" data-scene="2"><span class="no">2</span>自动记</button>
+    <button type="button" class="scene-tab" data-scene="3"><span class="no">3</span>定期整理</button>
+    <button type="button" class="scene-tab" data-scene="4"><span class="no">4</span>边界与由你定</button>
+  </div>
+
+  <!-- ================= 第 1 幕：配置在哪 ================= -->
+  <section class="scene is-active" id="scene-1">
+    <h2 class="scene-title">配置在哪</h2>
+    <p class="scene-sub">上面是全局默认开关，下面是单个 Bot 的覆盖。两边是联动的，可以试着切换。</p>
+    <div class="stage">
+      <div class="win">
+        <div class="win-bar">设置 › Agent 能力 › Bot<span class="demo-tag">演示界面 · 与已实现一致</span></div>
+        <div class="win-body set-page">
+          <div class="set-card">
+            <div class="set-row">
+              <div class="set-main">
+                <div class="set-name">Bot 功能</div>
+                <div class="set-desc">关闭后所有 Bot 停止响应：不可唤醒、不可新建会话；会话记录保留。</div>
+              </div>
+              <label class="switch"><input type="checkbox" checked disabled><span class="switch-track"></span></label>
+            </div>
+            <div class="set-row">
+              <div class="set-main">
+                <div class="set-name">记忆自动进化</div>
+                <div class="set-desc">所有 Bot 的默认值，单个 Bot 可在自己的设置里单独修改。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="global-switch"><span class="switch-track"></span></label>
+            </div>
+            <div class="set-row">
+              <div class="set-main">
+                <div class="set-name">进化频率</div>
+                <div class="set-desc">自动记是实时的：每轮对话结束就记，不用等频率。这个频率只管多久把记忆整理一次（去重、合并、清过时的），整理只在 Bot 空闲时进行。</div>
+              </div>
+              <select class="set-select" id="global-frequency" disabled>
+                <option>每小时一次</option>
+                <option>每 6 小时一次</option>
+                <option selected>每天一次</option>
+                <option>每周一次</option>
+                <option>每月一次</option>
+              </select>
+            </div>
+            <div class="set-row">
+              <div class="set-main">
+                <div class="set-name">新建 Bot 使用的智能体</div>
+                <div class="set-desc">新建 Bot 时预选的智能体，创建时可改。</div>
+              </div>
+              <select class="set-select"><option>ZCode CLI</option></select>
+            </div>
+            <div class="set-row">
+              <div class="set-main">
+                <div class="set-name">数据目录</div>
+                <div class="set-desc">所有 Bot 主目录的根目录，只读。</div>
+              </div>
+              <code style="font-size:12px;color:var(--ab-fg2)">…\agent-bots\</code>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="anno">
+        <div class="anno-item"><span class="no">1</span><span><b>全局开关</b>：所有 Bot 的默认值，默认关闭。<span class="done-tag">已实现</span></span></div>
+        <div class="anno-item"><span class="no">2</span><span>打开它，下面那个没单独设置的 Bot 就跟着变成「开启」，下面的「进化频率」也从灰变可用。<span class="done-tag">已实现</span></span></div>
+        <div class="anno-item"><span class="no">3</span><span><b>进化频率</b>：多久整理一次记忆，最细可以每小时一次；也是先定全局默认、单个 Bot 可覆盖。自动记本身是实时的——每轮结束就记，频率只管整理。</span></div>
+        <div class="anno-item"><span class="no">4</span><span><b>单个 Bot 覆盖</b>：三选一；「跟随全局」旁边永远显示全局开关现在的状态，不用猜。<span class="done-tag">已实现</span></span></div>
+        <div class="anno-item"><span class="no">5</span><span><b>「这台 Bot 的记忆」卡</b>：让你看得见记了什么、记了多少、去哪里手改。是本稿建议新增的唯一界面。<span class="new-tag">建议新增</span></span></div>
+      </div>
+    </div>
+    <div class="stage" style="margin-top:18px">
+      <div class="win">
+        <div class="win-bar">右键 Bot 行 ›「Bot 设置」› 记忆<span class="demo-tag">演示界面</span></div>
+        <div class="win-body set-page">
+          <div class="field-label" style="margin-top:0">记忆自动进化</div>
+          <label class="radio"><input type="radio" name="botmem" value="inherit" checked><span class="dot"></span>跟随全局（当前：<b id="global-word">关闭</b>）</label>
+          <label class="radio"><input type="radio" name="botmem" value="on"><span class="dot"></span>开启</label>
+          <label class="radio"><input type="radio" name="botmem" value="off"><span class="dot"></span>关闭</label>
+          <div class="set-desc" style="margin-top:8px">不单独设置时，沿用「设置 › Agent 能力 › Bot」里的全局开关。</div>
+          <div class="set-desc" style="margin-top:14px;padding-top:10px;border-top:1px solid var(--ab-border)">
+            这台 Bot 的记忆自动进化：<b id="effective-word" style="color:var(--ab-fg)">跟随全局 → 关闭</b>
+          </div>
+
+          <div class="field-label">进化频率</div>
+          <select class="set-select" id="bot-frequency" style="width:auto" disabled>
+            <option id="bot-frequency-inherit">跟随全局（当前：每天一次）</option>
+            <option>每小时一次</option>
+            <option>每 6 小时一次</option>
+            <option>每天一次</option>
+            <option>每周一次</option>
+            <option>每月一次</option>
+          </select>
+          <div class="set-desc" style="margin-top:6px">多久把这台 Bot 的记忆整理一次；只在它空闲时进行。自动记不受影响，每轮结束都记。</div>
+
+          <div class="mem-card">
+            <div class="mem-card-head">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/></svg>
+              这台 Bot 的记忆<span class="count" id="mem-card-count">已记下 8 条 · 最近更新 今天 09:12</span>
+            </div>
+            <div class="mem-card-sub">记忆就是这台 Bot 主目录里的普通文件（MEMORY.md + memory\），你可以直接改，改完下次对话生效。</div>
+            <div class="card-preview">
+              <div class="card-mem-row"><span class="date">12-15</span><span>工单回复要带上工单号和当前状态</span></div>
+              <div class="card-mem-row"><span class="date">12-14</span><span>HROD 的发布窗口是每周二、四 22:00–23:00</span></div>
+              <div class="card-mem-row"><span class="date">12-13</span><span>汇报偏好：先给结论，再给过程</span></div>
+            </div>
+            <div class="mem-card-actions">
+              <button type="button" class="btn btn-primary" id="card-evolve" disabled>立即进化</button>
+              <button type="button" class="btn btn-ghost" id="card-view-all">查看全部</button>
+            </div>
+            <div class="mem-card-actions">
+              <button type="button" class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>打开记忆文件夹</button>
+              <button type="button" class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>复制路径</button>
+            </div>
+            <div class="card-evolve-note" id="card-evolve-note" hidden>整理完成：合并 1 组重复、清理 1 条过时（演示）。</div>
+          </div>
+        </div>
+      </div>
+      <div class="anno">
+        <div class="anno-item"><span class="no">6</span><span>切到「开启 / 关闭」，这台 Bot 就不再跟着全局走；切回「跟随全局」恢复联动。下面的「进化频率」跟着生效状态一起变灰 / 可用。</span></div>
+        <div class="anno-item"><span class="no">7</span><span><b>看得见</b>：卡片里直接预览最近几条记忆；「查看全部」跳到第 3 幕的完整列表。条数与最近更新来自真实记忆文件。</span></div>
+        <div class="anno-item"><span class="no">8</span><span><b>手动进化</b>：「立即进化」不等频率，点一下就对现有记忆整理一次（Bot 空闲时才动手）。进化关着时按钮是灰的。<span class="new-tag">建议新增</span></span></div>
+      </div>
+    </div>
+  </section>
+  <!-- ================= 第 2 幕：自动记 ================= -->
+  <section class="scene" id="scene-2">
+    <h2 class="scene-title">自动记：什么时候记、记什么</h2>
+    <p class="scene-sub">这轮对话结束后发生了什么。可以先在下面把这台 Bot 切成「关闭」再点发送，对比效果。</p>
+    <div class="stage">
+      <div class="win">
+        <div class="win-bar">「HROD运维工程师」的会话<span class="demo-tag">演示数据</span></div>
+        <div class="win-body">
+          <div class="chat" id="chat">
+            <div class="msg-user">帮我看下工单 4521 为什么超时了</div>
+            <div class="msg-bot">
+              <span class="avatar"></span>
+              <div class="msg-bot-body">
+                <div class="msg-bot-name">HROD运维工程师</div>
+                <div class="msg-bot-text">查过了：4521 是发布窗口期间排队导致超时，不是故障。已按老办法转给值班组跟进，回复时我会带上工单号和当前状态。</div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input">
+            <span class="ph">继续输入以排队后继续修改…</span>
+            <button type="button" class="send" id="chat-send" title="发送并演示这一轮结束">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+            </button>
+          </div>
+          <div class="flow">
+            <div class="flow-step"><div class="who">会话</div><div class="what">这一轮正常结束</div><div class="note">只认成功的一轮</div></div>
+            <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="flow-step"><div class="who">记忆引擎（后台）</div><div class="what">小结这轮对话，挑出值得长期记的</div><div class="note">独立的一次小调用，不进会话上下文</div></div>
+            <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="flow-step"><div class="who">Bot 主目录（文件）</div><div class="what">写成一条记忆，最新在前</div><div class="note">普通文件，你随时可以手改</div></div>
+            <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="flow-step"><div class="who">下一次对话</div><div class="what">开场就带着记忆索引</div><div class="note">不需要 Bot 自己去读</div></div>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <span class="lab">这台 Bot 的记忆自动进化</span>
+          <label class="radio" style="margin-right:14px"><input type="radio" name="botmem2" value="inherit" checked><span class="dot"></span>跟随全局</label>
+          <label class="radio" style="margin-right:14px"><input type="radio" name="botmem2" value="on"><span class="dot"></span>开启</label>
+          <label class="radio"><input type="radio" name="botmem2" value="off"><span class="dot"></span>关闭</label>
+          <button type="button" class="btn" id="chat-replay" style="margin-left:auto">重播</button>
+        </div>
+      </div>
+      <div class="anno">
+        <div class="anno-item"><span class="no">1</span><span><b>记什么</b>：只记长期有用的——你的偏好、约定、项目事实、踩过的坑。一次性的排查过程不记。这一步是实时的：这轮结束、下轮开始前就记好了，不用等频率。</span></div>
+        <div class="anno-item"><span class="no">2</span><span><b>记完提不提示</b>：默认给一行小字（点「查看」能看记了什么）。要不要这行字，第 4 幕由你定。</span></div>
+        <div class="anno-item"><span class="no">3</span><span><b>不需要授权</b>：Bot 会话默认只读，但记忆写在它自己的主目录里，走后台通道，不经过会话权限，也不会碰你的工作区。</span></div>
+        <div class="anno-item"><span class="no">4</span><span><b>有成本</b>：每轮结束后多一次小的后台调用。默认关闭，开了才产生。</span></div>
+        <div class="anno-item"><span class="no">5</span><span>点发送后，第 1 幕记忆卡里的条数也会 +1，两处是同一份事实。</span></div>
+      </div>
+    </div>
+  </section>
+  <!-- ================= 第 3 幕：定期整理 ================= -->
+  <section class="scene" id="scene-3">
+    <h2 class="scene-title">定期整理：把记忆收拾干净</h2>
+    <p class="scene-sub">记忆会越攒越多、越来越重复。整理做的事：去重、合并、清掉过时的，索引重新排好。点下面的按钮看一次整理。</p>
+    <div class="stage">
+      <div class="win">
+        <div class="win-bar">这台 Bot 的记忆 · MEMORY.md 与 memory\ 文件夹<span class="demo-tag">演示数据</span></div>
+        <div class="win-body mem-list">
+          <div class="mem-list-head">
+            <span style="font-size:13px;font-weight:500">记忆</span>
+            <span class="count" id="mem-count">共 8 条</span>
+          </div>
+          <div id="mem-rows">
+            <div class="mem-row" data-merge="ticket"><span class="date">12-15</span><span class="txt">工单回复要带上工单号和当前状态</span></div>
+            <div class="mem-row is-dup" data-merge="ticket"><span class="date">12-15</span><span class="txt">工单回复要附上工单号</span><span class="badge" hidden>与上一条重复</span></div>
+            <div class="mem-row"><span class="date">12-14</span><span class="txt">HROD 的发布窗口是每周二、四 22:00–23:00</span></div>
+            <div class="mem-row is-out"><span class="date">12-13</span><span class="txt">部署流程：先停 nginx 再发包</span><span class="badge" hidden>已被新流程取代</span></div>
+            <div class="mem-row"><span class="date">12-13</span><span class="txt">汇报偏好：先给结论，再给过程</span></div>
+            <div class="mem-row"><span class="date">12-12</span><span class="txt">数据库巡检脚本在 /ops/patrol.sh，每晚 2 点跑</span></div>
+            <div class="mem-row"><span class="date">12-12</span><span class="txt">Zeus 令牌过期前一天要续期</span></div>
+            <div class="mem-row"><span class="date">11-30</span><span class="txt">年度盘点模板在共享盘 /模板/盘点</span></div>
+          </div>
+          <div class="mem-foot" id="mem-foot" hidden>
+            <span>整理于 2026-12-15 03:00</span><span>合并 1 组</span><span>清理 1 条</span><span>原文件已备份，可回退</span>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <button type="button" class="btn btn-primary" id="mem-clean">立即进化（演示）</button>
+          <button type="button" class="btn" id="mem-reset">重置</button>
+          <span class="lab" style="margin-left:auto;color:var(--ab-fg2);font-size:12px">触发时机：到了设定的进化频率 · 且这台 Bot 空闲时</span>
+        </div>
+      </div>
+      <div class="anno">
+        <div class="anno-item"><span class="no">1</span><span><b>只在空闲时做</b>：Bot 正在干活、有没答完的来件时不整理，不打扰正常工作。</span></div>
+        <div class="anno-item"><span class="no">2</span><span><b>只看记忆文件本身</b>：不翻会话的原始记录。这一点是有意的——引擎自带的整理会去检索全部会话记录，而那个目录是所有项目共用的，有把别的东西带进记忆的风险；Bot 的整理不用它。</span></div>
+        <div class="anno-item"><span class="no">3</span><span><b>可回退</b>：整理前先把记忆文件备份一份，整理坏了可以恢复。</span></div>
+        <div class="anno-item"><span class="no">4</span><span><b>不打扰进行中的会话</b>：正在聊的这轮不受影响，下一次对话用整理后的记忆。这个按钮和第 1 幕记忆卡上的「立即进化」是同一个动作。</span></div>
+      </div>
+    </div>
+  </section>
+  <!-- ================= 第 4 幕：边界与由你定 ================= -->
+  <section class="scene" id="scene-4">
+    <h2 class="scene-title">边界，和需要你拍板的 4 件事</h2>
+    <p class="scene-sub">先说清楚的底线，然后是 4 个开放问题。每个问题点一个选项就算投票，选完告诉我就行。</p>
+
+    <div class="guard-grid">
+      <div class="guard">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></svg>关掉立刻生效</h3>
+        <p>全局或单个 Bot 关闭后：不再记、不再整理。已经记下的内容保留，可以继续查看和手改。</p>
+      </div>
+      <div class="guard">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2c-2.5 3.5-2.5 6.5 0 10-3.5.5-6.5 2-8 6"/><path d="M9.5 14.5c1.5-3 4-4.5 6.5-4.5"/></svg>手改有效</h3>
+        <p>记忆就是普通文件。你删掉一条、改一句话，下次对话就按改过的来；Bot 不会改回你的修改之外的内容。</p>
+      </div>
+      <div class="guard">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>不需要授权</h3>
+        <p>Bot 会话默认只读；记忆的写入走 Bot 自己主目录的后台通道，不经过会话权限，也绝不会写你的工作区。</p>
+      </div>
+      <div class="guard">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>成本可控</h3>
+        <p>每轮结束后多一次小的后台小结调用；整理一次约等于一轮对话的用量。默认关闭，开了才产生，第 4 幕里可以只对个别 Bot 开。</p>
+      </div>
+    </div>
+
+    <div class="q-card">
+      <div class="q"><span class="no">1</span>会话里要不要显示「已记下 N 条记忆」？</div>
+      <div class="q-chips" data-q="hint">
+        <button type="button" class="q-chip is-on">显示一行小字<span class="rec">建议</span></button>
+        <button type="button" class="q-chip">不显示，安静地记</button>
+      </div>
+    </div>
+    <div class="q-card">
+      <div class="q"><span class="no">2</span>用 ACP 智能体的 Bot（比如接了外部 Agent 的）支持吗？</div>
+      <div class="q-chips" data-q="acp">
+        <button type="button" class="q-chip">一期不支持，只有内置智能体能用<span class="rec">建议</span></button>
+        <button type="button" class="q-chip is-on">也要支持（需要外部 Agent 配合，做不了自动记）</button>
+      </div>
+    </div>
+    <div class="q-card">
+      <div class="q"><span class="no">3</span>设置页里要不要加「这台 Bot 的记忆」卡（第 1 幕右下角那个）？</div>
+      <div class="q-chips" data-q="card">
+        <button type="button" class="q-chip is-on">要，看得见才放心<span class="rec">建议</span></button>
+        <button type="button" class="q-chip">不要，保持设置页最简</button>
+      </div>
+    </div>
+    <div class="q-card">
+      <div class="q"><span class="no">4</span>记忆放在哪？</div>
+      <div class="q-chips" data-q="where">
+        <button type="button" class="q-chip is-on">统一放在 Bot 主目录里（手写的旧记忆一并迁过去）<span class="rec">建议</span></button>
+        <button type="button" class="q-chip">放引擎默认的数据目录（自动记的和手写的分成两处）</button>
+      </div>
+    </div>
+
+    <p class="foot-note">
+      选完把编号和选项告诉我（例如「2 选 1、3 选 2」）即可。方案确认后我再动代码；实现顺序建议：先接「自动记」，跑通后再加「定期整理」。
+    </p>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var state = { global: false, bot: "inherit", memCount: 8 };
+
+  function el(id) { return document.getElementById(id); }
+  function fmt(n) { return "已记下 " + n + " 条 · 最近更新 今天 09:12"; }
+  function effective() {
+    return state.bot === "inherit" ? state.global : state.bot === "on";
+  }
+  function effectiveWord() {
+    if (state.bot === "inherit") return "跟随全局 → " + (state.global ? "开启" : "关闭");
+    return (state.bot === "on" ? "开启" : "关闭") + "（单独设置）";
+  }
+  function refreshGlobalWord() {
+    var word = state.global ? "开启" : "关闭";
+    el("global-word").textContent = word;
+    el("effective-word").textContent = effectiveWord();
+    el("mem-card-count").textContent = fmt(state.memCount);
+    // 频率只在进化真正生效时才有意义：全局没开就灰掉全局的；这台 Bot 实际没开就灰掉它自己的。
+    el("global-frequency").disabled = !state.global;
+    el("bot-frequency").disabled = !effective();
+    // 「立即进化」同理：进化关着时没有可整理的东西。
+    el("card-evolve").disabled = !effective();
+  }
+
+  // ---- 幕切换 ----
+  var tabs = document.querySelectorAll(".scene-tab");
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].addEventListener("click", function () {
+      for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle("is-active", tabs[j] === this);
+      var scenes = document.querySelectorAll(".scene");
+      for (var k = 0; k < scenes.length; k++) {
+        scenes[k].classList.toggle("is-active", scenes[k].id === "scene-" + this.getAttribute("data-scene"));
+      }
+    });
+  }
+
+  // ---- 全局开关 ↔ 单个 Bot 覆盖 ----
+  el("global-switch").addEventListener("change", function () {
+    state.global = this.checked;
+    refreshGlobalWord();
+  });
+  // 全局频率变了，单个 Bot 那边「跟随全局」旁注的当前值也要跟着说。
+  el("global-frequency").addEventListener("change", function () {
+    el("bot-frequency-inherit").textContent = "跟随全局（当前：" + this.value + "）";
+  });
+  function bindRadios(name, apply) {
+    var inputs = document.querySelectorAll('input[name="' + name + '"]');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener("change", function () {
+        if (this.checked) apply(this.value);
+      });
+    }
+  }
+  function syncRadios(name, value) {
+    var inputs = document.querySelectorAll('input[name="' + name + '"]');
+    for (var i = 0; i < inputs.length; i++) inputs[i].checked = inputs[i].value === value;
+  }
+  bindRadios("botmem", function (value) {
+    state.bot = value;
+    syncRadios("botmem2", value);
+    refreshGlobalWord();
+  });
+  bindRadios("botmem2", function (value) {
+    state.bot = value;
+    syncRadios("botmem", value);
+    refreshGlobalWord();
+  });
+
+  // ---- 第 2 幕：发送并演示一轮结束 ----
+  var chat = el("chat");
+  function addBubble(className, html) {
+    var node = document.createElement("div");
+    node.className = className;
+    node.innerHTML = html;
+    chat.appendChild(node);
+    return node;
+  }
+  function runTurn() {
+    var send = el("chat-send");
+    send.disabled = true;
+    addBubble("msg-user", "顺便记一下：以后发周报用我上次给的模板");
+    window.setTimeout(function () {
+      var node = addBubble("msg-bot", '<span class="avatar"></span><div class="msg-bot-body"><div class="msg-bot-name">HROD运维工程师</div><div class="msg-bot-text">好的，周报按你的模板来，以后每周五下班前发你。</div></div>');
+      node.style.opacity = "0";
+      window.setTimeout(function () { node.style.transition = "opacity 0.3s"; node.style.opacity = "1"; }, 20);
+    }, 650);
+    window.setTimeout(function () {
+      send.disabled = false;
+      if (!effective()) return;
+      state.memCount += 1;
+      el("mem-card-count").textContent = fmt(state.memCount);
+      var sys = document.createElement("button");
+      sys.type = "button";
+      sys.className = "sysline";
+      sys.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>已记下 1 条记忆 · <span class="look">查看</span>';
+      sys.addEventListener("click", function () {
+        var old = el("mem-pop-demo");
+        if (old) { old.remove(); return; }
+        var pop = document.createElement("div");
+        pop.className = "mem-pop";
+        pop.id = "mem-pop-demo";
+        pop.innerHTML = '<div class="t">刚写进这台 Bot 的记忆</div><div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>周报用你给的模板，每周五下班前发（2026-12-15）</span></div>';
+        chat.appendChild(pop);
+      });
+      chat.appendChild(sys);
+      chat.parentElement.scrollTop = chat.parentElement.scrollHeight;
+    }, 1400);
+  }
+  el("chat-send").addEventListener("click", function () {
+    var pops = chat.querySelectorAll(".mem-pop");
+    for (var i = 0; i < pops.length; i++) pops[i].remove();
+    runTurn();
+  });
+  el("chat-replay").addEventListener("click", function () {
+    // 只保留开场那一问一答，其余（追加的发言、提示、弹层）全部移除。
+    while (chat.children.length > 2) chat.removeChild(chat.lastChild);
+  });
+
+  // ---- 第 1 幕：记忆卡上的手动进化与查看全部 ----
+  el("card-evolve").addEventListener("click", function () {
+    var button = el("card-evolve");
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = "整理中…";
+    window.setTimeout(function () {
+      button.disabled = false;
+      button.textContent = "立即进化";
+      el("card-evolve-note").hidden = false;
+    }, 1200);
+  });
+  el("card-view-all").addEventListener("click", function () {
+    var tab = document.querySelector('.scene-tab[data-scene="3"]');
+    if (tab) tab.click();
+  });
+
+  // ---- 第 3 幕：整理演示 ----
+  var cleaned = false;
+  el("mem-clean").addEventListener("click", function () {
+    if (cleaned) return;
+    cleaned = true;
+    var dup = document.querySelector('.mem-row.is-dup');
+    var out = document.querySelector('.mem-row.is-out');
+    window.setTimeout(function () { if (dup) dup.querySelector(".badge").hidden = false; }, 250);
+    window.setTimeout(function () { if (out) out.querySelector(".badge").hidden = false; }, 650);
+    window.setTimeout(function () {
+      if (dup) dup.classList.add("is-gone");
+      if (out) out.classList.add("is-gone");
+      var kept = document.querySelector('.mem-row[data-merge="ticket"]:not(.is-dup)');
+      if (kept) {
+        kept.classList.add("is-new-merge");
+        var badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = "合并 2 条";
+        kept.appendChild(badge);
+      }
+    }, 1150);
+    window.setTimeout(function () {
+      el("mem-count").textContent = "共 6 条";
+      el("mem-foot").hidden = false;
+    }, 1500);
+  });
+  el("mem-reset").addEventListener("click", function () { window.location.reload(); });
+
+  // ---- 第 4 幕：开放问题点选 ----
+  var groups = document.querySelectorAll(".q-chips");
+  for (var g = 0; g < groups.length; g++) {
+    var chips = groups[g].querySelectorAll(".q-chip");
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].addEventListener("click", function () {
+        var mine = this.parentElement.querySelectorAll(".q-chip");
+        for (var m = 0; m < mine.length; m++) mine[m].classList.toggle("is-on", mine[m] === this);
+      });
+    }
+  }
+})();
+</script>
+</body>
+</html>

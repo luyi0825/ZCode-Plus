@@ -42,6 +42,11 @@ export type {
   AppControlBinding,
   AppControlServiceHandle,
 } from "#src/app-control/contract.js";
+export {
+  createAcpBridge,
+  type AcpBridge,
+  type AcpBridgeDependencies,
+} from "#src/app-control/acpBridge.js";
 export { createRemoteProjectService } from "#src/remote-projects/index.js";
 import { getZCodeDataRootDir as projectDataRoot } from "#src/paths.js";
 import { getDataBaseDir } from "#src/paths.js";
@@ -2995,6 +3000,29 @@ export function createLocalServices(options: {
       agents: (await zcodeAgentService.listCustomAcpAgents?.()) ?? [],
       disabledIds: (await zcodeAgentService.listAcpAgentDisabledIds?.()) ?? [],
     }),
+    // 记忆的提取与整理走宿主单次模型调用（提交消息生成同款）：模型取全局「进化模型」设置，
+    // 没有固定时取当前 Host View 的首选组合；思考程度取全局「进化思考程度」，没选时不带档位，
+    // 由 CLI 用最低档（跟随当前模型时也不沿用会话的档位）；没有可用模型时显式失败——
+    // 静默跳过会让「记下了」与事实不符。
+    textGenerator: {
+      async generateText(params) {
+        const preferred =
+          (await providerRuntime.modelSelection.getView()).preferredSelection ?? null;
+        const base = params.selection ?? preferred;
+        if (!base) throw new Error("当前没有可用模型，无法提取或整理记忆");
+        const selection = {
+          providerId: base.providerId,
+          modelId: base.modelId,
+          ...(params.thoughtLevel ? { options: { reasoningLevel: params.thoughtLevel } } : {}),
+        };
+        return await zcodeAgentService.generateWorkspaceText({
+          workspacePath: params.workspacePath,
+          selection,
+          prompt: params.prompt,
+          querySource: params.querySource,
+        });
+      },
+    },
     broadcastState: () =>
       broadcastService.send({ channel: AGENT_BOT_STATE_CHANNEL, payload: {} }),
   });

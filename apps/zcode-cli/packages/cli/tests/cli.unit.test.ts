@@ -6188,13 +6188,27 @@ test("loads dotenv for app-server only in development runtime", async () => {
   assert.equal(ctx.stderr.output(), "");
 });
 
-test("rejects the removed acp command", async () => {
+test("acp command answers ACP initialize over stdio", async () => {
+  // ACP 入口（docs/acp-agent-entry.md）：initialize 不需要连接应用，用一段输入即可验证命令已接线。
+  const { Readable } = await import("node:stream");
   const ctx = createContext(["acp"]);
-  const exitCode = await run(ctx);
+  const initialize = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: 1, clientCapabilities: {} },
+  });
+  // 输入必须是二进制片段：真实进程的 stdin 就是这样送数据的。
+  const exitCode = await run(ctx, {
+    protocolInput: Readable.from([Buffer.from(`${initialize}\n`)]),
+  });
+  // 应答由 ACP 连接异步写出，输入结束可能早于写出完成。
+  for (let attempt = 0; attempt < 50 && !ctx.stdout.output().includes("protocolVersion"); attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
-  assert.equal(exitCode, 1);
-  assert.match(ctx.stderr.output(), /Unknown command: acp/);
-  assert.equal(ctx.stdout.output(), "");
+  assert.equal(exitCode, 0);
+  assert.match(ctx.stdout.output(), /"protocolVersion":1/);
+  assert.doesNotMatch(ctx.stderr.output(), /Unknown command/);
 });
 
 test("returns an error for unknown commands", async () => {

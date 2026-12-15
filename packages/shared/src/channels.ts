@@ -22,6 +22,7 @@ import type {
   WebRemoteControlRendererActionResult,
 } from "#src/web-remote-relay/index.js";
 import type { AppSettings, Locale } from "./protocol.js";
+import type { OpenTaskWindowInput } from "./platform.js";
 import type { StorageCleanRequest, StorageCleanResult, StorageUsageSnapshot } from "./storage.js";
 import type {
   ArmsCustomEventPayload,
@@ -534,6 +535,8 @@ export const PlatformChannels = {
   CancelUpdateDownload: "zcode:cancel-update-download",
   /** Renderer → Main：打开独立自动更新窗口 */
   OpenUpdateStatusWindow: "zcode:open-update-status-window",
+  /** Renderer → Main：在新的独立窗口里打开一个已有会话 */
+  OpenTaskWindow: "zcode:open-task-window",
   /** Renderer → Main：读取自动更新偏好 */
   GetAutoUpdatePreferences: "zcode:get-auto-update-preferences",
   /** Renderer → Main：写入“自动下载并安装更新”偏好 */
@@ -717,6 +720,8 @@ export const HostMessageTypes = {
   AttachServicePort: "attach-service-port",
   /** main → host：精确释放一个 RPC MessagePort attachment */
   DetachServicePort: "detach-service-port",
+  /** main → host：外部 ACP 客户端入口的转发端口；只处理 acp-bridge 请求，不暴露服务集合 */
+  AttachAcpBridgePort: "attach-acp-bridge-port",
   /** 窗口关闭，清理资源 */
   Dispose: "dispose",
   /** 广播消息中转 */
@@ -1404,6 +1409,10 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.OpenUpdateStatusWindow]: {
     request: void;
+    response: void;
+  };
+  [PlatformChannels.OpenTaskWindow]: {
+    request: OpenTaskWindowInput;
     response: void;
   };
   [PlatformChannels.GetAutoUpdatePreferences]: {

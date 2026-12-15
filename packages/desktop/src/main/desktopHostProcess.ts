@@ -77,8 +77,13 @@ export interface WindowBootstrapOptions {
   supportsSettings?: boolean;
   initialWorkspacePath?: string;
   initialWorkspacePurpose?: WorkspacePurpose;
+  /** 初始工作区的身份隔离键；会话独立窗口打开 Bot 绑定的工作区时必须带上。 */
+  initialWorkspaceIdentity?: string;
+  /** 窗口启动后直接打开的会话（会话独立窗口用）；缺省进草稿或恢复上次会话。 */
+  initialTaskId?: string;
   unavailableWorkspacePath?: string;
-  windowKind?: "main" | "update-status";
+  /** `task-popout`：只显示被弹出的那个会话页，不渲染整套应用界面。 */
+  windowKind?: "main" | "update-status" | "task-popout";
   locale?: string;
 }
 
@@ -141,6 +146,8 @@ export function loadWindow(
         bootstrap?.supportsSettings == null ? undefined : String(bootstrap.supportsSettings),
       initialWorkspacePath: bootstrap?.initialWorkspacePath,
       initialWorkspacePurpose: bootstrap?.initialWorkspacePurpose,
+      initialWorkspaceIdentity: bootstrap?.initialWorkspaceIdentity,
+      initialTaskId: bootstrap?.initialTaskId,
       unavailableWorkspacePath: bootstrap?.unavailableWorkspacePath,
       windowKind: bootstrap?.windowKind,
       locale: bootstrap?.locale,

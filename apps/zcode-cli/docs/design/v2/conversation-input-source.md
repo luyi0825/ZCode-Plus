@@ -16,9 +16,11 @@ CLI 内部形状在 `packages/contracts/src/interfaces/session.port.ts`（`TurnI
 | `genUi`     | `path`、`title?`                            | 交互视图代用户发送                                                                                                 |
 | `session`   | `sessionId`、`title?`（`title` 只读旧数据） | App Host：模型跨会话发送时由 app-control 注入调用方会话                                                            |
 | `extension` | `pluginId`                                  | App Host：扩展网关代插件发送（[扩展宿主 §17.8](../../../../../docs/plugins/extension-host.md#178-可见标识与审计)） |
+| `acpClient` | 无                                          | App Host：ACP bridge 代外部 ACP 客户端（Zed、OpenIdea 等）发送（[ACP Agent 入口](../../../../../docs/acp-agent-entry.md)）           |
 
 - 每种都是 strict 对象：多一个字段或缺一个必填字段，整条命令按 `proto.invalidPayload` 拒绝。
 - `extension.pluginId` 是非空字符串，与 `pluginUi.pluginId` 同一取值规则。它来自扩展进程自报，只用于展示与归因，不是授权依据（扩展宿主 §7.3）。
+- `acpClient` 没有额外字段，也不设能力位：它随本仓库的 Host 与 CLI 同批发布；旧 CLI 不认识它时会整条拒绝命令，不会静默丢掉来源。与 `extension` 一样，只有 Host 内的可信组件能设置，渲染进程、手机与 relay 发来的同名来源被连接作用域拒绝。
 
 ## 2. 入口
 

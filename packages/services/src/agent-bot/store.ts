@@ -25,9 +25,13 @@ const groupsFileSchema = z.array(agentBotGroupRecordSchema);
 const groupMessagesFileSchema = z.array(agentBotGroupMessageSchema);
 const asksFileSchema = z.array(agentBotAskRecordSchema);
 
-/** 文件不存在时的默认设置：功能开启，新 bot 预选内置后端。 */
+/** 文件不存在时的默认设置：功能开启，记忆自动进化关闭、每天整理一次，新 bot 预选内置后端。 */
 const DEFAULT_SETTINGS: AgentBotSettings = {
   enabled: true,
+  autoMemoryEvolution: false,
+  evolutionFrequency: "daily",
+  evolutionModelSelection: null,
+  evolutionThoughtLevel: null,
   defaultBackend: { kind: "zcode-cli" },
 };
 

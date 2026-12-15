@@ -19,6 +19,7 @@
   - 使用 `ContextContentBody` 展示上下文窗口占用、breakdown、cache hit rate，以及 Coding Plan `Usage Remaining`
   - cache hit rate 只有在主轮累计命中率大于等于 78% 时展示；低于 78% 的值不在紧凑 context 面板中显示
   - 输入框 context 内的 Coding Plan 用量独立渲染，不复用 sidebar 菜单面板 UI
+  - `Context windows` 用量区块末尾（breakdown 与 cache hit rate 之后、Coding Plan / Start Plan 区块之前）提供手动压缩入口：可选的要求输入框与 `压缩` 按钮，规则见下文「手动压缩入口」
 - `packages/ui/src/components/ai-elements/context.tsx`
   - 增加了 0 上限保护，避免进度百分比出现无效值
   - 改为跟随当前环境 locale 格式化百分比、compact 数字和货币
@@ -59,3 +60,15 @@
 - 输入栏底部仍保留简洁的 context 入口
 - 用户悬停后可以看到更完整的上下文解释与当前 Coding Plan 剩余额度
 - 组件形式与 `elements.ai-sdk` 的 context 文档保持一致
+
+## 手动压缩入口
+
+`ChatContextUsage` 在 `Context windows` 用量区块末尾提供一行手动压缩入口：左侧是不填也可以的要求输入框，右侧是 `压缩` 按钮。入口只在 `Context windows` 用量区块可展示时出现。
+
+- 只点击 `压缩`：发送与在输入框提交 `/compact` 相同的 v4 `compact` 命令，不附带要求。
+- 输入要求后点击 `压缩`，或在要求输入框内按回车：要求随 `compact` 命令的 `instructions` 字段发送，例如「重点保留测试输出和报错原因」。要求首尾空白去除，去除后为空时按未填写处理。
+- 在输入框提交 `/compact <要求>` 与面板入口行为一致，要求同样进入 `instructions`。
+- 发送后清空要求输入框并关闭面板；压缩进度与结果由时间线的 compact marker 表达，面板不展示压缩进行中状态。
+- 要求输入框获得焦点或含非空白内容时，面板不因指针移出而关闭；输入框失焦、内容为空白且指针不在面板内时关闭面板，避免面板在失焦后一直停留。
+- Composer 禁用或自定义模型恢复进行中时，`压缩` 按钮禁用。
+- 任务运行中点击沿用 `/compact` 的既有规则：进入队列并提示已加入队列，要求随队列项保留；已有压缩在运行或排队时沿用既有的重复拒绝提示。

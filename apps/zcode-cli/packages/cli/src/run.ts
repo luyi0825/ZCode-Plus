@@ -728,6 +728,28 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
         totalTokensReminder,
         agentAlwaysBackground,
       );
+    case "acp": {
+      // `zcode acp`：以 ACP agent 的身份启动，把请求转给正在运行的 ZCode 桌面应用（docs/acp-agent-entry.md）。
+      const { createAcpBridgeClient, loadAcpEntrySessionMap, resolveAcpBridgeDataDir, runAcpAgentServer } =
+        await import("@zcode/adapters/acp-entry");
+      const { Readable, Writable } = await import("node:stream");
+      const dataDir = resolveAcpBridgeDataDir();
+      await runAcpAgentServer({
+        bridge: createAcpBridgeClient({ dataDir }),
+        sessions: await loadAcpEntrySessionMap(dataDir),
+        // 与协议命令共用同一个输入注入口，测试可以送入一段 ACP 请求。
+        stdin: commandDeps.protocolInput
+          ? Readable.from(commandDeps.protocolInput)
+          : process.stdin,
+        stdout: new Writable({
+          write(chunk, _encoding, callback) {
+            ctx.stdout.write(Buffer.from(chunk).toString("utf8"));
+            callback();
+          },
+        }),
+      });
+      return 0;
+    }
     default:
       ctx.stderr.write(`Unknown command: ${commandName(parsed.positionals)}\n\n`);
       writeHelp(ctx.stderr, options.locale, options.detectedLocale);

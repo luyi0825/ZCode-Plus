@@ -61,12 +61,67 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     const calls = () => page.evaluate(() => window.__agentBotCalls.slice());
     const botRow = (id) => page.locator(`[data-testid="agent-bot-sidebar-bot-${id}"]`);
     const menuItem = (name) => page.getByRole("menuitem", { name, exact: true });
+    const tab = (name) => page.getByRole("tab", { name, exact: true });
 
     await page.setViewportSize({ width: 1280, height: 800 });
     // 设置页把模型选择器等真实依赖拉进模块图，首轮 transform 约 30s+，goto 放宽到 90s。
     await page.goto(`${server.resolvedUrls.local[0]}fixture?theme=dark&locale=zh-CN`, {
       timeout: 90000,
     });
+    await botRow("bot-a").waitFor();
+
+    // 设置 › Agent 能力 › Bot（§8.3.1）：记忆自动进化的全局开关默认关闭，打开后单个 Bot 的
+    // 「跟随全局」旁注随之变成「当前：开启」。
+    await page.goto(`${server.resolvedUrls.local[0]}fixture?theme=dark&locale=zh-CN&view=settings`);
+    const memorySwitch = page.locator('[data-testid="settings-agent-bot-memory-evolution"]');
+    await memorySwitch.waitFor();
+    assert.equal(await memorySwitch.getAttribute("aria-checked"), "false");
+    // Bot 界面不再出现「后端」：那一行叫「新建 Bot 使用的智能体」（§8.3.1）。
+    const section = page.locator('[data-testid="settings-agent-bot"]');
+    assert.doesNotMatch(await section.innerText(), /后端/);
+    assert.match(await section.innerText(), /新建 Bot 使用的智能体/);
+    // 「进化模型」不随总开关变灰：开关没开也能选，默认跟随当前模型并显示是哪个模型。
+    const evolutionModel = page.locator('[data-testid="settings-agent-bot-evolution-model"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="settings-agent-bot-evolution-model"]');
+      return el instanceof HTMLButtonElement && !el.disabled;
+    });
+    assert.match(await evolutionModel.innerText(), /跟随当前模型（deepseek-v4-flash）/);
+    await memorySwitch.click();
+    assert.equal(await memorySwitch.getAttribute("aria-checked"), "true");
+    // 选一个具体模型立即保存。
+    await evolutionModel.click();
+    // 夹具里的供应商没有账号接入信息，模型收在供应商子菜单里（真实应用里直接列出）；
+    // 选项文字是模型 ID。
+    await page.getByRole("menuitem", { name: "测试供应商", exact: true }).click();
+    await page.getByText("deepseek-v4-flash", { exact: true }).first().click();
+    await page.waitForFunction(() =>
+      window.__agentBotCalls.some((call) => call.includes("deepseek-v4-flash")),
+    );
+    assert.match(await evolutionModel.innerText(), /deepseek-v4-flash/);
+    // 「进化思考程度」：候选取决于进化模型，改了立即保存（夹具里是 low / high 两档）。
+    await page.locator('[data-testid="settings-agent-bot-evolution-thought"]').click();
+    await page.getByRole("option").last().click();
+    await page.waitForFunction(() =>
+      window.__agentBotCalls.includes("updateSettings:thought:high"),
+    );
+    // 等选择框的文字切换动画结束再截图。
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(artifacts, "settings-memory-evolution.png") });
+    await botRow("bot-a").click({ button: "right" });
+    await menuItem("Bot 设置").click();
+    await tab("记忆").click();
+    // 右键菜单偶尔不自动关，会把页面标成 aria-hidden，role 查询会落空：这一步用 CSS 定位。
+    const inheritLabel = page
+      .locator('[aria-label="记忆自动进化"] label')
+      .first();
+    await inheritLabel.waitFor();
+    // 旁注要等设置快照广播刷新后才变成「开启」。
+    await inheritLabel.filter({ hasText: "开启" }).waitFor();
+    assert.equal(await inheritLabel.locator("input").isChecked(), true);
+
+    // 回到基础画面继续。
+    await page.goto(`${server.resolvedUrls.local[0]}fixture?theme=dark&locale=zh-CN`);
     await botRow("bot-a").waitFor();
 
     // 充实的两行：名称行右端是相对时间，第二行是最后一次会话内容（Markdown 标记不露出）；
@@ -193,19 +248,47 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     await menuItem("标记为已读").click();
     assert.ok((await calls()).includes("markAllRead:bot-a"));
 
-    // Bot 设置在右侧主区打开（不再是弹窗）；ACP 后端时 MCP 区禁用。
+    // Bot 设置在右侧主区打开（不再是弹窗），分四个页签，打开时停在「基本」。
     await botRow("bot-b").click({ button: "right" });
     await menuItem("Bot 设置").click();
     await page.locator('[data-testid="agent-bot-settings-view"]').waitFor();
     assert.equal(await page.locator('[data-testid="agent-bot-form-dialog"]').count(), 0);
+    assert.equal(await tab("基本").getAttribute("aria-selected"), "true");
+    // 四个页签在视口内一行排开。
+    for (const name of ["基本", "模型", "能力", "记忆"]) {
+      const box = await tab(name).boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= 1280, `「${name}」页签超出视口`);
+    }
+    // 「基本」只有名称、工作区、头像、使命；MCP 在「能力」页签里。
+    assert.equal(await page.locator('[data-testid="agent-bot-mcp-add"]').count(), 0);
+    await page.screenshot({ path: join(artifacts, "settings-tab-basic.png") });
+    await tab("模型").click();
+    await page.screenshot({ path: join(artifacts, "settings-tab-model.png") });
+    // ACP 后端时 MCP 区禁用。
+    await tab("能力").click();
     assert.equal(await page.locator('[data-testid="agent-bot-mcp-add"]').isDisabled(), true);
+    await page.screenshot({ path: join(artifacts, "settings-tab-capabilities.png") });
+    // 「记忆」：记忆自动进化默认跟随全局（旁注全局开关当前为关闭）；选「开启」后随保存一起提交。
+    await tab("记忆").click();
+    const memoryRadio = (name) => page.getByRole("radio", { name, exact: true });
+    assert.equal(await memoryRadio("跟随全局（当前：关闭）").isChecked(), true);
+    await page.screenshot({ path: join(artifacts, "settings-tab-memory.png") });
+    await memoryRadio("开启").click();
+    assert.equal(await memoryRadio("开启").isChecked(), true);
+    // 「立即进化」随进化开启变为可用；记忆卡显示预览与条数，点立即进化记账。
+    await page.locator('[data-testid="agent-bot-memory-evolve"]').waitFor();
+    assert.equal(await page.locator('[data-testid="agent-bot-memory-evolve"]').isDisabled(), false);
+    assert.equal(await page.locator('[data-testid="agent-bot-memory-card"] .card-mem-row').count(), 3);
+    await page.locator('[data-testid="agent-bot-memory-evolve"]').click();
+    assert.ok((await calls()).includes("evolve:bot-b"));
 
-    // 设置页里选头像并保存，保存后进入该 Bot 的详情页。
+    // 回到「基本」选头像并保存，保存后进入该 Bot 的详情页。
+    await tab("基本").click();
     await page.getByRole("button", { name: "开心", exact: true }).click();
     await page.getByRole("button", { name: "#EB4699", exact: true }).click();
     await page.locator('[data-testid="agent-bot-settings-save"]').click();
     await page.locator('[data-testid="agent-bot-detail-view"]').waitFor();
-    assert.ok((await calls()).includes("update:bot-b:happy:#EB4699:mcp0"));
+    assert.ok((await calls()).includes("update:bot-b:happy:#EB4699:mcp0:memtrue"));
     const updatedAvatar = botRow("bot-b").locator("svg[data-expression]");
     await updatedAvatar.waitFor();
     assert.equal(await updatedAvatar.getAttribute("data-expression"), "happy");
@@ -214,10 +297,26 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
       "rgb(235, 70, 153)",
     );
 
-    // 内置后端的 Bot：MCP 可用，添加命令服务器（含环境变量）并保存。
+    // 重新打开设置，「记忆」里仍是「开启」。
+    await botRow("bot-b").click({ button: "right" });
+    await menuItem("Bot 设置").click();
+    await page.locator('[data-testid="agent-bot-settings-view"]').waitFor();
+    await tab("记忆").click();
+    assert.equal(await memoryRadio("开启").isChecked(), true);
+
+    // 内置后端的 Bot：名称留空时点保存，自动切回「基本」并提示。
     await botRow("bot-a").click({ button: "right" });
     await menuItem("Bot 设置").click();
     await page.locator('[data-testid="agent-bot-settings-view"]').waitFor();
+    const nameInput = page.getByLabel("名称", { exact: true });
+    await nameInput.fill("");
+    await tab("模型").click();
+    await page.locator('[data-testid="agent-bot-settings-save"]').click();
+    assert.equal(await tab("基本").getAttribute("aria-selected"), "true");
+    await page.getByRole("alert").filter({ hasText: "名称必填" }).waitFor();
+    await nameInput.fill("测试");
+    // MCP 可用：添加命令服务器（含环境变量）并保存。
+    await tab("能力").click();
     await page.locator('[data-testid="agent-bot-mcp-add"]').click();
     await page.getByLabel("服务器名称", { exact: true }).fill("fs");
     await page.getByLabel("命令与参数", { exact: true }).fill("npx -y server-fs /tmp");
@@ -225,7 +324,7 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     await page.screenshot({ path: join(artifacts, "settings-zh-CN-dark.png") });
     await page.locator('[data-testid="agent-bot-settings-save"]').click();
     await page.locator('[data-testid="agent-bot-detail-view"]').waitFor();
-    assert.ok((await calls()).includes("update:bot-a:default:auto:mcp1"));
+    assert.ok((await calls()).includes("update:bot-a:default:auto:mcp1:meminherit"));
 
     // 回到群聊视图（点侧栏的群条目）。
     await groupRow.click();

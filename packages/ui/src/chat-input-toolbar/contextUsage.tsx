@@ -7,13 +7,18 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type FocusEvent,
 } from "react";
 import {
   type CodingPlanResetType,
   type ZCodeContextUsageBreakdownItem,
   type ZCodeProvider,
 } from "@zcode/shared";
-import { TID_CHAT_CONTEXT_USAGE_TRIGGER } from "@zcode/shared/test-ids";
+import {
+  TID_CHAT_CONTEXT_COMPACT_BUTTON,
+  TID_CHAT_CONTEXT_COMPACT_REQUEST_INPUT,
+  TID_CHAT_CONTEXT_USAGE_TRIGGER,
+} from "@zcode/shared/test-ids";
 import {
   Context,
   ContextContentBody,
@@ -21,6 +26,8 @@ import {
   ContextTrigger,
 } from "@/components/ai-elements/context.js";
 import { cn } from "@/components/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
 import { Progress } from "@/components/ui/progress.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isSettingsTab } from "@/store/tabStore.js";
@@ -262,9 +269,11 @@ export function ChatContextUsage({
   codingPlanUsageRemaining,
   startPlanBalance,
   taskUsage,
-  selectedProvider: _selectedProvider,
+  selectedProvider,
   intl,
   locale,
+  onSendCompressionCommand,
+  compressionDisabled = false,
 }: {
   codingPlanUsageRemaining?: ChatCodingPlanUsageRemainingConfig;
   startPlanBalance?: ChatStartPlanBalanceConfig;
@@ -289,11 +298,22 @@ export function ChatContextUsage({
   const quotaResetDialogOpenRef = useRef(false);
   const contextUsageTriggerRef = useRef<HTMLElement | null>(null);
   const contextAccessRefreshSeqRef = useRef(0);
+  const [compressRequest, setCompressRequest] = useState("");
+  const [compressRequestFocused, setCompressRequestFocused] = useState(false);
+  const panelPointerInsideRef = useRef(false);
+  // Radix HoverCard 在指针移出时请求关闭；要求输入框正在使用期间必须留住面板，否则已输入的要求会随面板卸载丢失。
+  const compressRequestInUse = compressRequestFocused || compressRequest.trim() !== "";
+  useEffect(() => {
+    // 在面板内点击后关闭时内容直接卸载，不会触发移出事件，指针位置标记必须在这里复位。
+    if (!contextOpen) {
+      panelPointerInsideRef.current = false;
+    }
+  }, [contextOpen]);
   const handleContextOpenChange = useCallback(
     (open: boolean) => {
       // Dialog 打开后会把焦点移出 HoverCard，Radix 随即请求关闭 HoverCard；
       // 若此时卸载内容，Portal 中的重置弹框也会一起消失，因此弹框存活期间必须拒绝关闭。
-      if (!open && quotaResetDialogOpenRef.current) {
+      if (!open && (quotaResetDialogOpenRef.current || compressRequestInUse)) {
         return;
       }
       setContextOpen(open);
@@ -316,7 +336,7 @@ export function ChatContextUsage({
         }
       });
     },
-    [codingPlanUsageRemaining?.onAccess, startPlanBalance?.onAccess],
+    [codingPlanUsageRemaining?.onAccess, startPlanBalance?.onAccess, compressRequestInUse],
   );
   const handleQuotaResetDialogOpenChange = useCallback((open: boolean) => {
     quotaResetDialogOpenRef.current = open;
@@ -325,6 +345,30 @@ export function ChatContextUsage({
       setContextOpen(false);
     }
   }, []);
+  const handleCompress = useCallback(() => {
+    if (compressionDisabled) return;
+    const request = compressRequest.trim();
+    setCompressRequest("");
+    // 面板随发送关闭时输入框直接卸载，不会触发 blur，聚焦标记必须在这里一并复位。
+    setCompressRequestFocused(false);
+    setContextOpen(false);
+    const command = getContextCompressionCommand(selectedProvider);
+    onSendCompressionCommand?.(request ? `${command} ${request}` : command);
+  }, [compressionDisabled, compressRequest, onSendCompressionCommand, selectedProvider]);
+  const handleCompressRequestBlur = (event: FocusEvent<HTMLInputElement>) => {
+    setCompressRequestFocused(false);
+    // 焦点移到面板内其他控件（如压缩按钮）时不收起。
+    if (
+      event.relatedTarget instanceof Element &&
+      event.relatedTarget.closest("[data-chat-context-panel]")
+    ) {
+      return;
+    }
+    // 失焦后已无内容留住面板；指针不在面板内时不会再触发移出关闭，由这里收起，避免面板一直停留。
+    if (compressRequest.trim() === "" && !panelPointerInsideRef.current) {
+      setContextOpen(false);
+    }
+  };
   const renderableTaskUsage = getRenderableTaskUsage(taskUsage);
   const codingPlanUsageRemainingWithClose = useMemo<
     ChatCodingPlanUsageRemainingConfig | undefined
@@ -916,6 +960,9 @@ export function ChatContextUsage({
         used: renderableTaskUsage.used,
       })
     : null;
+  const compressRequestPlaceholder = intl.formatMessage({
+    id: "chat.contextUsage.compressRequestPlaceholder",
+  });
   const triggerLabel =
     contextUsageLabel ??
     (hasCodingPlanUsageRemaining
@@ -994,6 +1041,13 @@ export function ChatContextUsage({
       </ControlHintTooltip>
       <ContextContent
         className={cn(contextPanelWidthClass, "!rounded-xl !shadow-md")}
+        data-chat-context-panel="true"
+        onPointerEnter={() => {
+          panelPointerInsideRef.current = true;
+        }}
+        onPointerLeave={() => {
+          panelPointerInsideRef.current = false;
+        }}
         side="top"
         sideOffset={2}
       >
@@ -1072,6 +1126,37 @@ export function ChatContextUsage({
                 </div>
               ) : null}
             </>
+          ) : null}
+          {onSendCompressionCommand && renderableTaskUsage ? (
+            <div className="flex items-center gap-2 border-t border-border pt-3">
+              <Input
+                aria-label={compressRequestPlaceholder}
+                className="flex-1"
+                data-testid={TID_CHAT_CONTEXT_COMPACT_REQUEST_INPUT}
+                disabled={compressionDisabled}
+                maxLength={4000}
+                placeholder={compressRequestPlaceholder}
+                value={compressRequest}
+                onBlur={handleCompressRequestBlur}
+                onChange={(event) => setCompressRequest(event.target.value)}
+                onFocus={() => setCompressRequestFocused(true)}
+                onKeyDown={(event) => {
+                  // 中文输入法用回车确认候选词，此时不能触发压缩。
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    handleCompress();
+                  }
+                }}
+              />
+              <Button
+                data-testid={TID_CHAT_CONTEXT_COMPACT_BUTTON}
+                disabled={compressionDisabled}
+                type="button"
+                onClick={handleCompress}
+              >
+                {intl.formatMessage({ id: "chat.contextUsage.compress" })}
+              </Button>
+            </div>
           ) : null}
           {codingPlanUsageRemainingWithClose && hasCodingPlanUsageRemaining ? (
             <ChatCodingPlanUsageRemainingPanel

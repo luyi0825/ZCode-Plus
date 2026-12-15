@@ -7,6 +7,7 @@ import {
   Copy,
   Home,
   Info,
+  LoaderCircle,
   Mail,
   MessageSquare,
   Pause,
@@ -17,7 +18,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import type {
   AgentBotChatRecord,
   AgentBotGroupRecord,
@@ -32,7 +33,11 @@ import {
   AgentBotGroupAvatar,
   AgentBotUnreadDot,
 } from "@/agent-bot/AgentBotAvatar.js";
-import { agentBotPreviewText, orderAgentBotChats } from "@/agent-bot/agentBotPresentation.js";
+import {
+  agentBotPreviewText,
+  orderAgentBotChats,
+  resolveAgentBotRunState,
+} from "@/agent-bot/agentBotPresentation.js";
 import { useAgentBotSnapshot, useAgentBotStore } from "@/agent-bot/agentBotStore.js";
 import {
   useCopyAgentBotHomeDir,
@@ -140,18 +145,25 @@ function AgentBotRowMenuItems({
 const AgentBotChatRow = memo(function AgentBotChatRow({
   chat,
   workspaceIdentity,
+  activeWorkspaceKey,
   onOpen,
 }: {
   chat: AgentBotChatRecord;
   /** Bot 绑定的工作区身份；选中态按身份键精确匹配，避免同路径的其他连接误亮。 */
   workspaceIdentity?: string;
+  /** 主区当前显示的工作区键；主区不是这个 Bot 的会话时（别的会话、群聊、其他视图）为 null。 */
+  activeWorkspaceKey: string | null;
   onOpen(): void;
 }) {
   // 与会话导航同一口径：绑定的工作区身份优先，未绑定时用会话自己的工作目录（Bot 主目录）。
   const workspaceKey = workspaceIdentity?.trim() || chat.workspacePath;
   // 每行只订阅自身的选中态，切换会话时不让整棵树重渲染。
   const active = useZCodeSessionStore(
-    (state) => chat.taskId !== null && state.workspaces[workspaceKey]?.activeTaskId === chat.taskId,
+    (state) =>
+      activeWorkspaceKey != null &&
+      activeWorkspaceKey === workspaceKey &&
+      chat.taskId !== null &&
+      state.workspaces[workspaceKey]?.activeTaskId === chat.taskId,
   );
   const relativeTime = useRelativeTime();
   const ChatIcon = chat.kind === "home" ? Home : MessageSquare;
@@ -165,6 +177,13 @@ const AgentBotChatRow = memo(function AgentBotChatRow({
       className={cn(SUB_ROW_CLASS, active && "bg-selected text-foreground")}
     >
       <ChatIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      {chat.color ? (
+        <span
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: chat.color }}
+          aria-hidden="true"
+        />
+      ) : null}
       <span className="min-w-0 flex-1 truncate">{chat.title}</span>
       {chat.unread ? <AgentBotUnreadDot /> : null}
       <span className="shrink-0 text-ui-sm text-foreground-subtlest">
@@ -174,11 +193,39 @@ const AgentBotChatRow = memo(function AgentBotChatRow({
   );
 });
 
+/**
+ * Bot 行第二行预览：单行省略。原生 title 会把整段最近消息塞进系统朴素小提示框，又长又难看；
+ * 所以只在文字真的被截断时，悬停才用应用样式的提示气泡显示全文。
+ */
+const AgentBotPreviewLine = memo(function AgentBotPreviewLine({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  // 悬停那一刻才量是否被截断：挂载时量会因侧栏还在过渡、窗口之后缩放而失真。
+  const changeOpen = (next: boolean) => {
+    const element = ref.current;
+    setOpen(next && Boolean(element && element.scrollWidth > element.clientWidth + 1));
+  };
+  return (
+    <ControlHintTooltip
+      title={text}
+      side="right"
+      open={open}
+      onOpenChange={changeOpen}
+      triggerClassName="min-w-0"
+    >
+      <span ref={ref} className="truncate text-ui-sm text-foreground-subtle">
+        {text}
+      </span>
+    </ControlHintTooltip>
+  );
+});
+
 const AgentBotBotRow = memo(function AgentBotBotRow({
   bot,
   chats,
   lastMessage,
   expanded,
+  activeWorkspaceKey,
   onToggleExpanded,
   onNewChat,
   onOpenChat,
@@ -190,6 +237,8 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
   /** 全 Bot 最近一条会话消息；没有会话内容时第二行回退为使命。 */
   lastMessage?: ZCodeTaskLastMessage;
   expanded: boolean;
+  /** 主区当前显示的工作区键；主区不是这个 Bot 的会话时（别的会话、群聊、其他视图）为 null。 */
+  activeWorkspaceKey: string | null;
   onToggleExpanded(): void;
   onNewChat(): void;
   onOpenChat(chatId: string): void;
@@ -211,14 +260,21 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const newChatLabel = intl.formatMessage({ id: "agentBot.newChat" });
   const hasUnread = chats.some((chat) => chat.unread);
+  // 运行状态与 Bot 管理视图同一口径：停用优先，有未结束的来件即视为正在执行一轮。
+  const runState = resolveAgentBotRunState(bot);
   const workspaceIdentity = bot.workspaceIdentity ?? undefined;
   const workspaceKey = workspaceIdentity?.trim() || chats[0]?.workspacePath;
-  // 同一时间只高亮一行：这个 Bot 的会话是当前会话时，仅在子条目收起时高亮 Bot 行。
+  // 同一时间只高亮一行：这个 Bot 的会话是主区当前会话时，仅在子条目收起时高亮 Bot 行。
+  // 只看 Bot 工作区自己的 activeTaskId 不够：切到别的会话后它还留着，会让这一行一直亮着。
   const activeTaskId = useZCodeSessionStore((state) =>
     workspaceKey ? state.workspaces[workspaceKey]?.activeTaskId : undefined,
   );
   const active =
-    !expanded && activeTaskId != null && chats.some((chat) => chat.taskId === activeTaskId);
+    !expanded &&
+    activeWorkspaceKey != null &&
+    activeWorkspaceKey === workspaceKey &&
+    activeTaskId != null &&
+    chats.some((chat) => chat.taskId === activeTaskId);
   const homeChat = chats.find((chat) => chat.kind === "home") ?? chats[0];
   const preview = lastMessage ? agentBotPreviewText(lastMessage.text) : (bot.description ?? "");
   const chevronLabel = intl.formatMessage(
@@ -262,7 +318,8 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
               onClick={() => homeChat && onOpenChat(homeChat.id)}
               title={bot.name}
               data-testid={`agent-bot-sidebar-bot-${bot.id}`}
-              className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-1 text-left text-ui-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              // 头像在名称与预览两行之间垂直居中：顶部对齐时头像比文字块矮，底部悬空看着偏上。
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-ui-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             >
               <span className="relative shrink-0">
                 <AgentBotAvatar name={bot.name} avatar={bot.avatar} className="size-8 rounded-lg" />
@@ -272,6 +329,16 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
                     aria-label={intl.formatMessage({ id: "agentBot.unread" })}
                     className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-icon-blue ring-2 ring-sidebar"
                   />
+                ) : null}
+                {/* 运行中与未读可以同时成立：未读在右上角，运行中在右下角，互不遮挡。 */}
+                {runState === "running" ? (
+                  <span
+                    role="img"
+                    aria-label={intl.formatMessage({ id: "agentBot.status.running" })}
+                    className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-sidebar ring-1 ring-sidebar"
+                  >
+                    <LoaderCircle aria-hidden="true" className="size-3 animate-spin text-progress-surface-foreground" />
+                  </span>
                 ) : null}
               </span>
               {renaming ? (
@@ -298,12 +365,7 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
                       </span>
                     ) : null}
                   </span>
-                  <span
-                    className="truncate text-ui-sm text-foreground-subtle"
-                    title={preview || undefined}
-                  >
-                    {preview}
-                  </span>
+                  <AgentBotPreviewLine text={preview} />
                 </span>
               )}
             </button>
@@ -347,6 +409,7 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
               key={chat.id}
               chat={chat}
               workspaceIdentity={workspaceIdentity}
+              activeWorkspaceKey={activeWorkspaceKey}
               onOpen={() => onOpenChat(chat.id)}
             />
           ))
@@ -359,11 +422,14 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
 const AgentBotGroupRow = memo(function AgentBotGroupRow({
   group,
   members,
+  active,
   onOpenGroup,
 }: {
   group: AgentBotGroupRecord;
   /** 群成员里仍存在的 Bot（按成员顺序）；被删除的成员不再占格。 */
   members: readonly AgentBotListItem[];
+  /** 主区当前打开的是这个群聊。 */
+  active: boolean;
   onOpenGroup(groupId: string, threadId?: string): void;
 }) {
   const { agentBotGroupService } = useServices();
@@ -419,13 +485,19 @@ const AgentBotGroupRow = memo(function AgentBotGroupRow({
     <>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <div className="group/agent-bot-row flex min-w-0 items-start gap-0.5 rounded-md px-1 py-0.5 hover:bg-hover">
+          <div
+            className={cn(
+              "group/agent-bot-row flex min-w-0 items-start gap-0.5 rounded-md px-1 py-0.5 hover:bg-hover",
+              active && "bg-selected",
+            )}
+          >
             <button
               type="button"
               onClick={() => open(lastThreadId)}
               title={group.name}
               data-testid={`agent-bot-sidebar-group-${group.id}`}
-              className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-1 text-left text-ui-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              // 与 Bot 行同款：头像在名称与成员名单两行之间垂直居中。
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-ui-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             >
               <span className="relative shrink-0">
                 <AgentBotGroupAvatar name={group.name} className="size-8 rounded-lg" />
@@ -547,6 +619,8 @@ const AgentBotGroupRow = memo(function AgentBotGroupRow({
 
 export const AgentBotSidebarSection = memo(function AgentBotSidebarSection({
   taskLastMessages,
+  activeGroupId,
+  activeWorkspaceKey,
   onOpenManage,
   manageActive,
   onOpenDetail,
@@ -639,6 +713,8 @@ export const AgentBotSidebarSection = memo(function AgentBotSidebarSection({
                 chats={chatsByBot.get(bot.id) ?? []}
                 lastMessage={lastMessageByBot.get(bot.id)}
                 expanded={Boolean(expandedBots[bot.id])}
+                // 只有主区正在显示这个 Bot 的会话时才亮；别的会话、群聊、其他视图下都不亮。
+                activeWorkspaceKey={activeWorkspaceKey ?? null}
                 onToggleExpanded={() => setBotExpanded(bot.id, !expandedBots[bot.id])}
                 onNewChat={() => void createChat(bot.id)}
                 onOpenChat={(chatId) => void openChat(bot.id, chatId)}
@@ -652,6 +728,7 @@ export const AgentBotSidebarSection = memo(function AgentBotSidebarSection({
                 key={group.id}
                 group={group}
                 members={group.memberBotIds.flatMap((id) => bots.filter((bot) => bot.id === id))}
+                active={activeGroupId === group.id}
                 onOpenGroup={onOpenGroup}
               />
             ))}

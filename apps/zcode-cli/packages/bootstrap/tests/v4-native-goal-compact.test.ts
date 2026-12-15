@@ -99,6 +99,34 @@ describe("v4 原生 compact", () => {
     await settle();
   });
 
+  it.each([false, true])("compact 携带要求时命令文本带上要求：busy=%s", async (busy) => {
+    const app = makeApp();
+    const record = makeRecord({
+      app,
+      ...(busy ? { activeAbortController: new AbortController() } : {}),
+    });
+    await new V4CommandExecutor(makeHost(record)).execute(
+      envelope("compact", { instructions: "  重点保留测试输出  " }),
+    );
+    const call = (busy ? app.steerTurn : app.submitPrompt).mock.calls[0];
+    expect(call?.[0]).toBe("/compact 重点保留测试输出");
+    expect(call?.[1]?.intent).toMatchObject({
+      kind: "compact",
+      text: "/compact 重点保留测试输出",
+    });
+    await settle();
+  });
+
+  it("compact 的要求只有空白时按无要求压缩", async () => {
+    const app = makeApp();
+    const record = makeRecord({ app });
+    await new V4CommandExecutor(makeHost(record)).execute(
+      envelope("compact", { instructions: "   " }),
+    );
+    expect(app.submitPrompt.mock.calls[0]?.[0]).toBe("/compact");
+    await settle();
+  });
+
   it("旧 compact 在接收时固定 A，后台起跑前切到 C 不改写请求", async () => {
     const app = makeApp();
     const record = makeRecord({ app });

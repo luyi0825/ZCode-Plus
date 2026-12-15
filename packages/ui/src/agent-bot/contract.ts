@@ -47,6 +47,13 @@ export interface AgentBotViewNavigation {
 export interface AgentBotSidebarSectionProps {
   /** 每个会话 task 的最后一条消息（Host 权威树提供）；Bot 行显示其中最近的一条。 */
   taskLastMessages?: ReadonlyMap<string, ZCodeTaskLastMessage>;
+  /** 主区当前打开的群聊 id；非空时群条目高亮（群聊不属于任何 Bot）。 */
+  activeGroupId?: string | null;
+  /**
+   * 主区当前显示的工作区键；主区不是会话视图时为 null，此时 Bot 行与会话子条目都不亮。
+   * 只看 Bot 工作区自己的 activeTaskId 不够：切到别的会话后它还留着，会让那一行一直亮着。
+   */
+  activeWorkspaceKey?: string | null;
   onOpenManage(): void;
   manageActive: boolean;
   onOpenDetail(botId: string): void;
@@ -75,6 +82,8 @@ export interface AgentBotGroupViewProps extends AgentBotViewNavigation {
   groupId: string;
   /** 当前话题；缺省为主聊天。 */
   threadId?: string;
+  /** 侧栏收起时整个视图左侧让出左上角浮层的留白类（与 WorkspaceHeader 同一条规则；false 表示不用让）。 */
+  leadingInsetClassName?: string | false;
 }
 
 /** 会话视图上方的 tab 条；taskId 为空或不是 Bot 会话时不渲染。 */

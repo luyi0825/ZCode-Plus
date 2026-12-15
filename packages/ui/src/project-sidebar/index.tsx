@@ -386,6 +386,8 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                         <AgentBotSidebarSection
                           taskLastMessages={agentBotLastMessages}
                           manageActive={props.agentBotManageActive ?? false}
+                          activeGroupId={props.agentBotActiveGroupId ?? null}
+                          activeWorkspaceKey={props.agentBotActiveWorkspaceKey ?? null}
                           {...agentBotNavigation}
                         />
                       ) : null}

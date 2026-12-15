@@ -362,6 +362,8 @@ declare global {
       cancelUpdateDownload?(): Promise<void>;
       /** 打开或聚焦独立更新窗口 */
       openUpdateStatusWindow?(): Promise<void>;
+      /** 在新的独立窗口里打开一个已有会话 */
+      openTaskWindow?(input: import("@zcode/shared").OpenTaskWindowInput): Promise<void>;
       /** 读取自动更新偏好 */
       getAutoUpdatePreferences?(): Promise<{
         autoDownloadAndInstallUpdates: boolean;

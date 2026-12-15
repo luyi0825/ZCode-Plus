@@ -1940,6 +1940,7 @@ const jaJP: Record<string, string> = {
   "genUi.submit": "デザインの変更を送信",
   "genUi.from": "インタラクティブビュー {name}から",
   "pluginUi.fromPlugin": "プラグイン {name}から",
+  "acpClient.from": "ACP クライアントから",
   "pluginUi.followUp.title": "プラグインがあなたとしてメッセージを送信しようとしています",
   "pluginUi.followUp.description": "プラグイン {name}からのメッセージです。送信前に編集できます。",
   "pluginUi.followUp.send": "送信",
@@ -4217,7 +4218,7 @@ const jaJP: Record<string, string> = {
   "settings.acp.title": "エージェント",
   "settings.acp.toggleAria": "{name} を有効化または無効化",
   "settings.acp.description":
-    "外部 ACP エージェントをセッションバックエンドとして登録します。組み込みエージェントは読み取り専用で、カスタムエージェントは設定したローカルコマンドを実行します。",
+    "外部 ACP エージェントを登録します。組み込みエージェントは読み取り専用で、カスタムエージェントは設定したローカルコマンドを実行します。",
   "settings.acp.promptOptimization.title": "プロンプト最適化",
   "settings.acp.promptOptimization.description":
     "入力欄の「プロンプトを最適化」で使用するモデル。未設定の場合は現在の会話モデルに従います。",
@@ -4237,9 +4238,9 @@ const jaJP: Record<string, string> = {
   "settings.acp.defaultThoughtHint": "新規セッションで既定使用する思考レベル。未選択なら各既定値。",
   "settings.acp.defaultModelInherit": "最近使用に従う",
   "settings.acp.commit.group": "コミットメッセージ生成",
-  "settings.acp.commit.backendLabel": "生成バックエンド",
+  "settings.acp.commit.backendLabel": "生成に使うエージェント",
   "settings.acp.commit.backendHint":
-    "コミットメッセージの生成に使うバックエンド。「ZCode ネイティブ」なら現在のセッションモデルに従い、ACP バックエンドを選ぶとモデルと思考レベルも指定できます。",
+    "コミットメッセージの生成に使うエージェント。「ZCode ネイティブ」なら現在のセッションモデルに従い、ACP エージェントを選ぶとモデルと思考レベルも指定できます。",
   "settings.acp.commit.detailLabel": "詳細度",
   "settings.acp.commit.detailHint":
     "生成されるコミットメッセージの詳細さを制御します。簡潔は件名のみ、標準は短い本文付き、詳細は箇条書きの本文付きです。",
@@ -6616,6 +6617,7 @@ const jaJP: Record<string, string> = {
   "chat.contextUsage.breakdown.mcpTools": "MCP ツール",
   "chat.contextUsage.compress": "圧縮",
   "chat.contextUsage.compressDescription": "{command}を送信して現在のコンテキストを圧縮します",
+  "chat.contextUsage.compressRequestPlaceholder": "任意：残しておく内容",
   "tokenDebug.open": "トークンデバッグを開く",
   "tokenDebug.column.tps": "TPS（トークン/秒）",
   "tokenDebug.tpsDescription": "出力トークン数 ÷ 最初の出力トークンからリクエスト完了までの秒数",
@@ -6734,10 +6736,10 @@ const jaJP: Record<string, string> = {
   "chat.modelSwitch.contextWindowGuard.stillTooLarge":
     "圧縮後も、この会話で使用しているコンテキストは、最大出力を確保した後の切り替え先モデルの利用可能なコンテキストより大きいままです。モデルの切り替えはキャンセルされました。",
   "chat.toolbar.mode.label": "モードを切り替え",
-  "chat.toolbar.agentBackend.label": "エージェントバックエンドを選択",
+  "chat.toolbar.agentBackend.label": "エージェントを選択",
   "chat.toolbar.agentBackend.native": "ZCode ネイティブ",
   "chat.toolbar.agentBackend.sessionTooltip":
-    "セッションバックエンドは作成時に選択され、切り替えできません",
+    "エージェントはセッション作成時に選択され、切り替えできません",
   "chat.toolbar.acpModel.label": "ACP モデル",
   "chat.toolbar.acpModel.default": "エージェント既定モデル",
   "chat.toolbar.acpModel.loading": "モデルを読み込み中…",

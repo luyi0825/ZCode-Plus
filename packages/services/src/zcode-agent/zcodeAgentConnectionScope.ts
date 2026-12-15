@@ -127,8 +127,10 @@ function withTrustedUnsubscribeRoute<T extends object>(
   return forwarded as T;
 }
 
-/** sendText.source 或 createSession.firstInput.source 是 extension（CLI 契约 conversation-input-source.md §2）。 */
-function carriesExtensionInputSource(envelope: { type: string; payload: unknown }): boolean {
+/** sendText.source 或 createSession.firstInput.source 是只允许 Host 内可信组件注入的来源（CLI 契约 conversation-input-source.md §2）。 */
+function carriesHostOnlyInputSource(envelope: { type: string; payload: unknown }): boolean {
+  // 与 extension、acpClient 两种来源比较；其它来源可由连接侧合法携带。
+  const hostOnlyKinds = ["extension", "acpClient"];
   const payload =
     envelope.payload && typeof envelope.payload === "object"
       ? (envelope.payload as {
@@ -136,9 +138,13 @@ function carriesExtensionInputSource(envelope: { type: string; payload: unknown 
           firstInput?: { source?: { kind?: unknown } } | null;
         })
       : undefined;
-  if (envelope.type === "sendText") return payload?.source?.kind === "extension";
-  if (envelope.type === "createSession") return payload?.firstInput?.source?.kind === "extension";
-  return false;
+  const kind =
+    envelope.type === "sendText"
+      ? payload?.source?.kind
+      : envelope.type === "createSession"
+        ? payload?.firstInput?.source?.kind
+        : undefined;
+  return kind !== undefined && hostOnlyKinds.includes(kind as string);
 }
 
 function workspaceKey(target: ZCodeAgentWorkspaceTarget): string {
@@ -762,9 +768,10 @@ export function createZCodeAgentConnectionScope(
     },
     async sendConversationCommandV4(params) {
       assertOpen();
-      // extension 来源只由扩展网关经 app-control 注入（docs/plugins/extension-host.md §17.8）；app-control 直接调
-      // 基础 agent 服务，不经任何连接作用域。渲染进程、手机与 relay 的命令都从这里进入，带这个来源就是伪造。
-      if (carriesExtensionInputSource(params.envelope)) {
+      // extension / acpClient 来源只由扩展网关、ACP bridge 经 app-control 注入（docs/plugins/extension-host.md §17.8、
+      // docs/acp-agent-entry.md §3.3）；app-control 直接调基础 agent 服务，不经任何连接作用域。渲染进程、手机与
+      // relay 的命令都从这里进入，带这个来源就是伪造。
+      if (carriesHostOnlyInputSource(params.envelope)) {
         throw new Error("fault.command.extensionSourceUntrusted");
       }
       if (role === "terminal-client") {
