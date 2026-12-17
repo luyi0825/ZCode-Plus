@@ -21,18 +21,14 @@ import {
 import { memo, useRef, useState } from "react";
 import type {
   AgentBotChatRecord,
-  AgentBotGroupRecord,
   AgentBotListItem,
   ZCodeTaskLastMessage,
 } from "@zcode/shared";
-import { AGENT_BOT_HOME_THREAD_ID, agentBotGroupThreads } from "@zcode/shared";
 import { TID_AGENT_BOT_MANAGE_OPEN, TID_AGENT_BOT_SIDEBAR_SECTION } from "@zcode/shared/test-ids";
 import type { AgentBotSidebarSectionProps } from "@/agent-bot/contract.js";
-import {
-  AgentBotAvatar,
-  AgentBotGroupAvatar,
-  AgentBotUnreadDot,
-} from "@/agent-bot/AgentBotAvatar.js";
+import { AgentBotAvatar, AgentBotUnreadDot } from "@/agent-bot/AgentBotAvatar.js";
+import { AgentBotGroupRow } from "@/agent-bot/AgentBotGroupRow.js";
+import { AgentBotProfileCard } from "@/agent-bot/AgentBotProfileCard.js";
 import {
   agentBotPreviewText,
   orderAgentBotChats,
@@ -44,11 +40,8 @@ import {
   useAgentBotReadState,
   useCreateAgentBotChat,
   useDeleteAgentBot,
-  useDeleteAgentBotGroup,
-  useMarkAgentBotGroupRead,
   useOpenAgentBotChat,
   useRenameAgentBot,
-  useRenameAgentBotGroup,
   useSetAgentBotEnabled,
 } from "@/agent-bot/useAgentBotActions.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -64,13 +57,15 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card.js";
 import { Input } from "@/components/ui/input.js";
 import { cn } from "@/components/lib/utils.js";
-import { toast } from "@/components/ui/toast.js";
-import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRelativeTime } from "@/lib/relativeTime.js";
-import { logger } from "@/logger.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 
 const ROW_ACTION_CLASS = "shrink-0 text-foreground-subtlest hover:bg-hover hover:text-foreground";
@@ -197,11 +192,22 @@ const AgentBotChatRow = memo(function AgentBotChatRow({
  * Bot 行第二行预览：单行省略。原生 title 会把整段最近消息塞进系统朴素小提示框，又长又难看；
  * 所以只在文字真的被截断时，悬停才用应用样式的提示气泡显示全文。
  */
-const AgentBotPreviewLine = memo(function AgentBotPreviewLine({ text }: { text: string }) {
+const AgentBotPreviewLine = memo(function AgentBotPreviewLine({
+  text,
+  tooltipDisabled = false,
+}: {
+  text: string;
+  /** 资料卡已经展示完整摘要时，不再让摘要自己的 Tooltip 叠上去。 */
+  tooltipDisabled?: boolean;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   // 悬停那一刻才量是否被截断：挂载时量会因侧栏还在过渡、窗口之后缩放而失真。
   const changeOpen = (next: boolean) => {
+    if (tooltipDisabled) {
+      setOpen(false);
+      return;
+    }
     const element = ref.current;
     setOpen(next && Boolean(element && element.scrollWidth > element.clientWidth + 1));
   };
@@ -209,7 +215,7 @@ const AgentBotPreviewLine = memo(function AgentBotPreviewLine({ text }: { text: 
     <ControlHintTooltip
       title={text}
       side="right"
-      open={open}
+      open={!tooltipDisabled && open}
       onOpenChange={changeOpen}
       triggerClassName="min-w-0"
     >
@@ -254,6 +260,7 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
   const readState = useAgentBotReadState();
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(bot.name);
+  const [profileOpen, setProfileOpen] = useState(false);
   // 与主区 tab 条共用同一份收起名单：tab 上「×」关掉一个，这里同步少一个。
   const hidden = useAgentBotStore((state) => state.hiddenTabChatIds[bot.id]) ?? EMPTY_HIDDEN;
   const visibleChats = orderAgentBotChats(chats.filter((chat) => !hidden.includes(chat.id)));
@@ -276,6 +283,10 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
     activeTaskId != null &&
     chats.some((chat) => chat.taskId === activeTaskId);
   const homeChat = chats.find((chat) => chat.kind === "home") ?? chats[0];
+  // 点这一行打开上次打开的会话而不是固定主聊天；被「×」收起或已删除的不算，回退主聊天。
+  const lastChatId = useAgentBotStore((state) => state.lastBotChats[bot.id]);
+  const rowChat =
+    (lastChatId ? visibleChats.find((chat) => chat.id === lastChatId) : undefined) ?? homeChat;
   const preview = lastMessage ? agentBotPreviewText(lastMessage.text) : (bot.description ?? "");
   const chevronLabel = intl.formatMessage(
     { id: expanded ? "agentBot.sidebar.collapseChats" : "agentBot.sidebar.expandChats" },
@@ -312,10 +323,17 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
               !bot.enabled && "opacity-50",
             )}
           >
-            <button
-              type="button"
-              // 点这一行是打开主聊天，不是展开列表；展开由行尾 chevron 负责。
-              onClick={() => homeChat && onOpenChat(homeChat.id)}
+            <HoverCard
+              open={profileOpen && !renaming}
+              onOpenChange={setProfileOpen}
+              openDelay={300}
+              closeDelay={120}
+            >
+              <HoverCardTrigger asChild>
+                <button
+                  type="button"
+                  // 点这一行是打开会话，不是展开列表；展开由行尾 chevron 负责。
+                  onClick={() => rowChat && onOpenChat(rowChat.id)}
               title={bot.name}
               data-testid={`agent-bot-sidebar-bot-${bot.id}`}
               // 头像在名称与预览两行之间垂直居中：顶部对齐时头像比文字块矮，底部悬空看着偏上。
@@ -365,10 +383,32 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
                       </span>
                     ) : null}
                   </span>
-                  <AgentBotPreviewLine text={preview} />
+                  <AgentBotPreviewLine text={preview} tooltipDisabled={profileOpen} />
                 </span>
               )}
-            </button>
+                </button>
+              </HoverCardTrigger>
+              <HoverCardContent
+                side="right"
+                align="start"
+                sideOffset={8}
+                data-testid={`agent-bot-hover-card-${bot.id}`}
+                className="w-96 max-w-(--radix-hover-card-content-available-width) rounded-xl p-0"
+                onContextMenu={(event) => event.stopPropagation()}
+              >
+                <AgentBotProfileCard
+                  bot={bot}
+                  runState={runState}
+                  preview={preview}
+                  lastMessageAt={lastMessage?.at}
+                  homeChatId={homeChat?.id ?? null}
+                  onOpenHome={(chatId) => {
+                    setProfileOpen(false);
+                    onOpenChat(chatId);
+                  }}
+                />
+              </HoverCardContent>
+            </HoverCard>
             <div className="flex shrink-0 items-center self-center">
               <ControlHintTooltip title={newChatLabel}>
                 <Button
@@ -413,205 +453,6 @@ const AgentBotBotRow = memo(function AgentBotBotRow({
               onOpen={() => onOpenChat(chat.id)}
             />
           ))
-        : null}
-    </>
-  );
-});
-
-/** 群聊条目：与 Bot 行同构——点条目打开最近话题，行尾 chevron 展开话题，hover「+」新建话题。 */
-const AgentBotGroupRow = memo(function AgentBotGroupRow({
-  group,
-  members,
-  active,
-  onOpenGroup,
-}: {
-  group: AgentBotGroupRecord;
-  /** 群成员里仍存在的 Bot（按成员顺序）；被删除的成员不再占格。 */
-  members: readonly AgentBotListItem[];
-  /** 主区当前打开的是这个群聊。 */
-  active: boolean;
-  onOpenGroup(groupId: string, threadId?: string): void;
-}) {
-  const { agentBotGroupService } = useServices();
-  const { intl } = useZCodeIntl();
-  const relativeTime = useRelativeTime();
-  const expanded = useAgentBotStore((state) => Boolean(state.expandedGroupThreads[group.id]));
-  const lastThreadId = useAgentBotStore(
-    (state) => state.lastGroupThreads[group.id] ?? AGENT_BOT_HOME_THREAD_ID,
-  );
-  const threads = agentBotGroupThreads(group);
-  const Chevron = expanded ? ChevronDown : ChevronRight;
-  const newThreadLabel = intl.formatMessage({ id: "agentBot.group.newThread" });
-  const memberNames = members
-    .map((member) => member.name)
-    .join(intl.formatMessage({ id: "common.listSeparator" }));
-  const chevronLabel = intl.formatMessage(
-    { id: expanded ? "agentBot.sidebar.collapseChats" : "agentBot.sidebar.expandChats" },
-    { name: group.name },
-  );
-
-  const [renaming, setRenaming] = useState(false);
-  const [draftName, setDraftName] = useState(group.name);
-  const renameGroup = useRenameAgentBotGroup();
-  const markGroupRead = useMarkAgentBotGroupRead();
-  const deleteGroup = useDeleteAgentBotGroup();
-  const msg = (id: string) => intl.formatMessage({ id });
-
-  const open = (threadId: string) => {
-    // 从侧栏打开被收起的话题时恢复它的 tab（群聊没有详情页，侧栏是唯一的找回入口）。
-    useAgentBotStore.getState().unhideGroupThread(group.id, threadId);
-    useAgentBotStore.getState().setLastGroupThread(group.id, threadId);
-    onOpenGroup(group.id, threadId);
-  };
-
-  const commitRename = () => {
-    if (!renaming) return;
-    setRenaming(false);
-    void renameGroup(group, draftName);
-  };
-
-  const createThread = async () => {
-    try {
-      const thread = await agentBotGroupService.createThread(group.id);
-      useAgentBotStore.getState().setGroupThreadsExpanded(group.id, true);
-      open(thread.id);
-    } catch (error) {
-      logger.warn("[agent-bot] 新建话题失败", { error: String(error) });
-      toast(intl.formatMessage({ id: "agentBot.actionFailed" }, { error: String(error) }));
-    }
-  };
-
-  return (
-    <>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            className={cn(
-              "group/agent-bot-row flex min-w-0 items-start gap-0.5 rounded-md px-1 py-0.5 hover:bg-hover",
-              active && "bg-selected",
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => open(lastThreadId)}
-              title={group.name}
-              data-testid={`agent-bot-sidebar-group-${group.id}`}
-              // 与 Bot 行同款：头像在名称与成员名单两行之间垂直居中。
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-ui-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <span className="relative shrink-0">
-                <AgentBotGroupAvatar name={group.name} className="size-8 rounded-lg" />
-                {group.unread ? (
-                  <span
-                    role="img"
-                    aria-label={intl.formatMessage({ id: "agentBot.unread" })}
-                    className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-icon-blue ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </span>
-              {renaming ? (
-                <Input
-                  value={draftName}
-                  autoFocus
-                  aria-label={intl.formatMessage({ id: "agentBot.menu.rename" })}
-                  className="h-7 min-w-0 flex-1 self-center px-1"
-                  onChange={(event) => setDraftName(event.target.value)}
-                  onClick={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") commitRename();
-                    if (event.key === "Escape") setRenaming(false);
-                  }}
-                  onBlur={commitRename}
-                />
-              ) : (
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{group.name}</span>
-                    <span className="shrink-0 text-ui-sm text-foreground-subtlest">
-                      {relativeTime(group.updatedAt)}
-                    </span>
-                  </span>
-                  <span className="truncate text-ui-sm text-foreground-subtle">{memberNames}</span>
-                </span>
-              )}
-            </button>
-            <div className="flex shrink-0 items-center self-center">
-              <ControlHintTooltip title={newThreadLabel}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className={cn(
-                    ROW_ACTION_CLASS,
-                    "hidden group-hover/agent-bot-row:inline-flex group-focus-within/agent-bot-row:inline-flex",
-                  )}
-                  aria-label={newThreadLabel}
-                  data-testid={`agent-bot-sidebar-group-new-thread-${group.id}`}
-                  onClick={() => void createThread()}
-                >
-                  <Plus className="size-3.5" />
-                </Button>
-              </ControlHintTooltip>
-              <ControlHintTooltip title={chevronLabel}>
-                <button
-                  type="button"
-                  className={CHEVRON_CLASS}
-                  aria-expanded={expanded}
-                  aria-label={chevronLabel}
-                  data-testid={`agent-bot-sidebar-group-expand-${group.id}`}
-                  onClick={() =>
-                    useAgentBotStore.getState().setGroupThreadsExpanded(group.id, !expanded)
-                  }
-                >
-                  <Chevron className="size-3.5" />
-                </button>
-              </ControlHintTooltip>
-            </div>
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem
-            onSelect={() => {
-              setDraftName(group.name);
-              setRenaming(true);
-            }}
-          >
-            <Pencil className="size-4 text-foreground-subtle" aria-hidden="true" />
-            {msg("agentBot.menu.rename")}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => void createThread()}>
-            <Plus className="size-4 text-foreground-subtle" aria-hidden="true" />
-            {newThreadLabel}
-          </ContextMenuItem>
-          {group.unread ? (
-            <ContextMenuItem onSelect={() => void markGroupRead(group.id)}>
-              <Mail className="size-4 text-foreground-subtle" aria-hidden="true" />
-              {msg("agentBot.menu.markRead")}
-            </ContextMenuItem>
-          ) : null}
-          <div role="separator" className="mx-2 my-1 h-px bg-border" />
-          <ContextMenuItem variant="destructive" onSelect={() => void deleteGroup(group)}>
-            <Trash2 className="size-4" aria-hidden="true" />
-            {msg("common.delete")}
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-      {expanded
-        ? threads.map((thread) => {
-            const ThreadIcon = thread.id === AGENT_BOT_HOME_THREAD_ID ? Home : MessageSquare;
-            return (
-              <button
-                key={thread.id}
-                type="button"
-                onClick={() => open(thread.id)}
-                title={thread.title}
-                data-testid={`agent-bot-sidebar-thread-${group.id}-${thread.id}`}
-                className={SUB_ROW_CLASS}
-              >
-                <ThreadIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-              </button>
-            );
-          })
         : null}
     </>
   );
@@ -727,6 +568,7 @@ export const AgentBotSidebarSection = memo(function AgentBotSidebarSection({
               <AgentBotGroupRow
                 key={group.id}
                 group={group}
+                bots={bots}
                 members={group.memberBotIds.flatMap((id) => bots.filter((bot) => bot.id === id))}
                 active={activeGroupId === group.id}
                 onOpenGroup={onOpenGroup}

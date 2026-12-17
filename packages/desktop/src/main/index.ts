@@ -2095,9 +2095,12 @@ function openUpdateStatusWindow() {
 
 function createWindowInstance(
   startupBootstrap: StartupWindowBootstrap = {},
-  { persistWindowSize = true }: { persistWindowSize?: boolean } = {},
+  {
+    persistWindowSize = true,
+    sharedHost = false,
+  }: { persistWindowSize?: boolean; sharedHost?: boolean } = {},
 ) {
-  const runtimeProcessEnvPreparation = takeRuntimeProcessEnvPreparation();
+  const runtimeProcessEnvPreparation = sharedHost ? null : takeRuntimeProcessEnvPreparation();
   const win = createWindow({
     iconPath,
     preloadPath,
@@ -2108,7 +2111,10 @@ function createWindowInstance(
         platform: process.platform,
         forceQuit: forceQuitRef.current,
         explicitQuitRequested: explicitQuitRef.current,
-        closeToTray: closeToTrayOnWindows,
+        // 任务弹窗（会话独立窗口）点关闭就是销毁：托盘隐藏会留下看不见的窗口和它专属的
+        // Host 进程，且除「弹独立窗口」重开外没有任何找回入口（2026-12-16 修复）。
+        closeToTray:
+          closeToTrayOnWindows && startupBootstrap.windowKind !== "task-popout",
         // 空缓存按不可用处理：隐藏前兜底确认托盘真的可渲染，防 GNOME 静默失败失联。
         // CR-01：DBus 探测 ∧ Tray 实例创建成功才可隐藏；任一不满足按不可用走确认退出。
         closeToTraySupported: resolveCloseToTraySupported({
@@ -2238,8 +2244,10 @@ function createWindowInstance(
     agentSpawnFallbackCwd: getConversationWorkspaceDir(),
     deviceMid,
     remoteAssets: resolveRemoteAssetDirs({ locale: currentApplicationLocale }, hostProcessLocalEnv),
-    runtimeProcessEnvPatchPromise: runtimeProcessEnvPreparation.patchPromise,
-    runtimeProcessEnvFallbackPatch: runtimeProcessEnvPreparation.fallbackPatch,
+    // sharedHost 弹窗不做独立环境准备（创建时置 null）：patchPromise 缺省跳过等待，
+    // fallbackPatch 传空补丁（等价于无环境变更），仅在其 Host 重建兜底路径才会用到。
+    runtimeProcessEnvPatchPromise: runtimeProcessEnvPreparation?.patchPromise,
+    runtimeProcessEnvFallbackPatch: runtimeProcessEnvPreparation?.fallbackPatch ?? {},
     initialDesktopZoomLevel: currentDesktopZoomLevel,
     initialWindowSize: persistWindowSize ? currentDesktopWindowSize : undefined,
     currentApplicationLocale: () => currentApplicationLocale,

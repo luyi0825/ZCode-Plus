@@ -32,13 +32,11 @@ export function useOpenAgentBotChat() {
         if (!chat.taskId) throw new Error("agent-bot chat task was not created");
         // 打开即移出收起名单：侧栏不再有「已隐藏」行，详情页「会话」页签是收起后唯一的入口。
         useAgentBotStore.getState().unhideTab(botId, chatId);
-        // 会话归属的工作区身份只记在 Bot 上；未绑定或本地工作区时为空，按路径回落。
-        const bot = useAgentBotStore.getState().bots.find((item) => item.id === chat.botId);
+        // 记住最近打开的会话：侧栏点 Bot 行打开它而不是固定主聊天。
+        useAgentBotStore.getState().setLastBotChat(botId, chatId);
+        // Bot 会话始终运行在 bot home；绑定项目只是附加目录，不能把项目 identity 当成会话身份。
         // 已在右侧分屏里：只聚焦那一栏，不把主区切到同一会话（否则两栏显示同一个会话）。
-        const scope = {
-          workspacePath: chat.workspacePath,
-          ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
-        };
+        const scope = { workspacePath: chat.workspacePath };
         const paneId = findPaneIdForSession(usePaneLayoutStore.getState(), scope, chat.taskId);
         if (paneId) {
           usePaneLayoutStore.getState().focusPane(paneId);
@@ -47,7 +45,6 @@ export function useOpenAgentBotChat() {
         requestTaskNavigation({
           taskId: chat.taskId,
           workspacePath: chat.workspacePath,
-          ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
         });
       } catch (error) {
         reportAgentBotFailure(intl, "打开会话", error);

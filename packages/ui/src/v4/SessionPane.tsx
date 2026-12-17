@@ -441,6 +441,10 @@ export interface SessionPaneProps {
   paneTitleOverride?: string;
   /** 跨 workspace pane 的归属徽标（pane workspace ≠ shell 当前 workspace 时下发）。 */
   workspaceBadge?: PaneWorkspaceBadge;
+  /** pane 顶部常驻条（Bot 会话 tab 条等）：渲染在标题栏之上、会话区之外，由 app-shell 构造下发。 */
+  topBar?: ReactNode;
+  /** 分屏 pane 标题栏里会话名前的头像（Bot 会话按所属 Bot 下发；普通会话不下发）。 */
+  paneHeaderLeading?: ReactNode;
   /**
    * 草稿态 composer 上方的 contextHeader（m5：workspace 切换菜单 + Git 分支）。
    * 由 app-shell 构造下发（依赖 workspaceTabs / 远程连接回调等壳层能力）；
@@ -689,6 +693,8 @@ export function SessionPane({
   onClosePane,
   paneTitleOverride,
   workspaceBadge,
+  topBar,
+  paneHeaderLeading,
   draftComposerHeader,
   onDropTargetControllerChange,
   gitSummary,
@@ -6908,10 +6914,12 @@ export function SessionPane({
             </div>
           </div>
         ) : null}
+        {topBar}
         <ConversationHeader
           title={paneTitleOverride ?? snapshot?.meta.title ?? ""}
           onClosePane={onClosePane}
           workspaceBadge={workspaceBadge}
+          leading={paneHeaderLeading}
         />
 
         <div

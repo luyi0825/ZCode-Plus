@@ -328,6 +328,49 @@ describe("workspace generateText streaming aggregation", () => {
     }
   });
 
+  it("only memory evolution query sources allow a missing reasoning level at the factory", async () => {
+    // 记忆进化跟随当前模型时宿主不带思考档位：缺档位必须放行到工厂按最低档创建，
+    // 否则 Registry 校验先抛「Reasoning level is required」，提取与整理全败（2026-12-16 实测）。
+    const factoryInputs: unknown[] = [];
+    const model = createStreamingModel();
+    model.generateText = async () => ({
+      finishReason: "stop",
+      text: "- 12-16 记忆行",
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    });
+    const runtime = createTestAgentRuntime(
+      createSessionId("workspace-generate-text-streaming"),
+      {
+        taskType: "interactive",
+        modelSelection: createTestModelSelection(
+          createTestModelSelection("test-provider/glm-test", {}),
+        ),
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: (input) => {
+          factoryInputs.push(input);
+          return model;
+        },
+      },
+    );
+    const selection = { providerId: "test-provider", modelId: "glm-test" };
+
+    await runtime.generateWorkspaceText({
+      selection,
+      prompt: "提取记忆",
+      querySource: "agent_bot_memory_digest",
+    });
+    await runtime.generateWorkspaceText({
+      selection,
+      prompt: "Generate a commit message",
+      querySource: "git_commit_message",
+    });
+
+    expect(factoryInputs[0]).toMatchObject({ allowMissingReasoning: true });
+    expect(factoryInputs[1]).not.toHaveProperty("allowMissingReasoning");
+  });
+
   it("keeps non-stream generateText for the git commit message querySource", async () => {
     let streamCalled = false;
     let boundOptions: ModelOptions | undefined;

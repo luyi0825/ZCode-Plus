@@ -76,6 +76,8 @@ export function createWindow(options: {
    * 避免冷启动快照 { enabled:false } 被烤进首 Host env 后无法被异步成功结果覆盖。
    */
   awaitFirstHostSpawnDecision?: () => Promise<void>;
+  /** 独立会话窗口复用 opener Host：只增删 attachment，不创建或销毁共享 Host。 */
+  sharedHost?: boolean;
   /** Local Host map insertion completed; presentation facts can now be replayed safely. */
   onHostProcessReady?: (windowKey: number) => void;
   resolveBrowserViewOwner?: Parameters<typeof createBrowserWindow>[0]["resolveBrowserViewOwner"];
@@ -108,7 +110,7 @@ export function createWindow(options: {
     });
   }
 
-  if (process.platform === "darwin") {
+  if (!options.sharedHost && process.platform === "darwin") {
     win.on("close", (event) => {
       if (
         handleDarwinWindowCloseRequest({
@@ -121,7 +123,7 @@ export function createWindow(options: {
         event.preventDefault();
       }
     });
-  } else if (options.handleBeforeClose) {
+  } else if (!options.sharedHost && options.handleBeforeClose) {
     win.on("close", (event) => {
       if (options.handleBeforeClose?.(win, label)) {
         event.preventDefault();
@@ -132,7 +134,7 @@ export function createWindow(options: {
   const wcId = win.webContents.id;
   const browserWindowId = win.id;
   // 资源遥测据此把主窗口 renderer 归 renderer_main；辅助窗口与 DevTools 归 chromium_other。
-  registerMainApplicationWindow(wcId);
+  if (!options.sharedHost) registerMainApplicationWindow(wcId);
   let domReadyGeneration = 0;
   let cancelRuntimeProcessEnvWait: (() => void) | null = null;
   scheduleArmsBrowserPerfLoadNudge(win.webContents);
@@ -183,7 +185,15 @@ export function createWindow(options: {
           `[createWindow] reattach to existing host failed (${label}), falling back to respawn:`,
           error,
         );
+        // 共享 Host 只属于 opener；辅助窗口连接失败只能关自己，绝不能杀掉 opener Host 再重建。
+        if (options.sharedHost && !win.isDestroyed()) win.close();
+        if (options.sharedHost) return;
       }
+    }
+    if (options.sharedHost) {
+      options.logger.warn(`[createWindow] shared host is unavailable (${label}), closing popout`);
+      if (!win.isDestroyed()) win.close();
+      return;
     }
     if (oldChild) {
       options.logger.info(
@@ -279,14 +289,20 @@ export function createWindow(options: {
   });
 
   win.on("closed", () => {
-    unregisterMainApplicationWindow(wcId);
+    if (!options.sharedHost) unregisterMainApplicationWindow(wcId);
     cancelRuntimeProcessEnvWait?.();
     cancelRuntimeProcessEnvWait = null;
-    options.logger.info(`[createWindow] window closed, killing host process (${label})`);
     const child = options.windowHostProcessMap.get(wcId);
-    if (child) {
-      options.disposeHostProcess(child, `${label}:window-closed`);
+    if (options.sharedHost) {
+      // renderer 销毁会关闭自己的 MessagePort，Host 据此释放 attachment；共享 Host 本身继续运行。
       options.windowHostProcessMap.delete(wcId);
+      options.logger.info(`[createWindow] popout closed, detached shared host (${label})`);
+    } else {
+      options.logger.info(`[createWindow] window closed, killing host process (${label})`);
+      if (child) {
+        options.disposeHostProcess(child, `${label}:window-closed`);
+        options.windowHostProcessMap.delete(wcId);
+      }
     }
     void options.webRemoteControlManager.disposeWindow(browserWindowId);
     options.disposeRemoteWorkspaceSessionsForWindow(wcId, `${label}:window-closed`);

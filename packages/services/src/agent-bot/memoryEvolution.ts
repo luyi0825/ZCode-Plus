@@ -247,6 +247,18 @@ export function createMemoryEvolution(options: MemoryEvolutionOptions) {
       const state = await readTidyState(homeDir);
       if (!manual && state.paused) throw new Error("整理已因连续失败暂停；点「立即进化」可重试");
       const lines = await readMemoryLines(indexPath);
+      // 空索引没有可整理项：不调模型——模型会按「每行以 - 开头」的格式编出「无可整理」之类的
+      // 假记忆行（2026-12-16 实测被当真写入），直接记一次成功让定时到点判断正常推进。
+      if (lines.length === 0) {
+        await writeTidyState(homeDir, {
+          lastTidyAt: Date.now(),
+          lastError: null,
+          failCount: 0,
+          paused: false,
+        });
+        await options.onChanged();
+        return;
+      }
       const recent = await readRecentTurns(homeDir);
       const prompt = [
         "请整理下面这份长期记忆索引：合并同义或重复的行（保留信息最全的一条，日期用最新的），",

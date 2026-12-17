@@ -3,7 +3,11 @@ import { agentBotGroupThreads } from "@zcode/shared";
 import { randomUUID } from "node:crypto";
 import type { IZCodeTaskService } from "#src/index.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
-import { createAgentBotChatService, insertChatRecord } from "./chatService.js";
+import {
+  AGENT_BOT_UNTITLED_CHAT_TITLE,
+  createAgentBotChatService,
+  insertChatRecord,
+} from "./chatService.js";
 import type {
   IAgentBotChatService,
   IAgentBotGroupService,
@@ -19,7 +23,11 @@ import {
 } from "./memoryEvolution.js";
 import { createAgentBotRegistryService, type AgentBotAcpBackendList } from "./registryService.js";
 import { AgentBotStore } from "./store.js";
-import { createAgentBotWake, type AgentBotTaskServiceResolver } from "./wake.js";
+import {
+  createAgentBotWake,
+  type AgentBotTaskServiceResolver,
+  type AgentBotTurnTarget,
+} from "./wake.js";
 
 export * from "./contract.js";
 
@@ -81,6 +89,8 @@ export function createAgentBotServices(options: AgentBotServicesOptions): AgentB
     logger,
     // 每一轮结束（含用户自己发起的）都交给记忆进化提取；失败已在进化模块里兜底。
     onTurnFinished: async (target, result) => {
+      // 顺手给还没起名的会话落标题；失败只影响标题显示，不挡记忆进化。
+      void syncChatTitleFromFirstTurn(target);
       if (result.outcome !== "succeeded") return;
       const settings = await store.readSettings();
       if (!settings.enabled) return;
@@ -111,6 +121,23 @@ export function createAgentBotServices(options: AgentBotServicesOptions): AgentB
     changed,
     logger,
   });
+
+  /** 首轮结束后把首条用户消息落成会话标题（§6 与普通任务同一口径）；只补还没起名的会话。 */
+  async function syncChatTitleFromFirstTurn(target: AgentBotTurnTarget): Promise<void> {
+    try {
+      const chats = await store.readChats(target.bot.id);
+      const record = chats.find((item) => item.id === target.chat.id);
+      // 手动重命名过、主聊天与唤醒时已命名的标题不动。
+      if (!record || record.title !== AGENT_BOT_UNTITLED_CHAT_TITLE) return;
+      const title = await wake.readSessionFirstUserMessage(target);
+      if (!title) return;
+      await chat.service.renameChat(target.bot.id, target.chat.id, title);
+    } catch (error) {
+      logger.warn(target.chat.taskId ?? undefined, "agent-bot 会话自动命名失败", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
   const mail = createAgentBotMailService({
     store,
     sessions: chat.sessions,

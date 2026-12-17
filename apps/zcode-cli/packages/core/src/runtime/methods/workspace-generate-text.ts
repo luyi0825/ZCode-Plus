@@ -158,7 +158,13 @@ async function generateWorkspaceTextImpl(
   assertWorkspaceModelInput(input);
   const requestedSelection = input.selection;
   const querySource = input.querySource.trim() || "workspace_generate_text";
-  const baseModel = createRuntimeModel(this, { selection: requestedSelection, scope: "workspace" });
+  // 记忆进化跟随当前模型时宿主不带思考档位：放行缺档位按最低档创建，实际档位仍由下方
+  // memoryEvolutionOptions bind（用户所选档位优先）。不放行会在校验处直接抛错。
+  const baseModel = createRuntimeModel(this, {
+    selection: requestedSelection,
+    scope: "workspace",
+    ...(isMemoryEvolutionQuerySource(querySource) ? { allowMissingReasoning: true } : {}),
+  });
   // 辅助请求需要的是最低公开档位，不是扫描 off/nothink 等名称后强制关闭。
   // 输入预测按键触发、要求低延迟，同样走最低档位。
   // 例外：记忆进化的思考档位可以由用户在设置里指定。

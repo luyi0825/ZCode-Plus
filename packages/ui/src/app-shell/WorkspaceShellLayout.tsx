@@ -53,6 +53,7 @@ import { ScheduleFeedbackContext } from "@/draft-schedule/contract.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
 import { useSavedWorkflowProjectOptions } from "@/project-sidebar/useSavedWorkflowProjectOptions.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
+import { DesktopWindowControls } from "@/DesktopWindowControls.js";
 import { QuickAccessBar, type QuickAccessActions } from "@/quick-access/index.js";
 import { QUICK_ACCESS_SETTINGS_SECTION_ITEMS } from "@/quick-access/index.js";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
@@ -83,12 +84,14 @@ import { AutomationsMainBreadcrumbFrame } from "@/settings/AutomationsMainBreadc
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { TaskStatusPage } from "@/task-lifecycle/index.js";
 import {
+  AgentBotAvatar,
   AgentBotChatTabBar,
   AgentBotDetailView,
   AgentBotGroupView,
   AgentBotManageView,
   AgentBotSettingsView,
   isAgentBotMainView,
+  useAgentBotPaneHeaderLeading,
 } from "@/agent-bot/index.js";
 import { ReviewCenterPage } from "@/review-center/index.js";
 import { TaskFindDialog } from "@/quickpick/TaskFindDialog.js";
@@ -2450,7 +2453,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     label: projectName,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
   };
-  // Bot 会话的 tab 条出现时，会话区要为它让出高度；不出现时会话区保持原有的铺满方式。
+  // Bot 会话的 tab 条是否在显示：全屏页靠它判断「当前还在 Bot 会话里」（切到别的视图时覆盖层不渲染）。
   const [agentBotTabBarVisible, setAgentBotTabBarVisible] = useState(false);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
   // 即使 workspace/task 没变化也会在 React DevTools Components 轨道里持续表现为子树 props 变化。
@@ -2676,17 +2679,27 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         )}
       </main>
     ) : null;
-  // Bot 会话上方挂该 Bot 的会话 tab 条（docs/agent-bot-design.md §8.5）；普通会话下它不渲染。
-  const agentBotChatTabBar = (
-    <AgentBotChatTabBar
-      taskId={activeTaskId}
-      onOpenDetail={handleOpenAgentBotDetail}
-      onVisibleChange={setAgentBotTabBarVisible}
-    />
+  // Bot 会话的 tab 条挂在左栏（primary pane）内部最上方（docs/agent-bot-design.md §8.5）：只占左栏宽度，
+  // 分屏时右栏标题栏与它同处一行；普通会话下它不渲染。memo 让它保持同一节点，不牵动分屏宿主的绑定。
+  const agentBotChatTabBar = useMemo(
+    () => (
+      <AgentBotChatTabBar
+        taskId={activeTaskId}
+        onOpenDetail={handleOpenAgentBotDetail}
+        onVisibleChange={setAgentBotTabBarVisible}
+      />
+    ),
+    [activeTaskId, handleOpenAgentBotDetail],
   );
-  const chatAreaClassName = agentBotTabBarVisible ? "min-h-0 flex-1" : "h-full";
+  // 分屏右栏标题栏里会话名前的 Bot 头像。
+  const renderAgentBotPaneHeaderLeading = useAgentBotPaneHeaderLeading();
   // 全屏页挂在外框这一层，盖住整个页面；切到别的视图（tab 条不再可见）时状态保留、覆盖层不渲染。
   const agentBotFullscreenChat = useAgentBotStore((state) => state.fullscreenChat);
+  const agentBotFullscreenBot = useAgentBotStore((state) =>
+    agentBotFullscreenChat
+      ? state.bots.find((bot) => bot.id === agentBotFullscreenChat.botId)
+      : undefined,
+  );
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
   // 同一 Shell 持有查看与手机导航，只替换布局内容；真实 Home/后台仍立即撤销查看。
@@ -2904,12 +2917,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
               {/* Bugfix: 手机远控聊天页中间层必须继续提供 flex 高度链。
                   只有 h-full 的普通 block 会让 ChatView 的 flex-1 失效，草稿空态贴顶且内部滚动被外层裁掉。 */}
-              {agentBotChatTabBar}
               <ScopedErrorBoundary
                 scope="workspace-chat"
                 resetKeys={workspaceDraftResetKeys}
                 variant="panel"
-                className={chatAreaClassName}
+                className="h-full"
               >
                 {/* Bugfix(2026-07-05, M3 验收)：同桌面布局——绑定 activeTaskId 而非 meta 派生的
                   activeSessionId，避免新建 v4 session 因 meta 缓存未刷新而停在 draft。 */}
@@ -2930,6 +2942,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   onSessionCreated={handleV4SessionCreated}
                   onSessionDeleted={handleV4SessionDeleted}
                   draftComposerHeader={draftComposerHeader}
+                  topBar={agentBotChatTabBar}
                   gitSummary={gitState.summary}
                   gitDirtyFileCount={gitDirtyFileCount}
                   gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
@@ -3400,12 +3413,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                             {renderChatFindDialog()}
-                            {agentBotChatTabBar}
                             <ScopedErrorBoundary
                               scope="workspace-chat"
                               resetKeys={workspaceDraftResetKeys}
                               variant="panel"
-                              className={chatAreaClassName}
+                              className="h-full"
                             >
                               {/* Bugfix(2026-07-05, M3 验收)：pane 绑定必须用原始选择态 activeTaskId，
                                   不能用 meta 派生的 activeSessionId——v4 createSession 刚建的会话
@@ -3441,6 +3453,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   onSessionCreated={handleV4SessionCreated}
                                   onSessionDeleted={handleV4SessionDeleted}
                                   draftComposerHeader={draftComposerHeader}
+                                  primaryPaneTopBar={agentBotChatTabBar}
+                                  renderPaneHeaderLeading={renderAgentBotPaneHeaderLeading}
                                   onPrimaryDraftDropTargetControllerChange={
                                     registerDraftHeaderDropTarget
                                   }
@@ -3606,20 +3620,36 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         {agentBotFullscreenChat && agentBotTabBarVisible ? (
           // 全屏页：挂在外框这一层，盖住整个页面（左侧栏、tab 条、分屏），退出即回到原视图。
           <div className="absolute inset-0 z-40 flex min-h-0 flex-col bg-background">
-            {/* 顶栏与桌面各主区页面同高、可拖动窗口；mac 上给左上角红绿灯让位，
-                「退出全屏」放左侧，避开 Windows/Linux 右上角的原生窗控。 */}
+            {/* 标题在左、退出与自绘窗控在右；macOS 红绿灯在系统侧，只需左侧让位。
+                本层 z-40 盖住 workspace-header，窗控必须在本层重画：否则全屏/独立会话窗口
+                的最小化与关闭按钮被全宽拖拽区挡住，鼠标点不到（2026-12-16 修复）。 */}
             <div
-              className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-3 pl-3 [app-region:drag]"
-              style={
-                isMacDesktop && !isMacFullscreen && Number.isFinite(macWindowControlsLeftPaddingPx)
-                  ? { paddingLeft: `${Math.round(macWindowControlsLeftPaddingPx)}px` }
-                  : undefined
-              }
+              className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 [app-region:drag]"
+              style={{
+                paddingLeft:
+                  isMacDesktop &&
+                  !isMacFullscreen &&
+                  Number.isFinite(macWindowControlsLeftPaddingPx)
+                    ? `${Math.round(macWindowControlsLeftPaddingPx)}px`
+                    : undefined,
+              }}
             >
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {agentBotFullscreenBot ? (
+                  <AgentBotAvatar
+                    name={agentBotFullscreenBot.name}
+                    avatar={agentBotFullscreenBot.avatar}
+                    className="size-6 shrink-0 rounded-md"
+                  />
+                ) : null}
+                <span className="min-w-0 truncate text-ui-base font-medium text-foreground">
+                  {agentBotFullscreenChat.title}
+                </span>
+              </div>
               {isTaskPopoutWindow() ? null : (
                 <button
                   type="button"
-                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 [app-region:no-drag]"
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui-sm text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 [app-region:no-drag]"
                   data-testid="agent-bot-fullscreen-exit"
                   onClick={() => useAgentBotStore.getState().setFullscreenChat(null)}
                 >
@@ -3627,9 +3657,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   {intl.formatMessage({ id: "agentBot.tab.fullscreenClose" })}
                 </button>
               )}
-              <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
-                {agentBotFullscreenChat.title}
-              </span>
+              {isDesktop && !isMacDesktop ? <DesktopWindowControls /> : null}
             </div>
             <div className="min-h-0 flex-1">
               <V4ChatPane

@@ -97,6 +97,8 @@ interface AgentBotUiState extends AgentBotSnapshot {
   expandedGroupThreads: Record<string, boolean>;
   /** 每个群最近打开的话题；缺省主聊天。 */
   lastGroupThreads: Record<string, string>;
+  /** 每个 Bot 最近打开的会话；缺省主聊天。 */
+  lastBotChats: Record<string, string>;
   /** 应用内全屏页当前展示的会话；null 表示未全屏。 */
   fullscreenChat: AgentBotFullscreenChat | null;
   /** 侧栏「Bot 会话」整组是否收起；存本地存储，跨重启保留。 */
@@ -111,6 +113,7 @@ interface AgentBotUiState extends AgentBotSnapshot {
   setSectionCollapsed(collapsed: boolean): void;
   setGroupThreadsExpanded(groupId: string, expanded: boolean): void;
   setLastGroupThread(groupId: string, threadId: string): void;
+  setLastBotChat(botId: string, chatId: string): void;
   setFullscreenChat(chat: AgentBotFullscreenChat | null): void;
   hideTab(botId: string, chatId: string): void;
   /** 打开被收起的会话时移出收起名单，tab 条与侧栏同步恢复。 */
@@ -128,6 +131,7 @@ export const useAgentBotStore = create<AgentBotUiState>((set) => ({
   expandedBots: {},
   expandedGroupThreads: {},
   lastGroupThreads: {},
+  lastBotChats: {},
   fullscreenChat: null,
   sectionCollapsed: readSectionCollapsed(),
   hiddenTabChatIds: readHiddenMap(HIDDEN_TAB_CHATS_KEY),
@@ -152,6 +156,8 @@ export const useAgentBotStore = create<AgentBotUiState>((set) => ({
     })),
   setLastGroupThread: (groupId, threadId) =>
     set((state) => ({ lastGroupThreads: { ...state.lastGroupThreads, [groupId]: threadId } })),
+  setLastBotChat: (botId, chatId) =>
+    set((state) => ({ lastBotChats: { ...state.lastBotChats, [botId]: chatId } })),
   setFullscreenChat: (chat) => set({ fullscreenChat: chat }),
   hideTab: (botId, chatId) =>
     set((state) => {

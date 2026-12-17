@@ -18,6 +18,7 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
   const server = await createServer({
     root,
     configFile: false,
+    cacheDir: join(artifacts, "vite-cache"),
     plugins: [
       {
         name: "agent-bot-sidebar-group",
@@ -147,6 +148,17 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
         .evaluate((el) => getComputedStyle(el.parentElement).opacity);
     assert.equal(await manageOpacity(), "1");
 
+    // Bot 行悬停资料卡：头像、名称、状态、最近动态与主聊天入口；卡片本身可以直接操作。
+    await botRow("bot-a").hover();
+    const botHoverCard = page.locator('[data-testid="agent-bot-hover-card-bot-a"]');
+    await botHoverCard.waitFor();
+    assert.match(await botHoverCard.innerText(), /测试[\s\S]*空闲[\s\S]*已处理完 昨晚的告警工单/);
+    assert.equal(await botHoverCard.locator('svg[data-expression]').count(), 1);
+    await page.screenshot({ path: join(artifacts, "sidebar-bot-hover-card.png") });
+    await page.locator('[data-testid="agent-bot-hover-home-bot-a"]').click();
+    await botHoverCard.waitFor({ state: "detached" });
+    assert.ok((await calls()).includes("openChat:bot-a:home"));
+
     // 整组可收起：点组头标题收起，再点展开；收起状态存本地存储，刷新后仍是收起的。
     const sectionToggle = page.locator('[data-testid="agent-bot-sidebar-section-toggle"]');
     await sectionToggle.click();
@@ -185,11 +197,11 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     assert.equal(await groupRow.locator("svg[data-expression]").count(), 0);
     assert.equal(await groupRow.locator("svg").count(), 1);
 
-    // 群条目右键菜单与 Bot 行同一入口形式：重命名（行内）、新建话题、标记为已读、删除。
+    // 群条目右键菜单与 Bot 行同一入口形式：重命名（行内）、群成员配置、新建话题、标记为已读、删除。
     // 群聊视图一打开就把群级未读清掉了，先把群置回未读再验「标记为已读」。
     await page.evaluate(() => window.__agentBotSetGroupUnread(true));
     await groupRow.click({ button: "right" });
-    for (const label of ["重命名", "新建话题", "标记为已读", "删除"]) {
+    for (const label of ["重命名", "群成员配置", "新建话题", "标记为已读", "删除"]) {
       await menuItem(label).waitFor();
     }
     await menuItem("重命名").click();
@@ -205,6 +217,40 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     assert.equal(await menuItem("标记为已读").count(), 0);
     await page.keyboard.press("Escape");
     await page.locator('[role="menu"]').waitFor({ state: "detached" });
+
+    // 群成员配置：新增运维、移除研发；少于 2 个时拒绝保存；随后恢复原成员供后续用例使用。
+    await groupRow.click({ button: "right" });
+    await menuItem("群成员配置").click();
+    const membersDialog = page.locator('[data-testid="agent-bot-group-dialog"]');
+    await membersDialog.waitFor();
+    const memberCheckbox = (name) => membersDialog.getByRole("checkbox", { name, exact: true });
+    assert.equal(await memberCheckbox("测试").isChecked(), true);
+    assert.equal(await memberCheckbox("研发工程师").isChecked(), true);
+    assert.equal(await memberCheckbox("运维工程师").isChecked(), false);
+    await memberCheckbox("运维工程师").click();
+    await memberCheckbox("研发工程师").click();
+    await page.screenshot({ path: join(artifacts, "group-members-config.png") });
+    await membersDialog.getByRole("button", { name: "保存成员", exact: true }).click();
+    await membersDialog.waitFor({ state: "detached" });
+    assert.ok((await calls()).includes("updateGroup:g1:members:bot-a,bot-c"));
+    assert.match(await groupRow.innerText(), /运维工程师/);
+    assert.doesNotMatch(await groupRow.innerText(), /研发工程师/);
+
+    await groupRow.click({ button: "right" });
+    await menuItem("群成员配置").click();
+    await membersDialog.waitFor();
+    assert.equal(await memberCheckbox("研发工程师").isChecked(), false);
+    assert.equal(await memberCheckbox("运维工程师").isChecked(), true);
+    await memberCheckbox("运维工程师").click();
+    await membersDialog.getByRole("button", { name: "保存成员", exact: true }).click();
+    await membersDialog.getByRole("alert").filter({ hasText: "请至少选择 2 个成员" }).waitFor();
+    assert.equal((await calls()).filter((call) => call.startsWith("updateGroup:g1:members:")).length, 1);
+    await memberCheckbox("研发工程师").click();
+    await membersDialog.getByRole("button", { name: "保存成员", exact: true }).click();
+    await membersDialog.waitFor({ state: "detached" });
+    assert.ok((await calls()).includes("updateGroup:g1:members:bot-a,bot-b"));
+    assert.match(await groupRow.innerText(), /研发工程师/);
+    assert.doesNotMatch(await groupRow.innerText(), /运维工程师/);
 
     // 点群条目回到群聊视图（前面点 Bot 行时主区切到了 Bot 会话）。
     await groupRow.click();
@@ -315,8 +361,15 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     assert.equal(await tab("基本").getAttribute("aria-selected"), "true");
     await page.getByRole("alert").filter({ hasText: "名称必填" }).waitFor();
     await nameInput.fill("测试");
-    // MCP 可用：添加命令服务器（含环境变量）并保存。
     await tab("能力").click();
+    // 技能收进选择浮层，已选项在页面上保留紧凑清单；保存仍走同一个 Bot 草稿。
+    await page.getByRole("button", { name: "选择技能", exact: true }).click();
+    await page.getByRole("checkbox", { name: /代码审查/ }).click();
+    await page.keyboard.press("Escape");
+    const selectedSkills = page.locator('[data-testid="agent-bot-skills-selected"]');
+    await selectedSkills.waitFor();
+    assert.match(await selectedSkills.innerText(), /code-review/);
+    // MCP 可用：添加命令服务器（含环境变量）并保存。
     await page.locator('[data-testid="agent-bot-mcp-add"]').click();
     await page.getByLabel("服务器名称", { exact: true }).fill("fs");
     await page.getByLabel("命令与参数", { exact: true }).fill("npx -y server-fs /tmp");
@@ -325,6 +378,7 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     await page.locator('[data-testid="agent-bot-settings-save"]').click();
     await page.locator('[data-testid="agent-bot-detail-view"]').waitFor();
     assert.ok((await calls()).includes("update:bot-a:default:auto:mcp1:meminherit"));
+    assert.ok((await calls()).includes("updateSkills:bot-a:code-review"));
 
     // 回到群聊视图（点侧栏的群条目）。
     await groupRow.click();
@@ -362,7 +416,7 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     await page.locator("div.pl-6").filter({ hasText: "正在工作…" }).waitFor();
     await page.locator("div.pl-6").filter({ hasText: "收到，马上处理。" }).waitFor();
 
-    // 回复目标：默认第一个成员；三态切换，模型选择器只在「单个内置成员」时可用。
+    // 回复目标：默认第一个成员；三态切换，所有 bots 隐藏模型选择器，其余目标按成员条件决定可用性。
     const replyTrigger = page.locator('[data-testid="agent-bot-reply-target"]');
     assert.match(await replyTrigger.innerText(), /测试小助手/);
     await replyTrigger.click();
@@ -381,11 +435,14 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     await page.keyboard.press("Escape");
     await page.locator('[role="menu"]').waitFor({ state: "detached" });
     assert.ok((await calls()).includes("setReplyTarget:all"));
-    assert.equal(await modelButton.isDisabled(), true);
+    await modelButton.waitFor({ state: "detached" });
+    assert.equal(await modelButton.count(), 0);
+    await page.screenshot({ path: join(artifacts, "group-reply-all.png") });
     await replyTrigger.click();
     await page.getByRole("menuitemradio", { name: "研发工程师", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.locator('[role="menu"]').waitFor({ state: "detached" });
+    await modelButton.waitFor();
     assert.equal(await modelButton.isDisabled(), true);
     await replyTrigger.click();
     await page.getByRole("menuitemradio", { name: "测试小助手", exact: true }).click();
@@ -468,15 +525,24 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     );
     assert.equal((await page.locator("aside").innerText()).includes("已隐藏"), false);
 
-    // 从 Bot 详情页「会话」页签打开被收起的会话：tab 条与侧栏同步恢复两个。
-    await botRow("bot-a").click({ button: "right" });
-    await menuItem("打开详情").click();
+    // 详情页会话行显示相对时间；从详情页打开被收起的会话后，tab 条与侧栏同步恢复。
+    // 右键后的资料卡会遮挡页签，这里用 DOM 事件隔离浮层时序。
+    await botRow("bot-a").dispatchEvent("contextmenu");
+    await menuItem("打开详情").evaluate((element) => element.click());
     await page.locator('[data-testid="agent-bot-detail-view"]').waitFor();
     await page.getByRole("tab", { name: /会话/ }).click();
-    await page
-      .locator('[data-testid="agent-bot-detail-view"]')
-      .getByRole("button", { name: /测试群/ })
-      .click();
+    const detailView = page.locator('[data-testid="agent-bot-detail-view"]');
+    const detailHomeChat = detailView.getByRole("button", { name: /主聊天/ });
+    assert.match(await detailHomeChat.innerText(), /2分钟前/);
+    const detailGroupChat = detailView.getByRole("button", { name: /测试群/ });
+    assert.match(await detailGroupChat.innerText(), /昨天/);
+    const timeBox = await detailHomeChat.getByText("2分钟前", { exact: true }).boundingBox();
+    const rowBox = await detailHomeChat.boundingBox();
+    assert.ok(
+      timeBox && rowBox && timeBox.width > 0 && timeBox.x + timeBox.width <= rowBox.x + rowBox.width,
+    );
+    await page.screenshot({ path: join(artifacts, "detail-chats-relative-time.png") });
+    await detailGroupChat.click();
     await page.locator('[data-testid="agent-bot-chat-tab-bar"]').waitFor();
     assert.equal(await tabs.count(), 2);
     assert.equal(await sidebarChats.count(), 2);
@@ -488,6 +554,20 @@ test("agent bot sidebar interactions and group chat style", { timeout: 180000 },
     assert.equal(await sidebarChats.count(), 3);
 
     await page.screenshot({ path: join(artifacts, "sidebar-group-zh-CN-dark.png") });
+
+    // 新建记录追加在数据末尾，但详情页按 updatedAt 倒序：新会话 > 主聊天 > 昨天的群会话。
+    await botRow("bot-a").dispatchEvent("contextmenu");
+    await menuItem("打开详情").evaluate((element) => element.click());
+    await page.locator('[data-testid="agent-bot-detail-view"]').waitFor();
+    await page.getByRole("tab", { name: /会话/ }).click();
+    const orderedChatRows = page.locator(
+      '[data-testid="agent-bot-detail-view"] [data-slot="tabs-content"][data-state="active"] > button',
+    );
+    assert.equal(await orderedChatRows.count(), 3);
+    assert.match(await orderedChatRows.nth(0).innerText(), /新会话/);
+    assert.match(await orderedChatRows.nth(1).innerText(), /主聊天/);
+    assert.match(await orderedChatRows.nth(2).innerText(), /测试群/);
+    await page.screenshot({ path: join(artifacts, "detail-chats-latest-first.png") });
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

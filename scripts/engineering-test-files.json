@@ -175,6 +175,7 @@
   "packages/server/test/serverWorkspaceIdentity.test.ts",
   "packages/server/test/tsupConfig.test.ts",
   "packages/services/test/acpAgentRegistry.test.ts",
+  "packages/services/test/agent-bot/memoryEvolution.test.ts",
   "packages/services/test/gitlabCliProvider.test.ts",
   "packages/services/test/managedWorktreeMerge.test.ts",
   "packages/services/test/projectLocalHostAlias.test.ts",

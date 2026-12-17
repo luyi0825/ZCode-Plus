@@ -488,6 +488,8 @@ export interface RuntimeModelFactoryInput {
   selection: ModelSelection;
   /** 只绑定到本次创建的 Model，不进入公共 ModelRequest 或 Session 持久化。 */
   requestDependencies?: ModelRequestDependencies;
+  /** 记忆进化等辅助用途：Selection 缺思考档位时按该模型最低档创建，实际档位仍由调用方 bind。 */
+  allowMissingReasoning?: boolean;
 }
 
 export type RuntimeModelFactory = (input: RuntimeModelFactoryInput) => Model;

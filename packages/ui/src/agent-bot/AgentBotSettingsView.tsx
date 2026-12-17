@@ -2,7 +2,7 @@
 // 表单分「基本 / 模型 / 能力 / 记忆」四个页签，保存对所有页签一起生效；校验失败时切到出错的页签。
 // 后端、模型、思考程度同处一个面板：后端决定后两项的候选，切换后端即重置这两项。
 // MCP 存 bot 记录，仅内置后端随新会话注入；这些默认值都只影响之后新建的会话。
-import { Brain, Check, Cpu, UserRound, Wrench } from "lucide-react";
+import { Brain, Cpu, UserRound, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";import {
   AGENT_BOT_AVATAR_FACES,
   AGENT_BOT_EVOLUTION_FREQUENCIES,
@@ -20,6 +20,7 @@ import { AgentBotAvatar } from "@/agent-bot/AgentBotAvatar.js";
 import { AgentBotFieldHint, AgentBotFieldLabel } from "@/agent-bot/AgentBotFormParts.js";
 import { AgentBotMemoryCard } from "@/agent-bot/AgentBotMemoryCard.js";
 import { AgentBotMcpServersEditor } from "@/agent-bot/AgentBotMcpServersEditor.js";
+import { AgentBotSkillsField } from "@/agent-bot/AgentBotSkillsField.js";
 import { useAgentBotBackendOptions } from "@/agent-bot/useAgentBotBackendOptions.js";
 import { useAgentBotSnapshot } from "@/agent-bot/agentBotStore.js";
 import { agentBotBackendKey } from "@/agent-bot/agentBotPresentation.js";
@@ -116,6 +117,11 @@ export function AgentBotSettingsView({
   const { intl } = useZCodeIntl();
   const { bots, settings, loaded } = useAgentBotSnapshot();
   const editing = botId ? (bots.find((bot) => bot.id === botId) ?? null) : null;
+  // 新建保存成功后原地转编辑态：不导航也不重挂载（快照还没刷新时会被 missing 兜底踢回管理页），
+  // 本地记住新 id，再点保存是更新而不是重复创建。
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const updatableId = editing?.id ?? createdId;
+  const isEditing = updatableId != null;
   const defaultBackend = settings?.defaultBackend ?? null;
   const msg = (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values);
   const backendOptions = useAgentBotBackendOptions();
@@ -216,10 +222,6 @@ export function AgentBotSettingsView({
     sessionId: null,
     enabled: Boolean(catalogWorkspace.workspacePath),
   });
-  const skillNames = useMemo(
-    () => skillsCatalog.skills.map((skill) => skill.name),
-    [skillsCatalog.skills],
-  );
   const footerActions = useMemo<ModelSelectFooterAction[]>(
     () => [
       {
@@ -316,7 +318,7 @@ export function AgentBotSettingsView({
     const workspace = options.find((option) => option.workspacePath === workspaceValue);
     // 使命只在新建或有修改时提交，避免把服务端解析出的第一段原样写回 SOUL.md。
     const trimmedPurpose = purpose.trim();
-    const purposeChanged = editing ? trimmedPurpose !== (editing.description ?? "") : true;
+    const purposeChanged = isEditing ? trimmedPurpose !== (editing?.description ?? "") : true;
     const input: AgentBotSaveInput = {
       name: trimmedName,
       avatar,
@@ -335,14 +337,14 @@ export function AgentBotSettingsView({
     };
     setSaving(true);
     try {
-      if (editing) {
-        await agentBotRegistryService.update(editing.id, input);
+      // 保存成功只提示，不跳页：留在设置页可以继续改（2026-12-16 起，不再跳详情页）。
+      if (isEditing && updatableId) {
+        await agentBotRegistryService.update(updatableId, input);
         toast(msg("agentBot.form.saved"));
-        onOpenDetail(editing.id);
       } else {
         const created = await agentBotRegistryService.create(input);
+        setCreatedId(created.id);
         toast(msg("agentBot.form.created", { name: trimmedName }));
-        onOpenDetail(created.id);
       }
     } catch (error) {
       logger.warn("[agent-bot] 保存 Bot 失败", { error: String(error) });
@@ -361,13 +363,13 @@ export function AgentBotSettingsView({
       <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void handleSubmit(event)}>
         <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-4 pt-4 md:px-6 md:pt-6">
           <h1 className="min-w-0 flex-1 text-ui-lg font-medium text-foreground">
-            {msg(editing ? "agentBot.form.settingsTitle" : "agentBot.form.createTitle")}
+            {msg(isEditing ? "agentBot.form.settingsTitle" : "agentBot.form.createTitle")}
           </h1>
           <Button type="button" variant="secondary" onClick={close}>
             {msg("common.cancel")}
           </Button>
           <Button type="submit" disabled={saving} data-testid="agent-bot-settings-save">
-            {msg(editing ? "common.save" : "agentBot.form.submitCreate")}
+            {msg(isEditing ? "common.save" : "agentBot.form.submitCreate")}
           </Button>
         </div>
         <Tabs
@@ -628,32 +630,12 @@ export function AgentBotSettingsView({
             </div>
           </TabsContent>
           <TabsContent value="capabilities" className={TAB_CONTENT_CLASS}>
-            <div className="min-w-0">
-              <AgentBotFieldLabel optional>{msg("agentBot.form.skills")}</AgentBotFieldLabel>
-              <div className="flex min-w-0 flex-wrap gap-1.5">
-                {/* 已选但不在当前目录里的技能（例如换了工作区）排在最后，保留为可取消的标签。 */}
-                {[
-                  ...skillNames,
-                  ...skills.filter((skillName) => !skillNames.includes(skillName)),
-                ].map((skillName) => {
-                  const selected = skills.includes(skillName);
-                  return (
-                    <Button
-                      key={skillName}
-                      type="button"
-                      variant={selected ? "secondary" : "outline"}
-                      size="sm"
-                      aria-pressed={selected}
-                      onClick={() => toggleSkill(skillName)}
-                    >
-                      {selected ? <Check className="size-3" aria-hidden="true" /> : null}
-                      {skillName}
-                    </Button>
-                  );
-                })}
-              </div>
-              <AgentBotFieldHint>{msg("agentBot.form.skillsHint")}</AgentBotFieldHint>
-            </div>
+            <AgentBotSkillsField
+              options={skillsCatalog.skills}
+              selected={skills}
+              loading={skillsCatalog.loading}
+              onToggle={toggleSkill}
+            />
             <AgentBotMcpServersEditor
               servers={mcpServers}
               disabled={!isBuiltin}

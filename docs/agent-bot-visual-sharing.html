@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bot 和其他 Agent 差在哪｜后端开发示例</title>
+  <style>
+    :root {
+      --paper: #f4f1e9;
+      --surface: #fbfaf6;
+      --ink: #202723;
+      --muted: #5f675f;
+      --line: #cfd1c8;
+      --line-strong: #a9aea4;
+      --accent: #a5412e;
+      --accent-soft: #f1ddd4;
+      --expert-series: #2f7069;
+      --dark-muted: #bec6bd;
+      --font-display: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      --font-body: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
+      --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+      --radius: 20px;
+      --section-space: 88px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+    svg { display: block; }
+    .icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    .icon.small { width: 18px; height: 18px; }
+    .shell { width: min(1180px, calc(100% - 48px)); margin-inline: auto; }
+    .topbar { min-height: 72px; display: flex; align-items: center; justify-content: space-between; border-block-end: 1px solid var(--line); font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--ink); border-radius: 8px; }
+    .edition { color: var(--muted); }
+    h1, h2, h3, p { margin-block-start: 0; }
+    h1 { margin-block-end: 26px; font-family: var(--font-display); font-size: clamp(48px, 6vw, 72px); line-height: 1.08; letter-spacing: -0.035em; font-weight: 600; }
+    h1 span { color: var(--accent); }
+    h2 { margin-block-end: 12px; font-family: var(--font-display); font-size: clamp(30px, 4vw, 42px); line-height: 1.2; letter-spacing: -0.025em; font-weight: 600; }
+    h3 { line-height: 1.4; }
+    .hero { min-height: 650px; display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 72px; align-items: center; padding-block: 82px 96px; }
+    .kicker { display: flex; align-items: center; gap: 10px; margin-block-end: 22px; color: var(--accent); font-size: 13px; font-weight: 600; }
+    .kicker::before { content: ""; width: 28px; height: 2px; background: currentColor; }
+    .lede { max-width: 30ch; margin: 0; color: var(--muted); font-size: 17px; line-height: 1.5; }
+    .hero-definition { max-width: 32ch; margin-block-end: 24px; font-size: 18px; line-height: 1.65; }
+    .hero-definition strong { color: var(--accent); font-weight: 600; }
+    .hero-card { padding: 30px; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: 0 20px 55px rgba(32,39,35,.08); }
+    .demo-label { display: flex; justify-content: space-between; gap: 16px; margin-block-end: 22px; color: var(--muted); font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; }
+    .request-pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: center; }
+    .request-box { padding: 18px; border: 1px solid var(--line); border-radius: 14px; }
+    .request-box strong { display: block; margin-block-end: 12px; font-size: 14px; }
+    .request-line { margin-block-start: 8px; padding: 9px 10px; border-radius: 8px; background: var(--paper); font-family: var(--font-mono); font-size: 12px; }
+    .request-line span { display: block; margin-block-start: 3px; color: var(--muted); font-family: var(--font-body); }
+    .request-box.bad .request-line { border: 1px solid #c68c7d; background: var(--accent-soft); }
+    .request-box.bad .request-line span { color: #854130; }
+    .vs { color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+    .bot-answer { margin-block-start: 20px; padding: 18px; border-radius: 14px; background: var(--ink); color: #f7f5ef; }
+    .bot-name { display: flex; align-items: center; gap: 9px; margin-block-end: 10px; font-size: 14px; font-weight: 600; }
+    .bot-name .icon { color: #e1a18e; }
+    .bot-answer p { margin: 0; color: #e2e7df; font-size: 14px; }
+    .bot-handoff { display: flex; align-items: center; gap: 8px; margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px solid #4e5850; color: var(--dark-muted); font-size: 12px; }
+    .section { padding-block: var(--section-space); border-block-start: 1px solid var(--line); }
+    .section-heading { display: grid; grid-template-columns: .38fr 1fr; gap: 48px; margin-block-end: 42px; }
+    .section-number { color: var(--muted); font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; }
+    .section-subtitle { max-width: 60ch; margin: 0; color: var(--muted); font-size: 17px; }
+    .comparison { display: grid; gap: 18px; }
+    .compare-row { display: grid; grid-template-columns: 190px 1fr 255px; gap: 28px; align-items: center; padding: 28px 30px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .compare-row.bot-row { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .compare-title { display: flex; align-items: center; gap: 14px; }
+    .compare-icon { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 14px; }
+    .compare-row.bot-row .compare-icon { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+    .compare-title h3 { margin: 0 0 3px; font-size: 19px; }
+    .compare-title p { margin: 0; color: var(--muted); font-size: 13px; }
+    .flow { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .node { min-width: 88px; padding: 12px 10px; border: 1px solid var(--line-strong); border-radius: 12px; text-align: center; font-size: 13px; font-weight: 600; }
+    .node small { display: block; margin-block-start: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .node.expert { border-color: var(--expert-series); color: var(--expert-series); }
+    .node.bot { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .node.bot small { color: var(--accent); }
+    .arrow { width: 28px; color: var(--line-strong); }
+    .difference { padding-inline-start: 22px; border-inline-start: 1px solid var(--line); }
+    .difference strong { display: block; margin-block-end: 5px; font-size: 15px; }
+    .difference p { margin: 0; color: var(--muted); font-size: 14px; }
+    .one-line { margin: 26px 0 0; text-align: center; font-size: 20px; }
+    .one-line strong { color: var(--accent); font-weight: 600; }
+    .benefits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .benefit { min-height: 220px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+    .benefit .icon { margin-block-end: 28px; color: var(--accent); }
+    .benefit h3 { margin-block-end: 8px; font-size: 18px; }
+    .benefit p { margin: 0; color: var(--muted); font-size: 14px; }
+    .glossary-groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .term-group { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .term-group h3 { margin: 0 0 14px; font-size: 18px; }
+    .term { display: grid; grid-template-columns: 100px 1fr; gap: 14px; padding-block: 15px; border-block-start: 1px solid var(--line); }
+    .term > code { color: var(--accent); font-family: var(--font-mono); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+    .term p { margin: 0; color: var(--muted); font-size: 14px; }
+    .term p code { color: var(--ink); font-family: var(--font-mono); font-size: 12px; }
+    .mail-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-block-start: 22px; }
+    .mail-type { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .mail-type > code { color: var(--accent); font-family: var(--font-mono); font-size: 12px; }
+    .mail-type strong { font-size: 15px; }
+    .mail-type p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+    .home-note { margin: 22px 0 0; text-align: center; color: var(--muted); font-size: 14px; }
+    .home-note strong { color: var(--ink); }
+    .closing { padding-block: 36px 60px; }
+    .boundary { max-width: 800px; margin: 0 auto; color: var(--muted); font-size: 14px; text-align: center; }
+    .footer { display: flex; justify-content: space-between; gap: 20px; padding-block: 24px; border-block-start: 1px solid var(--line); color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+    @media (max-width: 960px) {
+      :root { --section-space: 68px; }
+      .hero { grid-template-columns: 1fr; gap: 34px; padding-block: 62px; }
+      .lede { max-width: 36ch; }
+      .compare-row { grid-template-columns: 170px 1fr; }
+      .difference { grid-column: 1 / -1; padding: 16px 0 0; border-inline-start: 0; border-block-start: 1px solid var(--line); }
+      .benefits { grid-template-columns: 1fr 1fr; }
+      .flow { flex-wrap: wrap; }
+      .benefit { min-height: 0; }
+    }
+    @media (max-width: 640px) {
+      .shell { width: min(100% - 32px, 1180px); }
+      .topbar { min-height: 58px; }
+      .edition { display: none; }
+      h1 { font-size: 43px; }
+      .lede { font-size: 16px; }
+      .hero-card { padding: 20px; }
+      .request-pair { grid-template-columns: 1fr; }
+      .vs { text-align: center; }
+      .section-heading { grid-template-columns: 1fr; gap: 10px; margin-block-end: 30px; }
+      .compare-row { grid-template-columns: 1fr; gap: 22px; padding: 24px; }
+      .flow { flex-wrap: wrap; justify-content: flex-start; }
+      .difference { grid-column: auto; }
+      .one-line { font-size: 18px; }
+      .glossary-groups, .mail-types, .benefits { grid-template-columns: 1fr; }
+      .footer { flex-direction: column; }
+    }
+    @media print {
+      body { background: #fff; }
+      .shell { width: 100%; }
+      .section, .term-group, .compare-row { break-inside: avoid; }
+      .hero-card { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 3v3M8 11h.01M16 11h.01M8 15c2 1.5 6 1.5 8 0"/></symbol>
+      <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4V5Z"/><path d="M8 9h8M8 13h5"/></symbol>
+      <symbol id="i-expert" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Z"/><path d="M14 3v5h5M9 12h6M9 16h4"/></symbol>
+      <symbol id="i-memory" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3"/><path d="M3 8h2M3 12h2M3 16h2"/></symbol>
+      <symbol id="i-chats" viewBox="0 0 24 24"><path d="M3 4h13v10H8l-5 4V4Z"/><path d="M16 8h5v9l-3-2h-5"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 32 12"><path d="M1 6h28M24 1l6 5-6 5"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="shell topbar">
+    <div class="brand"><span class="brand-mark"><svg class="icon small"><use href="#i-bot"/></svg></span>ZCODE / BOT 分享</div>
+    <div class="edition">后端开发示例 · 第 2 页仍然显示第 1 页</div>
+  </header>
+
+  <main>
+    <section class="shell hero" data-od-id="cover">
+      <div>
+        <div class="kicker">一个后端 Bug，讲清 Bot 与其他 Agent</div>
+        <h1>Bot 和其他 Agent<br><span>区别在哪？</span></h1>
+        <p class="hero-definition"><strong>Agent 是帮你处理任务的 AI 助手。</strong><br>Bot 是长期存在的 Agent：它有名字、有职责；这次任务结束后，下次还能继续找它。</p>
+        <p class="lede">先看一个例子：用户列表翻到第 2 页，显示的还是第 1 页。</p>
+      </div>
+      <div class="hero-card" role="img" aria-label="用户列表第 1 页显示用户 A 和用户 B，第 2 页仍然显示用户 A 和用户 B；后端修 Bug Bot 检查分页参数并找测试 Bot 验证">
+        <div class="demo-label"><span>获取用户列表</span><span>演示场景</span></div>
+        <div class="request-pair">
+          <div class="request-box"><strong>第 1 页 · 正常</strong><div class="request-line">用户 A<span>第 1 条</span></div><div class="request-line">用户 B<span>第 2 条</span></div></div>
+          <div class="vs">翻页 →</div>
+          <div class="request-box bad"><strong>第 2 页 · 出错</strong><div class="request-line">还是用户 A<span>应该显示用户 C</span></div><div class="request-line">还是用户 B<span>应该显示用户 D</span></div></div>
+        </div>
+        <div class="bot-answer">
+          <div class="bot-name"><svg class="icon"><use href="#i-bot"/></svg>后端修 Bug Bot</div>
+          <p>我先检查翻页时，页码“2”有没有正确传到后台；修改代码前会先取得授权。</p>
+          <div class="bot-handoff"><svg class="icon small"><use href="#i-arrow"/></svg>再请测试 Bot 确认：第 2 页返回用户 C、用户 D。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" data-od-id="comparison">
+      <div class="shell">
+        <div class="section-heading"><div class="section-number">第一部分 / 是什么和区别</div><div><h2>普通、专家和 Bot，差别在哪？</h2><p class="section-subtitle">普通和专家看专业能力；Bot 看是否长期保留同一个身份。Bot 可以是通用型，也可以具备专家能力。</p></div></div>
+        <div class="comparison">
+          <article class="compare-row">
+            <div class="compare-title"><span class="compare-icon"><svg class="icon"><use href="#i-agent"/></svg></span><div><h3>普通 Agent</h3><p>当前任务的执行者</p></div></div>
+            <div class="flow" role="img" aria-label="用户让普通 Agent 修复用户列表翻页重复，Agent 完成本次修复"><span class="node">用户<small>说明 Bug 和要求</small></span><svg class="icon arrow"><use href="#i-arrow"/></svg><span class="node">Agent<small>修复翻页问题</small></span><svg class="icon arrow"><use href="#i-arrow"/></svg><span class="node">完成<small>本次任务结束</small></span></div>
+            <div class="difference"><strong>直接处理当前任务</strong><p>没有特定专业角色要求时直接使用；新会话可读取项目记忆。</p></div>
+          </article>
+          <article class="compare-row">
+            <div class="compare-title"><span class="compare-icon"><svg class="icon"><use href="#i-expert"/></svg></span><div><h3>后端专家 Agent</h3><p>按后端专业方向配置</p></div></div>
+            <div class="flow" role="img" aria-label="后端问题交给后端专家 Agent，由它按专业规则排查"><span class="node">后端问题<small>交给专家排查</small></span><svg class="icon arrow"><use href="#i-arrow"/></svg><span class="node expert">后端专家 Agent<small>使用后端专业规则</small></span></div>
+            <div class="difference"><strong>专业规则可以复用</strong><p>下次复用的是后端专业规则，不一定长期保留同一个身份、会话和记忆。</p></div>
+          </article>
+          <article class="compare-row bot-row">
+            <div class="compare-title"><span class="compare-icon"><svg class="icon"><use href="#i-bot"/></svg></span><div><h3>后端修 Bug Bot</h3><p>用户直接拥有的长期角色</p></div></div>
+            <div class="flow" role="img" aria-label="用户直接找后端修 Bug Bot，Bot 有多个独立会话，并能向测试 Bot 提问"><span class="node">用户<small>直接对话</small></span><svg class="icon arrow"><use href="#i-arrow"/></svg><span class="node bot">修 Bug Bot<small>主聊天 / 多个 Bug 会话</small></span><svg class="icon arrow"><use href="#i-arrow"/></svg><span class="node">测试 Bot<small>提问 / 回信</small></span></div>
+            <div class="difference"><strong>长期直接找同一个角色</strong><p>多条会话、自己的记忆、Bot 间协作，都持续保留。</p></div>
+          </article>
+        </div>
+        <p class="one-line">专家 Agent 看<strong>擅长什么</strong>；Bot 看<strong>是否长期存在</strong>。一个 Bot 也可以是专家 Agent。</p>
+      </div>
+    </section>
+
+    <section class="section" data-od-id="benefits">
+      <div class="shell">
+        <div class="section-heading"><div class="section-number">第一部分 / Bot 的优点</div><div><h2>不是更聪明，而是少重复、好找人、能协作</h2></div></div>
+        <div class="benefits">
+          <article class="benefit"><svg class="icon"><use href="#i-memory"/></svg><h3>少重复交代</h3><p>开启记忆后，“验证第 2 页、补翻页测试”可以留给下次，不必每次重说。</p></article>
+          <article class="benefit"><svg class="icon"><use href="#i-bot"/></svg><h3>直接找它</h3><p>侧栏有固定入口；下次仍然打开同一个 Bot，不必重新创建或选择角色。</p></article>
+          <article class="benefit"><svg class="icon"><use href="#i-chats"/></svg><h3>多任务不串</h3><p>还是同一个 Bot，但每个 Bug 的对话和资料可以分开。</p></article>
+          <article class="benefit"><svg class="icon"><use href="#i-mail"/></svg><h3>直接协作</h3><p>它能向测试 Bot 提问，回答会回到当前修 Bug 会话；交接后则由接手的 Bot 负责。</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" data-od-id="glossary">
+      <div class="shell">
+        <div class="section-heading"><div class="section-number">第二部分 / 常用名词</div><div><h2>看到这些词，按白话理解就行</h2><p class="section-subtitle">先分清身份、会话和协作，不需要先懂实现。</p></div></div>
+        <div class="glossary-groups">
+          <article class="term-group">
+            <h3>它是谁，放在哪？</h3>
+            <div class="term"><code>Bot</code><p>由用户直接拥有、长期保留名字和职责的 Agent；需要时才工作，不是新模型。</p></div>
+            <div class="term"><code>SOUL</code><p>Bot 的角色说明书：负责什么、怎么做、不能做什么。</p></div>
+            <div class="term"><code>Bot Home</code><p>这个 Bot 的专属文件夹，保存它的角色说明、记忆和会话清单。</p></div>
+          </article>
+          <article class="term-group">
+            <h3>怎么聊，怎么记？</h3>
+            <div class="term"><code>Home Chat</code><p>主聊天；其他 Bot 发来的工作消息，默认先到这里。</p></div>
+            <div class="term"><code>Chat</code><p>一条独立工作会话；同一个 Bot 可以保留多条，不同任务分开聊。</p></div>
+            <div class="term"><code>Memory</code><p>这个 Bot 长期保存的信息和约定；项目记忆属于整个项目，两者不是同一份。</p></div>
+          </article>
+          <article class="term-group">
+            <h3>怎么和其他 Bot 协作？</h3>
+            <div class="term"><code>Wake</code><p>收到用户消息、提问、交接或回信时开始处理；对应会话正忙就排队，状态消息只记录、不唤醒。</p></div>
+            <div class="term"><code>Mail</code><p>Bot 之间传递的工作消息，可以提问、交接任务或告诉对方进展。</p></div>
+            <div class="term"><code>Ask</code><p>提问或交接发出后，等待对方回复的记录，用来记住谁在等谁。</p></div>
+            <div class="term"><code>Group</code><p>多个 Bot 一起聊天的会话；可以回复某一个 Bot，或用 @ 点名请它回应。</p></div>
+          </article>
+        </div>
+        <div class="mail-types" role="img" aria-label="Mail 的三种类型：Question 提问但任务仍归发送方，Handoff 交接给接收方，Status 只同步状态不唤醒">
+          <article class="mail-type"><code>Question</code><strong>提问</strong><p>请对方回答；任务仍归发送方。</p></article>
+          <article class="mail-type"><code>Handoff</code><strong>交接</strong><p>任务改由接收方负责。</p></article>
+          <article class="mail-type"><code>Status</code><strong>状态同步</strong><p>只留信息，不叫醒对方工作。</p></article>
+        </div>
+        <p class="home-note">最容易混淆的一组：<strong>Bot Home 是专属文件夹，Home Chat 是主聊天。</strong></p>
+      </div>
+    </section>
+
+    <section class="shell closing" data-od-id="boundary" aria-label="使用边界">
+      <p class="boundary">Bot 不会一直自动工作，通常收到消息才开始处理。使用 ZCode 内置运行方式的 Bot 会话默认只读，改代码前需要授权；能否主动向其他 Bot 提问、是否自动整理记忆，要看使用的智能体和具体设置。</p>
+    </section>
+  </main>
+
+  <footer class="shell footer"><span>ZCODE / AGENT BOT VISUAL GUIDE</span><span>用户、接口与对话均为后端开发演示示例</span></footer>
+</body>
+</html>

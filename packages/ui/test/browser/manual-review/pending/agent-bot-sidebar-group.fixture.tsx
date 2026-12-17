@@ -66,6 +66,13 @@ const bots: AgentBotListItem[] = [
     avatar: { face: "focused", color: "#3C82F6" },
     description: "负责代码问题的排查与修复。",
   },
+  {
+    ...baseBot,
+    id: "bot-c",
+    name: "运维工程师",
+    backend: { kind: "zcode-cli" },
+    description: "负责线上告警的排查与处置。",
+  },
 ];
 
 const chats = ["bot-a", "bot-b"].map((botId) => ({
@@ -185,6 +192,7 @@ const services = {
         name?: string;
         avatar?: AgentBotListItem["avatar"];
         mcpServers?: AgentBotListItem["mcpServers"];
+        skills?: string[];
         autoMemoryEvolution?: AgentBotListItem["autoMemoryEvolution"];
       },
     ) => {
@@ -192,6 +200,10 @@ const services = {
       if (input.name !== undefined) bot.name = input.name;
       if (input.avatar !== undefined) bot.avatar = input.avatar;
       if (input.mcpServers !== undefined) bot.mcpServers = input.mcpServers;
+      if (input.skills !== undefined) {
+        bot.skills = input.skills;
+        calls.push(`updateSkills:${id}:${input.skills.join(",")}`);
+      }
       if (input.autoMemoryEvolution !== undefined) {
         bot.autoMemoryEvolution = input.autoMemoryEvolution;
       }
@@ -286,9 +298,23 @@ const services = {
       group = { ...group, unread: false };
       emitState();
     },
-    updateGroup: async (groupId: string, input: { name?: string }) => {
-      if (input.name !== undefined) group = { ...group, name: input.name };
-      calls.push(`updateGroup:${groupId}:${group.name}`);
+    updateGroup: async (groupId: string, input: { name?: string; memberBotIds?: string[] }) => {
+      if (input.name !== undefined) {
+        group = { ...group, name: input.name };
+        calls.push(`updateGroup:${groupId}:${group.name}`);
+      }
+      if (input.memberBotIds !== undefined) {
+        group = {
+          ...group,
+          memberBotIds: input.memberBotIds,
+          replyTarget:
+            group.replyTarget?.kind === "bot" && !input.memberBotIds.includes(group.replyTarget.botId)
+              ? { kind: "mentions" }
+              : group.replyTarget,
+          updatedAt: Date.now(),
+        };
+        calls.push(`updateGroup:${groupId}:members:${input.memberBotIds.join(",")}`);
+      }
       emitState();
       return group;
     },
@@ -418,6 +444,27 @@ const services = {
     onDidChange: () => ({ dispose() {} }),
   },
   zcodeAgentService: {
+    getSkillReferenceCatalog: async () => ({
+      authority: "workspace",
+      skills: [
+        {
+          id: "code-review",
+          name: "code-review",
+          description: "代码审查",
+          path: "/skills/code-review",
+          scope: "workspace",
+          enabled: true,
+        },
+        {
+          id: "planning",
+          name: "planning",
+          description: "需求分析",
+          path: "/skills/planning",
+          scope: "workspace",
+          enabled: true,
+        },
+      ],
+    }),
     setModel: async (params: { sessionId: string; model: { modelId: string } }) => {
       calls.push(`setModel:${params.sessionId}:${params.model.modelId}`);
       return { settings: { model: { current: params.model } } };
@@ -500,7 +547,7 @@ function Fixture() {
                     key={settingsTarget ?? "new"}
                     botId={settingsTarget}
                     workspaceOptions={[]}
-                    catalogWorkspace={{ workspacePath: "", label: "" }}
+                    catalogWorkspace={{ workspacePath: "/repo", label: "repo" }}
                     {...navigation}
                   />
                 ) : showSettingsSection ? (

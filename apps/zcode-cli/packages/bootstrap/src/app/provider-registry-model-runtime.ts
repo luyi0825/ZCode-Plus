@@ -42,16 +42,40 @@ export class ApiProviderModelRuntime {
 
   readonly modelFactory: RuntimeModelFactory = (target): Model => {
     if (!this.#started) throw new Error("ApiProviderModelRuntime 必须先 start() 再创建 Model");
-    const validation = this.#registry.validateSelection(target.selection);
+    const effectiveTarget = this.#completeSelectionWithLowestReasoningLevel(target);
+    const validation = this.#registry.validateSelection(effectiveTarget.selection);
     if (!validation.ok) throw createRegistrySelectionProtocolError(validation);
-    const providerId = target.selection.providerId;
-    const modelId = target.selection.modelId;
+    const providerId = effectiveTarget.selection.providerId;
+    const modelId = effectiveTarget.selection.modelId;
     const provider = this.#registry.getProvider(providerId);
     if (!provider) throw new Error("Registry Selection 校验与 Provider 索引结果不一致");
     const registryModel = this.#registry.getModel(providerId, modelId);
     if (!registryModel) throw new Error("Registry Selection 校验与 Model 索引结果不一致");
-    return this.#createRegistryModel(provider, registryModel, target);
+    return this.#createRegistryModel(provider, registryModel, effectiveTarget);
   };
+
+  /**
+   * 显式声明可缺档位的请求（记忆进化跟随当前模型时宿主不带档位）按该模型最低档补齐后再校验。
+   * 不补齐会让校验先抛「Reasoning level is required」，core 绑最低档的兜底永远执行不到
+   * （2026-12-16 记忆提取全败即此因）；模型不在 Registry 时原样返回，维持原校验报错。
+   */
+  #completeSelectionWithLowestReasoningLevel(
+    target: Parameters<RuntimeModelFactory>[0],
+  ): Parameters<RuntimeModelFactory>[0] {
+    if (!target.allowMissingReasoning || target.selection.options?.reasoningLevel !== undefined) {
+      return target;
+    }
+    const model = this.#registry.getModel(target.selection.providerId, target.selection.modelId);
+    const lowest = model?.config.optionSpecs.reasoningLevel.values[0];
+    if (lowest === undefined) return target;
+    return {
+      ...target,
+      selection: {
+        ...target.selection,
+        options: { ...target.selection.options, reasoningLevel: lowest },
+      },
+    };
+  }
 
   start(): void {
     if (this.#started) return;

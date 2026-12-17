@@ -260,4 +260,36 @@ describe("ApiProviderModelRuntime", () => {
     );
     expect(created).toEqual([]);
   });
+
+  it("显式声明可缺档位的请求按该模型最低档创建", () => {
+    // 回归：记忆进化跟随当前模型时宿主不带档位，2026-12-16 实测校验先抛
+    // 「Reasoning level is required」，core 绑最低档的兜底执行不到，提取全败。
+    const { created, expected, runtime } = captureRuntime(new ProviderRegistry([provider()]));
+
+    expect(
+      runtime.modelFactory({
+        selection: { providerId: "api-provider", modelId: "model-a" },
+        allowMissingReasoning: true,
+      }),
+    ).toBe(expected);
+    expect(created[0]?.options).toEqual({ reasoningLevel: "low" });
+  });
+
+  it("未声明可缺档位时维持档位缺失报错", () => {
+    const { created, runtime } = captureRuntime(new ProviderRegistry([provider()]));
+
+    expect(() =>
+      runtime.modelFactory({ selection: { providerId: "api-provider", modelId: "model-a" } }),
+    ).toThrow("Reasoning level is required for api-provider/model-a");
+    expect(created).toEqual([]);
+  });
+
+  it("声明可缺档位但已带档位时不改写用户档位", () => {
+    const { created, expected, runtime } = captureRuntime(new ProviderRegistry([provider()]));
+
+    expect(
+      runtime.modelFactory({ selection: selection(), allowMissingReasoning: true }),
+    ).toBe(expected);
+    expect(created[0]?.options).toEqual({ reasoningLevel: "high" });
+  });
 });

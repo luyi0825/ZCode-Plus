@@ -9842,6 +9842,7 @@ const enUS: Record<string, string> = {
   "agentBot.group.send": "Send",
   "agentBot.group.replyTo": "Replying to {excerpt}",
   "agentBot.menu.rename": "Rename",
+  "agentBot.menu.groupMembers": "Configure group members",
   "agentBot.menu.disable": "Disable bot",
   "agentBot.menu.enable": "Enable bot",
   "agentBot.menu.copyPath": "Copy path",
@@ -9849,6 +9850,7 @@ const enUS: Record<string, string> = {
   "agentBot.menu.markRead": "Mark as read",
   "agentBot.sidebar.expandChats": "Expand {name}'s chats",
   "agentBot.sidebar.collapseChats": "Collapse {name}'s chats",
+  "agentBot.sidebar.openHomeChat": "Home chat",
   "agentBot.renamed": 'Renamed to "{name}".',
   "agentBot.enabledToast": "{name} enabled.",
   "agentBot.disabledToast": "{name} disabled and will no longer respond to messages.",
@@ -9869,7 +9871,14 @@ const enUS: Record<string, string> = {
   "agentBot.groupDialog.members": "Member bots (multiple allowed)",
   "agentBot.groupDialog.membersHint":
     "Mention a member with @ to assign work. Each member keeps its own session and can hand off to others in the group.",
-  "agentBot.groupDialog.needMoreBots": "At least two bots are needed to create a group chat.",
+  "agentBot.groupDialog.membersTitle": "Configure group members",
+  "agentBot.groupDialog.membersEditHint":
+    "Removing a bot only affects future assignments. History and its existing chats are kept, and replies already in progress finish.",
+  "agentBot.groupDialog.needMoreBots":
+    "At least two bots are needed to create or configure a group chat.",
+  "agentBot.groupDialog.membersInvalid": "Select at least 2 members.",
+  "agentBot.groupDialog.saveMembers": "Save members",
+  "agentBot.groupDialog.membersUpdated": 'Updated members of group chat "{name}".',
   "agentBot.groupDialog.project": "Project",
   "agentBot.groupDialog.noProject": "No project",
   "agentBot.groupDialog.projectHint":
@@ -9898,6 +9907,9 @@ const enUS: Record<string, string> = {
   "agentBot.form.backendHint":
     "Agents come from the managed registry under Settings › Agents and determine the available models and reasoning efforts.",
   "agentBot.form.skills": "Skills",
+  "agentBot.form.skillsAdd": "Select skills",
+  "agentBot.form.skillsEmpty": "No skills selected",
+  "agentBot.form.removeSkill": "Remove {name}",
   "agentBot.form.skillsHint":
     "From repository and global skills. Bot-specific skills live in skills/ under its home directory.",
   "agentBot.form.tab.basic": "Basics",

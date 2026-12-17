@@ -79,6 +79,10 @@ export interface V4WorkspaceChatAreaProps {
    * 仅下发给 primary pane——其余 pane 的 draft 不承载壳级 workspace 切换。
    */
   draftComposerHeader?: ReactNode;
+  /** primary pane 顶部常驻条（Bot 会话 tab 条等）：只占左栏宽度，分屏时与右栏标题栏同处一行。 */
+  primaryPaneTopBar?: ReactNode;
+  /** 分屏 pane 标题栏里会话名前的头像构造器；Bot 会话由 app-shell 下发，普通会话不下发。 */
+  renderPaneHeaderLeading?: (sessionId: string) => ReactNode;
   /** 桌面轻量草稿标题栏复用主草稿 composer 的 drop controller。 */
   onPrimaryDraftDropTargetControllerChange?: RegisterConversationDropTarget;
   gitSummary?: GitRepositorySummary | null;
@@ -146,6 +150,8 @@ export function V4WorkspaceChatArea({
   onSessionCreated,
   onSessionDeleted,
   draftComposerHeader,
+  primaryPaneTopBar,
+  renderPaneHeaderLeading,
   onPrimaryDraftDropTargetControllerChange,
   gitSummary,
   gitDirtyFileCount,
@@ -243,7 +249,6 @@ export function V4WorkspaceChatArea({
   const { presentation } = useConversationPanePresentation();
   // 完整视图浮窗只容纳一个对话：旧的拆分布局只显示焦点 pane，其余隐藏但保持挂载。
   const soloPaneId = presentation === "floating" && paneCount > 1 ? focusedPaneId : null;
-  const showFocusIndicator = paneCount > 1 && !soloPaneId;
 
   const shellScope = useMemo<PaneWorkspaceScope>(
     () => ({
@@ -273,6 +278,8 @@ export function V4WorkspaceChatArea({
       onSessionCreated,
       onSessionDeleted,
       draftComposerHeader,
+      primaryPaneTopBar,
+      renderPaneHeaderLeading,
       onPrimaryDraftDropTargetControllerChange,
       gitSummary,
       gitDirtyFileCount,
@@ -319,6 +326,8 @@ export function V4WorkspaceChatArea({
       onSessionCreated,
       onSessionDeleted,
       draftComposerHeader,
+      primaryPaneTopBar,
+      renderPaneHeaderLeading,
       onPrimaryDraftDropTargetControllerChange,
       gitSummary,
       gitDirtyFileCount,
@@ -536,7 +545,6 @@ export function V4WorkspaceChatArea({
           // 会在隐藏状态提前消费 Plugin 试用的一次性预填。可见性并入 focus 后，
           // 请求只会由返回 workspace 后真正可交互的 Composer 消费。
           focused={foregroundEnabled && focusedPaneId === leaf.paneId}
-          showFocusIndicator={showFocusIndicator}
           shellWorkspaceKey={shellWorkspaceKey}
           binding={leaf.paneId === V4_PRIMARY_PANE_ID ? null : (panes[leaf.paneId] ?? null)}
           primaryBinding={

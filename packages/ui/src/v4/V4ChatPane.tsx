@@ -54,6 +54,8 @@ export interface V4ChatPaneProps {
   onSessionDeleted?: () => void;
   /** 草稿态 composer contextHeader（m5，壳层构造下发）。 */
   draftComposerHeader?: ReactNode;
+  /** pane 顶部常驻条（Bot 会话 tab 条等），壳层构造下发。 */
+  topBar?: ReactNode;
   gitSummary?: GitRepositorySummary | null;
   gitDirtyFileCount?: number;
   gitWorktreeReviewSourceId?: GitChangeSourceId | null;
@@ -103,6 +105,7 @@ export function V4ChatPane({
   onSessionCreated,
   onSessionDeleted,
   draftComposerHeader,
+  topBar,
   gitSummary,
   gitDirtyFileCount,
   gitWorktreeReviewSourceId,
@@ -167,6 +170,7 @@ export function V4ChatPane({
         onSessionCreated={onSessionCreated}
         onSessionDeleted={onSessionDeleted}
         draftComposerHeader={draftComposerHeader}
+        topBar={topBar}
         gitSummary={gitSummary}
         gitDirtyFileCount={gitDirtyFileCount}
         gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}

@@ -22,6 +22,7 @@ import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { cn } from "@/components/lib/utils.js";
+import { useRelativeTime } from "@/lib/relativeTime.js";
 
 const CHIP_CLASS =
   "inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-md bg-surface px-2 text-ui-sm text-foreground-subtle";
@@ -64,11 +65,18 @@ export const AgentBotDetailView = memo(function AgentBotDetailView({
   const backendOptions = useAgentBotBackendOptions();
   const openChat = useOpenAgentBotChat();
   const createChat = useCreateAgentBotChat();
+  const relativeTime = useRelativeTime();
   const [asks, setAsks] = useState<AgentBotAskRecord[]>([]);
   const [tab, setTab] = useState<DetailTab>("tasks");
   const msg = (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values);
   const bot = bots.find((item) => item.id === botId) ?? null;
-  const botChats = useMemo(() => chats.filter((chat) => chat.botId === botId), [chats, botId]);
+  const botChats = useMemo(
+    () =>
+      chats
+        .filter((chat) => chat.botId === botId)
+        .sort((left, right) => right.updatedAt - left.updatedAt),
+    [chats, botId],
+  );
 
   // ask 不在共享快照里：进入详情页时读取，快照每次更新（广播后的重读）后再读一次。
   useEffect(() => {
@@ -270,6 +278,9 @@ export const AgentBotDetailView = memo(function AgentBotDetailView({
                       ) : null}
                     </span>
                     {chat.unread ? <AgentBotUnreadDot /> : null}
+                    <span className="shrink-0 text-ui-sm text-foreground-subtlest">
+                      {relativeTime(chat.updatedAt)}
+                    </span>
                   </button>
                 ))
               )}

@@ -341,12 +341,16 @@ export function bindPaneSession(
   ) {
     return state;
   }
-  // 实时绑定即权威，不需要再验证：不带 restoredUnvalidated 重建。
+  // 实时绑定即权威，不需要再验证：不带 restoredUnvalidated 重建（标题是展示字段，原样保留）。
   return {
     ...state,
     panes: {
       ...state.panes,
-      [paneId]: { workspaceScope: binding.workspaceScope, sessionId },
+      [paneId]: {
+        workspaceScope: binding.workspaceScope,
+        sessionId,
+        ...(binding.title ? { title: binding.title } : {}),
+      },
     },
   };
 }
@@ -420,6 +424,7 @@ export function confirmRestoredPaneSession(
   if (!binding?.restoredUnvalidated) {
     return state;
   }
+  // 重建时保留 title：丢掉它 pane 头会回落到会话 meta 的标题（Bot 会话那里是一长段原始设定文字）。
   return {
     ...state,
     panes: {
@@ -427,6 +432,7 @@ export function confirmRestoredPaneSession(
       [paneId]: {
         workspaceScope: binding.workspaceScope,
         sessionId: binding.sessionId,
+        ...(binding.title ? { title: binding.title } : {}),
       },
     },
   };

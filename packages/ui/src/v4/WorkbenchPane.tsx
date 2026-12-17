@@ -56,8 +56,6 @@ import type {
 interface ChatPaneShellProps {
   paneId: string;
   focused: boolean;
-  /** 单 pane 布局时不画焦点框（无歧义，避免视觉噪音）。 */
-  showFocusIndicator: boolean;
   onFocusRequest: (paneId: string) => void;
   /** 绝对定位 rect（布局层计算的 calc 表达式）。 */
   style: CSSProperties;
@@ -66,19 +64,15 @@ interface ChatPaneShellProps {
   restoredUnvalidated?: boolean;
 }
 
-const INACTIVE_PANE_OVERLAY_STYLE: CSSProperties = {
-  backgroundColor: "color-mix(in oklab, var(--color-background) 34%, transparent)",
-  backdropFilter: "brightness(0.94) saturate(0.94)",
-};
-
 /**
  * Focus 层外壳：点击/聚焦 pane 内任意处 → focus 该 pane（capture，不干扰子树交互）。
- * memo + 稳定回调：焦点切换只翻转 data-focused/边框类名，不牵动 pane 内容子树。
+ * memo + 稳定回调：焦点切换只翻转 data-focused，不牵动 pane 内容子树。
+ * 只记状态、不画焦点框，也不压暗未聚焦的 pane：描边和压暗会让并排的两个会话一个像被选中、
+ * 一个像被禁用（2026-12-16 去掉）；哪一栏在输入，看输入框里的光标即可。
  */
 const ChatPaneShell = memo(function ChatPaneShell({
   paneId,
   focused,
-  showFocusIndicator,
   onFocusRequest,
   style,
   hidden = false,
@@ -98,20 +92,8 @@ const ChatPaneShell = memo(function ChatPaneShell({
       onPointerDownCapture={handleFocusRequest}
       onFocusCapture={handleFocusRequest}
       style={style}
-      className={cn(
-        "absolute flex min-h-0 min-w-0 flex-col",
-        hidden && "hidden",
-        showFocusIndicator && focused && "ring-1 ring-inset ring-[var(--color-brand)]",
-      )}
+      className={cn("absolute flex min-h-0 min-w-0 flex-col", hidden && "hidden")}
     >
-      {showFocusIndicator && !focused ? (
-        <div
-          aria-hidden="true"
-          data-v4-pane-inactive-overlay="true"
-          style={INACTIVE_PANE_OVERLAY_STYLE}
-          className="pointer-events-none absolute inset-0 z-30 rounded-md transition-[background-color,backdrop-filter]"
-        />
-      ) : null}
       {children}
     </div>
   );
@@ -213,6 +195,10 @@ export interface WorkbenchShellBinding {
   onSessionCreated?: (sessionId: string, origin?: "draft-promotion") => void;
   onSessionDeleted?: () => void;
   draftComposerHeader?: ReactNode;
+  /** primary pane 顶部常驻条（Bot 会话 tab 条等）；只下发给 shell 绑定的 primary pane，不跨栏。 */
+  primaryPaneTopBar?: ReactNode;
+  /** 分屏 pane 标题栏里会话名前的头像，按会话 id 构造；Bot 会话由 app-shell 下发，普通会话不下发。 */
+  renderPaneHeaderLeading?: (sessionId: string) => ReactNode;
   onPrimaryDraftDropTargetControllerChange?: RegisterConversationDropTarget;
   gitSummary?: GitRepositorySummary | null;
   gitDirtyFileCount?: number;
@@ -252,7 +238,6 @@ export interface WorkbenchLeafPaneProps {
   /** 完整视图浮窗只显示焦点 pane；其余 pane 隐藏但不卸载。 */
   hidden?: boolean;
   focused: boolean;
-  showFocusIndicator: boolean;
   shellWorkspaceKey: string;
   /** 非 primary pane 的绑定；primary 传 null（用 shell 绑定）。 */
   binding: PaneBinding | null;
@@ -284,7 +269,6 @@ export function WorkbenchLeafPane({
   rect,
   hidden = false,
   focused,
-  showFocusIndicator,
   shellWorkspaceKey,
   binding,
   primaryBinding,
@@ -319,6 +303,11 @@ export function WorkbenchLeafPane({
   ]);
 
   const style = useMemo(() => rectStyle(rect), [rect]);
+  // 头像节点按会话 id 缓存：WorkbenchLeafPane 重渲染时不重建，避免牵动 pane 内容子树。
+  const paneHeaderLeading = useMemo(
+    () => (binding?.sessionId ? shell.renderPaneHeaderLeading?.(binding.sessionId) : undefined),
+    [binding?.sessionId, shell.renderPaneHeaderLeading],
+  );
 
   const handleClosePane = useCallback(() => {
     onClosePane(paneId);
@@ -384,7 +373,6 @@ export function WorkbenchLeafPane({
     <ChatPaneShell
       paneId={paneId}
       focused={focused}
-      showFocusIndicator={showFocusIndicator}
       onFocusRequest={onFocusRequest}
       style={style}
       hidden={hidden}
@@ -429,6 +417,8 @@ export function WorkbenchLeafPane({
           onClosePane={isPrimary ? undefined : handleClosePane}
           paneTitleOverride={isPrimary ? undefined : binding?.title}
           workspaceBadge={!isPrimary && !isShellWorkspace ? workspaceBadgeFor(scope) : undefined}
+          topBar={isPrimary && !primaryBinding ? shell.primaryPaneTopBar : undefined}
+          paneHeaderLeading={paneHeaderLeading}
           draftComposerHeader={isPrimary && !primaryBinding ? shell.draftComposerHeader : undefined}
           // 草稿页头才需要上行拖拽控制器。普通会话上传它会把 Composer 的闭包送回壳层，
           // 再经壳层回调连回旧 SessionPane，形成跨会话的 snapshot / store 保留链。

@@ -9,6 +9,7 @@ import {
 } from "@zcode/shared";
 import type { IZCodeTaskService } from "#src/index.js";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
+import { deriveSessionTitle } from "#src/session/sessionTitle.js";
 import { lastParagraph } from "./brief.js";
 import { syncAgentsFile } from "./botHome.js";
 
@@ -190,6 +191,19 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
       if (message?.role === "assistant") return lastParagraph(message.content);
     }
     return "";
+  }
+
+  /** 读取会话首条用户消息并截成标题候选；会话还没落盘或读不到时返回空串。 */
+  async function readSessionFirstUserMessage(target: AgentBotTurnTarget): Promise<string> {
+    const taskId = target.chat.taskId;
+    if (!taskId) return "";
+    const taskService = await resolveTaskService(taskContext(target));
+    const snapshot = await taskService
+      .getTaskSnapshot({ taskId, ...taskContext(target) })
+      .catch(() => null);
+    const firstUser = snapshot?.messages.find((message) => message.role === "user");
+    if (!firstUser) return "";
+    return deriveSessionTitle(firstUser.content, firstUser.attachments ?? []);
   }
 
   async function finish(
@@ -446,6 +460,7 @@ export function createAgentBotWake(options: AgentBotWakeOptions) {
     hasSession,
     watchSession,
     isSessionRunning,
+    readSessionFirstUserMessage,
     repairSessionModelSelection,
     renameSession,
     runTurn,

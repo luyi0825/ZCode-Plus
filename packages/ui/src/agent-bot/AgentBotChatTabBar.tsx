@@ -54,19 +54,8 @@ const TAB_CLOSE_BASE =
  * 运行中的会话：按 chat 的 taskId 读 sessions-index 里对应任务的 status（running/结束态），
  * 与任务列表同一事实源；当前打开和后台会话都能收到广播，不另存一份状态。
  */
-function useAgentBotRunningTaskIds(
-  workspacePath: string,
-  workspaceIdentity: string | null | undefined,
-): ReadonlySet<string> {
-  const scopes = useMemo(
-    () => [
-      {
-        workspacePath,
-        ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      },
-    ],
-    [workspacePath, workspaceIdentity],
-  );
+function useAgentBotRunningTaskIds(workspacePath: string): ReadonlySet<string> {
+  const scopes = useMemo(() => [{ workspacePath }], [workspacePath]);
   const { items } = useWorkspaceSessionsIndexItems(scopes);
   return useMemo(() => {
     const running = new Set<string>();
@@ -117,23 +106,19 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
   const { agentBotChatService } = useServices();
   const platform = usePlatform();
   const { intl } = useZCodeIntl();
-  const { chats, bots } = useAgentBotSnapshot();
+  const { chats } = useAgentBotSnapshot();
   const hiddenChatIds = useAgentBotStore((state) => state.hiddenTabChatIds);
   const hideTab = useAgentBotStore((state) => state.hideTab);
   const fullscreenChat = useAgentBotStore((state) => state.fullscreenChat);
   const openChat = useOpenAgentBotChat();
   const createChat = useCreateAgentBotChat();
-  const bot = bots.find((item) => item.id === current.botId);
   const msg = (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values);
   const hidden = hiddenChatIds[current.botId] ?? [];
   const botChats = useMemo(
     () => chats.filter((chat) => chat.botId === current.botId),
     [chats, current.botId],
   );
-  const runningTaskIds = useAgentBotRunningTaskIds(
-    current.workspacePath,
-    bot?.workspaceIdentity ?? null,
-  );
+  const runningTaskIds = useAgentBotRunningTaskIds(current.workspacePath);
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const committingRenameRef = useRef(false);
@@ -173,7 +158,6 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
           usePaneLayoutStore.getState(),
           {
             workspacePath: target.workspacePath,
-            ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
           },
           target.taskId,
         )
@@ -197,10 +181,7 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
     try {
       const opened = await agentBotChatService.openChat(target.botId, target.id);
       if (!opened.taskId) throw new Error(msg("agentBot.tab.splitNoTask"));
-      const scope = {
-        workspacePath: opened.workspacePath,
-        ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
-      };
+      const scope = { workspacePath: opened.workspacePath };
       const paneStore = usePaneLayoutStore.getState();
       const existingPaneId = findPaneIdForSession(paneStore, scope, opened.taskId);
       if (existingPaneId) {
@@ -328,7 +309,7 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
         taskId: opened.taskId,
         title: target.title,
         workspacePath: opened.workspacePath,
-        workspaceIdentity: bot?.workspaceIdentity ?? null,
+        workspaceIdentity: null,
       });
       toast(msg("agentBot.tab.fullscreenOpened", { title: target.title }));
     } catch (error) {
@@ -348,7 +329,6 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
       if (!opened.taskId) throw new Error(msg("agentBot.tab.splitNoTask"));
       await platform.openTaskWindow?.({
         workspacePath: opened.workspacePath,
-        ...(bot?.workspaceIdentity ? { workspaceIdentity: bot.workspaceIdentity } : {}),
         taskId: opened.taskId,
       });
     } catch (error) {
@@ -367,7 +347,8 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
       role="tablist"
       aria-label={msg("agentBot.tab.label")}
       data-testid={TID_AGENT_BOT_CHAT_TAB_BAR}
-      className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-2"
+      // 标签条挂在左栏内部、只占左栏宽度（§8.5）：分屏后标签多时会横向滚动，滚动条隐藏，否则会占掉一行把标签顶高。
+      className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {visibleChats.map((chat, index) => {
         const active = chat.id === current.id;
@@ -535,14 +516,17 @@ const AgentBotChatTabBarContent = memo(function AgentBotChatTabBarContent({
           </Fragment>
         );
       })}
-      <button
-        type="button"
-        className="ml-0.5 flex size-7 shrink-0 items-center justify-center rounded-md text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-        aria-label={msg("agentBot.newChat")}
-        onClick={() => void createChat(current.botId)}
-      >
-        <Plus className="size-3.5" aria-hidden="true" />
-      </button>
+      {/* 新建按钮吸在右端：标签滚出可视区时它仍点得到；底色盖住从下面滚过的标签。 */}
+      <span className="sticky right-0 -ml-1.5 flex h-9 shrink-0 items-center bg-background pl-2">
+        <button
+          type="button"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-foreground-subtle outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+          aria-label={msg("agentBot.newChat")}
+          onClick={() => void createChat(current.botId)}
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+        </button>
+      </span>
     </div>
   );
 });

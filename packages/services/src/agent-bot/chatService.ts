@@ -9,6 +9,9 @@ import type { AgentBotWake } from "./wake.js";
 
 export const HOME_CHAT_ID = "home";
 
+/** 新建会话的占位标题：首轮结束后由服务端用首条用户消息替换（docs/agent-bot-design.md §6）。 */
+export const AGENT_BOT_UNTITLED_CHAT_TITLE = "新会话";
+
 /** 邮件与群聊服务共用的会话入口。 */
 export interface AgentBotChatSessionPort {
   findByTaskId(taskId: string): Promise<AgentBotChatRecord | null>;
@@ -211,7 +214,7 @@ export function createAgentBotChatService(options: AgentBotChatServiceOptions): 
           id: `chat-${randomUUID()}`,
           kind: "normal",
           groupId: null,
-          title: title?.trim() || "新会话",
+          title: title?.trim() || AGENT_BOT_UNTITLED_CHAT_TITLE,
           unread: false,
         }),
       ),

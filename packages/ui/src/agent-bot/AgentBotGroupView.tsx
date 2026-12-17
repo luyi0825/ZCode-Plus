@@ -1,5 +1,5 @@
 // 群聊视图（docs/agent-bot-design.md §8.5）：按话题显示群消息记录。
-// 输入区是一个圆角盒子：上面输入，下面工具条——左侧「回复：目标」选择器，右侧模型选择器 + 圆形发送键。
+// 输入区是一个圆角盒子：上面输入，下面工具条——左侧「回复：目标」选择器，右侧模型选择器（全体回复时隐藏）+ 圆形发送键。
 // 回复目标与文本里的 @ 取并集派活，不改写用户文本；模型只改目标成员在当前话题的群会话。
 import { ArrowUp, ChevronDown, CircleStop, LoaderCircle } from "lucide-react";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -521,24 +521,26 @@ export const AgentBotGroupView = memo(function AgentBotGroupView({
                 </DropdownMenuContent>
               </DropdownMenu>
               <div className="min-w-0 flex-1" />
-              <ModelConfigSelect
-                modelGroups={modelGroups}
-                normalizedValue={modelValue}
-                triggerLabel={modelLabel}
-                triggerTestId="agent-bot-group-model"
-                showManageModelsAction={false}
-                lockReasonMessage=""
-                isItemLocked={() => false}
-                onValueChange={(value) => void changeModel(value)}
-                manageModelsLabel={msg("chat.toolbar.model.manageModels")}
-                contentSide="top"
-                contentAlign="end"
-                focusSelectorOnClose={null}
-                labelVisibilityClassName="inline-flex min-w-0"
-                triggerClassName="h-7 max-w-56 min-w-0 justify-between rounded-md px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-                triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-                disabled={!modelEnabled}
-              />
+              {replyTarget.kind === "all" ? null : (
+                <ModelConfigSelect
+                  modelGroups={modelGroups}
+                  normalizedValue={modelValue}
+                  triggerLabel={modelLabel}
+                  triggerTestId="agent-bot-group-model"
+                  showManageModelsAction={false}
+                  lockReasonMessage=""
+                  isItemLocked={() => false}
+                  onValueChange={(value) => void changeModel(value)}
+                  manageModelsLabel={msg("chat.toolbar.model.manageModels")}
+                  contentSide="top"
+                  contentAlign="end"
+                  focusSelectorOnClose={null}
+                  labelVisibilityClassName="inline-flex min-w-0"
+                  triggerClassName="h-7 max-w-56 min-w-0 justify-between rounded-md px-1.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
+                  triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+                  disabled={!modelEnabled}
+                />
+              )}
               <Button
                 type="submit"
                 size="icon-md"
